@@ -348,6 +348,45 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     exigir(/Aceito por Maria Silva em/.test(depois) && !/<b>Silva/.test(depois), 'página depois do aceite');
   });
 
+  console.log('== Jarvis: dinheiro (etapa 8) ==');
+  await teste('jarvis', 'dinheiro: despesas por texto e no painel, custo fixo, lucro, régua de cobrança, segunda via e reajuste sem IA', async () => {
+    const nomeB = sql(`SELECT nome FROM empresas WHERE id=${B.empresa_id}`);
+    sql(`UPDATE empresas SET status='ativo', whatsapp='11988887777' WHERE id=${B.empresa_id}`);
+    sql(`INSERT INTO pagamentos_assinaturas (empresa_id, valor, vencimento, status) VALUES (${B.empresa_id}, 59.90, CURRENT_DATE + 2, 'pendente')`);
+    const paAntes = sql(`SELECT id FROM pagamentos_assinaturas WHERE empresa_id=${B.empresa_id} AND vencimento = CURRENT_DATE + 2 ORDER BY id DESC LIMIT 1`);
+    sql(`INSERT INTO pagamentos_assinaturas (empresa_id, valor, vencimento, status, pago_em) VALUES (${B.empresa_id}, 100, CURRENT_DATE, 'pago', NOW())`);
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php?aba=dinheiro');
+    const fala = async (texto) => (await (await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'falar', texto }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json());
+    // despesa pela conversa (categoria descoberta) e custo fixo pelo painel
+    let c = await fala('gastei 50 de anúncio no Instagram'); exigir(c.intencao === 'despesa' && /R\$\s?50,00/.test(c.texto), 'despesa: ' + JSON.stringify(c).slice(0, 160));
+    exigir(sql("SELECT categoria || '|' || valor || '|' || origem FROM jarvis_despesas WHERE NOT fixa ORDER BY id DESC LIMIT 1") === 'anuncio|50.00|conversa', 'despesa gravada: ' + sql("SELECT categoria || '|' || valor FROM jarvis_despesas ORDER BY id DESC LIMIT 1"));
+    c = await fala('paguei 29,90 da Hostinger por mês'); exigir(sql("SELECT categoria || '|' || valor || '|' || fixa FROM jarvis_despesas ORDER BY id DESC LIMIT 1") === 'hospedagem|29.90|true', 'custo fixo pela conversa');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'despesa_adicionar', descricao: 'Supabase', valor: '20', categoria: '', fixa: '1' } });
+    exigir(sql("SELECT categoria || '|' || fixa FROM jarvis_despesas WHERE descricao='Supabase'") === 'hospedagem|true', 'custo fixo pelo painel');
+    // aba e números: 100 entrou, 99,90 de despesa no mês → lucro 0,10
+    const h = await (await ad.get('/admin/jarvis.php?aba=dinheiro&reajuste=10')).text();
+    exigir(!ERRO_PHP.test(h) && /Lucro do mês/.test(h) && /Previsão de caixa/.test(h) && /Pagando abaixo da tabela/.test(h) && /Com o reajuste/.test(h), 'aba Dinheiro');
+    c = await fala('como está o dinheiro?');
+    const mm = c.texto.match(/entraram R\$\s?([\d.]+,\d{2}) e saíram R\$\s?([\d.]+,\d{2}) em despesas: lucro de ([-−]?)R\$\s?([\d.]+,\d{2})/);
+    const num = (x) => +x.replace(/\./g, '').replace(',', '.');
+    exigir(c.intencao === 'dinheiro' && mm && mm[2] === '99,90' && Math.abs(num(mm[1]) - num(mm[2]) - (mm[3] ? -1 : 1) * num(mm[4])) < 0.01, 'dinheiro: ' + c.texto);
+    // régua: vence em 2 dias → lembrete; idempotente
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'acoes_gerar' } });
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'acoes_gerar' } });
+    exigir(sql(`SELECT COUNT(*) || '|' || MIN(tipo) FROM jarvis_acoes WHERE chave='cobranca:${paAntes}:antes'`) === '1|lembrete', 'régua: lembrete antes do vencimento');
+    // segunda via pela conversa vai para aprovação (não envia sozinha)
+    c = await fala('manda a segunda via da ' + nomeB); exigir(c.intencao === 'segunda_via' && /Aprovações/.test(c.texto), 'segunda via: ' + c.texto);
+    exigir(sql("SELECT status FROM jarvis_acoes WHERE tipo='segunda_via' ORDER BY id DESC LIMIT 1") === 'aguardando', 'segunda via não ficou aguardando aprovação');
+    c = await fala('e se eu subir 10%?'); exigir(c.intencao === 'reajuste' && /Subindo 10%/.test(c.texto), 'reajuste: ' + c.texto);
+    // apagar avulsa some; desligar fixa mantém o histórico
+    const idAv = sql("SELECT id FROM jarvis_despesas WHERE NOT fixa ORDER BY id DESC LIMIT 1"); const idFx = sql("SELECT id FROM jarvis_despesas WHERE descricao='Supabase'");
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'despesa_remover', id: idAv } });
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'despesa_remover', id: idFx } });
+    exigir(sql(`SELECT COUNT(*) FROM jarvis_despesas WHERE id=${idAv}`) === '0' && sql(`SELECT (encerrada_em IS NOT NULL)::text FROM jarvis_despesas WHERE id=${idFx}`) === 'true', 'remover/desligar despesa');
+    exigir(+sql("SELECT COALESCE(SUM(chamadas),0) FROM jarvis_uso_ia") === 0, 'gastou IA nos comandos de dinheiro');
+    sql("DELETE FROM jarvis_despesas"); sql(`DELETE FROM pagamentos_assinaturas WHERE empresa_id=${B.empresa_id} AND (vencimento = CURRENT_DATE + 2 OR valor = 100)`);
+  });
+
   console.log('== App do painel (celular/Android) ==');
   await teste('app', 'manifesto do painel válido, ícones no ar e login com "manter conectado" marcado no app', async () => {
     const ctx = await L.request.newContext({ baseURL: BASE });

@@ -445,6 +445,18 @@ falada, sem custo; funciona no Chrome e no Android). Princípio: **sem IA primei
     "roteiro de ligação para X", "caçar barbearias em Itu", "simular 99 com 10% de desconto".
   - **Proposta vira contrato**: a página da proposta mostra os termos e pede nome completo, CPF/CNPJ (opcional) e
     "li e concordo". Ficam gravados o nome, o documento, o IP, o aparelho, a data e uma cópia dos termos.
+- **Jarvis Dinheiro (etapa 8, migração 57):** aba **Dinheiro** do Jarvis, sem IA.
+  - Quanto **entrou na semana e no mês**, quanto falta receber, **comparação com o mesmo período do mês passado** e
+    aviso no WhatsApp quando a receita cai mais que o limite (padrão 15%, no máximo 1 por semana).
+  - **Despesas** pelo painel ou pela conversa ("gastei 50 de anúncio", "paguei 29,90 da Hostinger por mês"), com
+    categoria descoberta sozinha (hospedagem, IA, anúncio, ferramentas, outros) e **custos fixos** que contam todo
+    mês (desligar um custo fixo não muda os meses passados).
+  - **Lucro do mês**, gráfico de 6 meses, **previsão de caixa de 3 meses**, **lucro por cliente** e **por plano**.
+  - **Preço sugerido por nicho e por cidade**, **simulador de reajuste** ("e se eu subir 10%?") com quem pode sair,
+    e **clientes pagando abaixo da tabela**.
+  - **Régua de cobrança** na aba Aprovações: lembrete 3 dias antes, no dia, cobrança 3 e 7 dias depois e proposta
+    de negociação (prazo ajustável), com o link do Mercado Pago quando configurado. **Segunda via** pela conversa:
+    "manda a segunda via da Barbearia X". Nada é enviado sem aprovação.
 - Detalhes do projeto e próximas ideias: `docs/jarvis/BRIEFING.md`.
 
 ## App de Android e celular (migração 55)

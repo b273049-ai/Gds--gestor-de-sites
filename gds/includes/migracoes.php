@@ -5,7 +5,7 @@
 // de repetir). Assim ninguém precisa lembrar de colar SQL no Supabase
 // depois de atualizar os arquivos da plataforma.
 // ============================================================
-const GDS_SCHEMA_VERSAO = 56;
+const GDS_SCHEMA_VERSAO = 57;
 
 // versão => [arquivo, consulta que diz se ela já está aplicada]
 function gds_migracoes() {
@@ -58,6 +58,7 @@ function gds_migracoes() {
         54 => ['adicional_54_jarvis_concorrentes.sql', "to_regclass('public.jarvis_concorrentes') IS NOT NULL"],
         55 => ['adicional_55_sessoes_lembradas.sql', "to_regclass('public.sessoes_lembradas') IS NOT NULL"],
         56 => ['adicional_56_proposta_aceite.sql', "EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='comercial_propostas' AND column_name='termos')"],
+        57 => ['adicional_57_jarvis_despesas.sql', "EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='jarvis_despesas')"],
     ];
 }
 

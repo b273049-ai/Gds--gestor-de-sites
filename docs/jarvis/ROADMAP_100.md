@@ -41,7 +41,7 @@ Respostas do quiz:
 19. Previsão de vendas do mês, pelo funil atual.
 20. Comando "como estão as vendas?" com funil e previsão.
 
-## Etapa 8 — Dinheiro: caixa, cobrança, despesas, lucro e preços (21–40)
+## Etapa 8 — Dinheiro: caixa, cobrança, despesas, lucro e preços (21–40) — ✅ entregue em 2026-12-02
 21. Entradas da semana e do mês (assinaturas pagas e a receber).
 22. Previsão de caixa de 3 meses.
 23. Comparação com o mês passado.
