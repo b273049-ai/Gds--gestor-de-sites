@@ -16,6 +16,7 @@
         <div class="sidebar-grupo">Sistema</div>
         <?= menu_item('/admin/prospeccao.php', 'prospeccao.php', 'usuarios', 'Prospecção de clientes') ?>
         <?= menu_item('/admin/ligacoes.php', 'ligacoes.php', 'celular', 'Ligações') ?>
+        <?= menu_item('/admin/comercial.php', 'comercial.php', 'funil', 'Inteligência Comercial') ?>
         <?= menu_item('/admin/marketing.php', 'marketing.php', 'brilho', 'Marketing com IA') ?>
         <?= menu_item('/admin/whatsapp.php', 'whatsapp.php', 'chat', 'WhatsApp') ?>
         <?= menu_item('/admin/dominios.php', 'dominios.php', 'globo', 'Domínios') ?>

@@ -348,6 +348,27 @@ dia 5, até 300 por vez: quem clicou em "Quero este site" e quem abriu a prévia
 mesmo "Enviar e próximo" de sempre (a 1ª mensagem sem link, com o teste A/B). Na aba Leads há o filtro
 "Nunca recebeu mensagem". Para mandar sozinho, com intervalo e limite por dia, use o Piloto automático.
 
+## Inteligência Comercial (Admin → Inteligência Comercial, migração 47)
+Ferramentas de venda em cima dos mesmos leads da Prospecção. Nada de número inventado: tudo sai do banco, do Google
+ou do próprio site analisado.
+- **Painel:** presença digital no Google (quantas empresas têm e não têm site, com %), insight com os números reais,
+  situação do funil, top oportunidades sem site (bem avaliadas e com movimento) e os ramos com mais empresas sem site.
+- **Lead Score IA:** nota de 0 a 100 para a chance de fechar, com o motivo e o próximo passo. Um lead por vez ou
+  "Dar nota aos 10 primeiros sem nota".
+- **Analisador de sites:** abre o site do lead como um celular e confere cadeado (HTTPS), versão de celular,
+  velocidade, botão de WhatsApp, agendar/pedir/orçar, título e descrição para o Google, endereço e telefone, dados
+  estruturados e se parece abandonado; reconhece Linktree/iFood/Wix. Dá uma nota e a IA escreve o argumento de venda.
+  Por segurança, recusa endereços internos (também quando o site redireciona para um).
+- **Pesquisa profunda:** dossiê do lead a partir das avaliações reais do Google: o que elogiam e reclamam, onde o
+  sistema ajuda, a primeira mensagem, respostas para objeções e o melhor horário para abordar.
+- **Propostas:** a IA escreve a proposta com o diagnóstico do lead e o preço de um plano cadastrado. O link
+  `/site/proposta.php?t=…` mostra quando o lead abriu (quantas vezes) e tem o botão "Aceitar a proposta": o aceite
+  passa o lead para "Negociando" e avisa você no WhatsApp de alertas.
+- **Prompts:** biblioteca com pedidos prontos (abordagem, objeções, ligação, marketing, pesquisa) e os seus; os campos
+  {nome}, {categoria}, {cidade}, {bairro}, {nota} e {avaliacoes} são preenchidos com o lead escolhido.
+- **Arena de IA (beta):** o mesmo pedido para cada IA com chave configurada (Gemini, Claude, OpenAI), lado a lado, com
+  o tempo de resposta e votação. Botão para abrir o Google AI Studio.
+
 ## Ligações de prospecção (Admin → 📞 Ligações, migração 36)
 Tela para ligar para os leads com o roteiro na frente (`admin/ligacoes.php`, regras em `includes/prospeccao_ligacoes.php`).
 Também abre pelo botão "📞 Ligar com roteiro" em cada lead e na Fila de hoje da Prospecção.
