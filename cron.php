@@ -51,4 +51,6 @@ try { $res['previa_visitas'] = prosp_previa_descarregar_visitas(); } catch (Thro
 try { require_once __DIR__ . '/includes/jarvis_radar.php'; $res += jarvis_radar_rotina(); } catch (Throwable $e) { $res['jarvis_radar'] = 'erro'; }
 // Jarvis: sugestões de ações (a cada hora) e alertas ao dono
 try { require_once __DIR__ . '/includes/jarvis_acoes.php'; $res += jarvis_acoes_rotina(); } catch (Throwable $e) { $res['jarvis_acoes'] = 'erro'; }
+// Jarvis: relatório semanal (domingo, no horário do radar)
+try { require_once __DIR__ . '/includes/jarvis_resultados.php'; $res += jarvis_relatorio_rotina(); } catch (Throwable $e) { $res['jarvis_relatorio'] = 'erro'; }
 echo json_encode($res);
