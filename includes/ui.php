@@ -55,6 +55,10 @@ function painel_head($titulo) {
          . '<title>' . e($titulo) . '</title>'
          . '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
          . '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">'
-         . '<link rel="stylesheet" href="/assets/css/style.css?v=7"><script src="/assets/js/gds-painel-editores.js?v=2" defer></script>'
+         . '<link rel="stylesheet" href="/assets/css/style.css?v=8"><script src="/assets/js/gds-painel-editores.js?v=2" defer></script>'
+         . '<link rel="manifest" href="/app/manifest.php"><meta name="theme-color" content="#0b0d18">'
+         . '<link rel="icon" type="image/png" sizes="192x192" href="/assets/img/app/icone-192.png?v=1"><link rel="apple-touch-icon" href="/assets/img/app/apple-touch-180.png?v=1">'
+         . '<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="GDS">'
+         . '<script src="/assets/js/gds-app.js?v=1" defer></script>'
          . '<meta name="csrf-token" content="' . csrf_token() . '">';
 }

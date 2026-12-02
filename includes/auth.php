@@ -20,6 +20,7 @@ const GDS_ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocu
 // Também barra automaticamente qualquer POST (ou link de ação) sem token CSRF válido —
 // assim nenhuma tela do painel fica vulnerável por esquecimento.
 function exigir_login($role = null) {
+    if (empty($_SESSION['usuario_id'])) gds_lembrar_restaurar();
     if (empty($_SESSION['usuario_id'])) {
         if (eh_requisicao_ajax()) { responder_json(['ok' => false, 'erro' => 'Sua sessão expirou. Entre novamente.'], 401); }
         header('Location: /login.php');
@@ -74,11 +75,87 @@ function gds_sessao_ainda_valida() {
         && (int)$u['empresa_id'] === (int)($_SESSION['empresa_id'] ?? 0)
         && ($u['role'] === 'admin' || !in_array($u['empresa_status'], ['suspenso', 'cancelado'], true));
     if ($valida) return;
+    $uid = (int)$_SESSION['usuario_id'];
     $_SESSION = [];
+    // o "manter conectado" cai junto: deste aparelho e, se o usuário saiu ou foi desativado, de todos
+    gds_lembrar_esquecer(!$u || !pg_bool($u['ativo']) ? $uid : null);
     if (session_status() === PHP_SESSION_ACTIVE) { session_regenerate_id(true); }
     if (eh_requisicao_ajax()) responder_json(['ok' => false, 'erro' => 'Seu acesso foi encerrado. Entre novamente.'], 401);
     header('Location: /login.php?erro=acesso_negado');
     exit;
+}
+
+// ---------- "Manter conectado neste aparelho" (app de Android/celular; migração 55) ----------
+// Cookie "seletor.validador" (HttpOnly, 30 dias). No banco: o seletor e o SHA-256 do validador.
+// A cada uso o validador muda (cookie roubado e já usado deixa de valer); validador errado apaga o token.
+const GDS_LEMBRAR_COOKIE = 'gds_lembrar';
+const GDS_LEMBRAR_DIAS = 30;
+
+function gds_lembrar_cookie($valor, $expira) {
+    if (headers_sent()) return;
+    setcookie(GDS_LEMBRAR_COOKIE, $valor, ['expires' => $expira, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax',
+        'secure' => isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off']);
+}
+
+function gds_lembrar_criar($usuarioId) {
+    global $pdo;
+    $sel = bin2hex(random_bytes(12)); $val = bin2hex(random_bytes(32));
+    try {
+        $pdo->prepare("INSERT INTO sessoes_lembradas (usuario_id, seletor, validador_hash, aparelho, expira_em) VALUES (?,?,?,?, NOW() + INTERVAL '" . (int)GDS_LEMBRAR_DIAS . " days')")
+            ->execute([(int)$usuarioId, $sel, hash('sha256', $val), mb_substr(strip_tags((string)($_SERVER['HTTP_USER_AGENT'] ?? '')), 0, 160)]);
+        // no máximo 10 aparelhos por usuário (os mais antigos saem) e limpeza dos vencidos
+        $pdo->prepare("DELETE FROM sessoes_lembradas WHERE usuario_id=? AND id NOT IN (SELECT id FROM sessoes_lembradas WHERE usuario_id=? ORDER BY id DESC LIMIT 10)")->execute([(int)$usuarioId, (int)$usuarioId]);
+        $pdo->exec("DELETE FROM sessoes_lembradas WHERE expira_em < NOW()");
+    } catch (PDOException $e) { return false; } // tabela ainda não criada: entra só com a sessão normal
+    gds_lembrar_cookie($sel . '.' . $val, time() + GDS_LEMBRAR_DIAS * 86400);
+    return true;
+}
+
+// Sem sessão aberta e com o cookie válido: abre a sessão de novo (mesmas checagens do login e de gds_sessao_ainda_valida)
+function gds_lembrar_restaurar() {
+    global $pdo;
+    if (!empty($_SESSION['usuario_id'])) return false;
+    $c = (string)($_COOKIE[GDS_LEMBRAR_COOKIE] ?? '');
+    if ($c === '') return false;
+    if (!preg_match('/^([a-f0-9]{24})\.([a-f0-9]{64})$/', $c, $m)) { gds_lembrar_cookie('', time() - 3600); return false; }
+    try {
+        $st = $pdo->prepare("SELECT t.id AS token_id, t.validador_hash, u.id, u.nome, u.role, u.empresa_id, u.ativo, e.status AS empresa_status
+            FROM sessoes_lembradas t JOIN usuarios u ON u.id = t.usuario_id LEFT JOIN empresas e ON e.id = u.empresa_id
+            WHERE t.seletor = ? AND t.expira_em > NOW()");
+        $st->execute([$m[1]]);
+        $r = $st->fetch();
+        if (!$r || !hash_equals($r['validador_hash'], hash('sha256', $m[2]))) {
+            if ($r) $pdo->prepare("DELETE FROM sessoes_lembradas WHERE id=?")->execute([$r['token_id']]); // possível cópia do cookie
+            gds_lembrar_cookie('', time() - 3600);
+            return false;
+        }
+        $ok = pg_bool($r['ativo']) && ($r['role'] === 'admin' || !in_array($r['empresa_status'], ['suspenso', 'cancelado'], true));
+        if (!$ok) { $pdo->prepare("DELETE FROM sessoes_lembradas WHERE id=?")->execute([$r['token_id']]); gds_lembrar_cookie('', time() - 3600); return false; }
+        $novo = bin2hex(random_bytes(32));
+        $pdo->prepare("UPDATE sessoes_lembradas SET validador_hash=?, usado_em=NOW(), expira_em=NOW() + INTERVAL '" . (int)GDS_LEMBRAR_DIAS . " days' WHERE id=?")
+            ->execute([hash('sha256', $novo), $r['token_id']]);
+    } catch (PDOException $e) { return false; }
+    session_regenerate_id(true);
+    $_SESSION['usuario_id'] = $r['id']; $_SESSION['nome'] = $r['nome']; $_SESSION['role'] = $r['role']; $_SESSION['empresa_id'] = $r['empresa_id'];
+    gds_lembrar_cookie($m[1] . '.' . $novo, time() + GDS_LEMBRAR_DIAS * 86400);
+    return true;
+}
+
+// Apaga o token deste aparelho; com $usuarioId > 0, todos os aparelhos do usuário (troca de senha)
+function gds_lembrar_esquecer($usuarioId = null) {
+    global $pdo;
+    try {
+        if ($usuarioId) $pdo->prepare("DELETE FROM sessoes_lembradas WHERE usuario_id=?")->execute([(int)$usuarioId]);
+        $c = (string)($_COOKIE[GDS_LEMBRAR_COOKIE] ?? '');
+        if (preg_match('/^([a-f0-9]{24})\./', $c, $m)) $pdo->prepare("DELETE FROM sessoes_lembradas WHERE seletor=?")->execute([$m[1]]);
+    } catch (PDOException $e) {}
+    if (isset($_COOKIE[GDS_LEMBRAR_COOKIE])) gds_lembrar_cookie('', time() - 3600);
+}
+
+// Só apaga os aparelhos lembrados de um usuário (sem mexer no cookie de quem está usando esta tela)
+function gds_lembrar_esquecer_usuario($usuarioId) {
+    global $pdo;
+    try { $pdo->prepare("DELETE FROM sessoes_lembradas WHERE usuario_id=?")->execute([(int)$usuarioId]); } catch (PDOException $e) {}
 }
 
 // Erro inesperado numa tela do painel: em vez de página em branco, mostra o que houve

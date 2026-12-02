@@ -4,7 +4,8 @@ gds_cabecalhos_painel(); // tela de login não abre em iframe (clickjacking)
 
 $erro = '';
 
-// Já está logado? Vai direto pro painel
+// Já está logado (ou o aparelho está lembrado)? Vai direto pro painel
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' && empty($_SESSION['usuario_id'])) gds_lembrar_restaurar();
 if (!empty($_SESSION['usuario_id']) && $_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: ' . (($_SESSION['role'] ?? '') === 'admin' ? '/admin/index.php' : '/empresa/index.php')); exit;
 }
@@ -50,6 +51,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $upd = $pdo->prepare("UPDATE usuarios SET ultimo_login = NOW() WHERE id = ?");
                 $upd->execute([$usuario['id']]);
+                if (!empty($_POST['lembrar'])) gds_lembrar_criar($usuario['id']);
 
                 if ($usuario['role'] === 'admin') {
                     header('Location: /admin/index.php');
@@ -94,6 +96,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <input type="email" name="email" required autofocus autocomplete="username" value="<?= e($_POST['email'] ?? '') ?>">
         <label>Senha</label>
         <input type="password" name="senha" required autocomplete="current-password">
+        <label class="login-lembrar"><input type="checkbox" name="lembrar" value="1"<?= (!empty($_GET['app']) || !empty($_POST['lembrar'])) ? ' checked' : '' ?>> Manter conectado neste aparelho (30 dias)</label>
         <button type="submit">Entrar</button>
     </form>
     <p class="rodape-login"><a href="/esqueci_senha.php">Esqueci minha senha</a></p>

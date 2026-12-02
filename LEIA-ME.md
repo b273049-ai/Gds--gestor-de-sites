@@ -433,6 +433,17 @@ falada, sem custo; funciona no Chrome e no Android). Princípio: **sem IA primei
     só como atalho (não há leitura gratuita oficial). Na conversa: "concorrentes".
 - Detalhes do projeto e próximas ideias: `docs/jarvis/BRIEFING.md`.
 
+## App de Android e celular (migração 55)
+- **App GDS para Android** (`app-android/`): abre o painel em tela cheia, com ícone próprio, microfone e notificações.
+  Instalação, Play Store e como gerar versão nova: `app-android/LEIA-ME.md`.
+- **Painel instalável** pelo Chrome do celular ("Adicionar à tela inicial"): manifesto em `app/manifest.php`,
+  ícones em `assets/img/app/`, service worker `/gds-sw.js` (só mostra o aviso de "sem internet"; não guarda páginas
+  do painel no aparelho).
+- **Manter conectado neste aparelho (30 dias)** no login (já vem marcado no app). O aparelho guarda um cookie
+  protegido; o banco guarda só o hash (tabela `sessoes_lembradas`). Sair, trocar a senha, desativar o usuário ou
+  suspender a empresa derruba o aparelho.
+- `/.well-known/assetlinks.json` prova ao Android que o app é do dono do site (sem ele aparece a barra de endereço).
+
 ## Inteligência Comercial (Admin → Inteligência Comercial, migração 48)
 Ferramentas de venda em cima dos mesmos leads da Prospecção. Nada de número inventado: tudo sai do banco, do Google
 ou do próprio site analisado.
