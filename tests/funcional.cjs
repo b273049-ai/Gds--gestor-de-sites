@@ -293,6 +293,61 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     exigir(/Seção nova: Promoção de Natal/.test(out) && /agora aparecem: R\$ 79,90/.test(out) && /saíram: R\$ 99,90/.test(out), 'comparação: ' + out);
   });
 
+  console.log('== Jarvis: vendas (etapa 7) ==');
+  await teste('jarvis', 'vendas: funil, lista do dia, quem sumiu, follow-up/reativar/fechar com aprovação e comandos sem IA', async () => {
+    sql("UPDATE configuracoes SET valor='0' WHERE chave='prosp_auto'");
+    sql("INSERT INTO prospects (nome, categoria, cidade, whatsapp, status, pontuacao, score_ia, origem_id) VALUES ('Barbearia Lista Dia', 'Barbearia', 'Itu', '11944443333', 'novo', 88, 91, 'g:lista-dia')");
+    sql("INSERT INTO prospects (nome, categoria, cidade, whatsapp, status, passo, contatado_em, ultimo_envio_em, proximo_contato, origem_id) VALUES ('Pet Sumiu', 'Pet shop', 'Itu', '11944442222', 'contatado', 1, NOW() - INTERVAL '10 days', NOW() - INTERVAL '10 days', CURRENT_DATE - 1, 'g:sumiu')");
+    sql("INSERT INTO prospects (nome, categoria, cidade, whatsapp, status, passo, contatado_em, ultimo_envio_em, origem_id) VALUES ('Oficina Fria', 'Oficina', 'Sorocaba', '11944441111', 'contatado', 3, NOW() - INTERVAL '45 days', NOW() - INTERVAL '45 days', 'g:frio')");
+    sql("INSERT INTO prospects (nome, categoria, cidade, whatsapp, status, contatado_em, respondeu_em, origem_id) VALUES ('Salão Respondeu', 'Salão', 'Itu', '11944440000', 'respondeu', NOW() - INTERVAL '2 days', date_trunc('day', NOW()) + INTERVAL '10 hours', 'g:respondeu')");
+    sql("INSERT INTO prospects (nome, categoria, cidade, whatsapp, status, origem_id) VALUES ('Doceria Aceitou', 'Doceria', 'Itu', '11944449999', 'negociando', 'g:aceitou')");
+    const pFechar = sql("SELECT id FROM prospects WHERE origem_id='g:aceitou'");
+    sql(`INSERT INTO comercial_propostas (prospect_id, token, titulo, conteudo, valor, aceita_em) VALUES (${pFechar}, 'a1b2c3d4e5f6a7b8c9d0e1f2', 'Proposta Doceria', '{}', 79.9, NOW())`);
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php?aba=vendas');
+    const h = await (await ad.get('/admin/jarvis.php?aba=vendas')).text();
+    exigir(!ERRO_PHP.test(h) && /Funil \(30 dias\)/.test(h) && /Barbearia Lista Dia/.test(h) && /Pet Sumiu/.test(h), 'aba Vendas');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'acoes_gerar' } });
+    const tipos = sql("SELECT string_agg(DISTINCT tipo, ',' ORDER BY tipo) FROM jarvis_acoes WHERE status='aguardando'");
+    exigir(/followup/.test(tipos) && /reativar/.test(tipos) && /fechar/.test(tipos), 'ações de vendas: ' + tipos);
+    // preparar o 1º contato do lead da lista e aprovar (sem WhatsApp → link pronto) avança a cadência
+    const idL = sql("SELECT id FROM prospects WHERE origem_id='g:lista-dia'");
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'venda_preparar', id: idL } });
+    const ac = sql(`SELECT id FROM jarvis_acoes WHERE tipo='contato' AND ref_id=${idL} AND status='aguardando'`);
+    exigir(ac, 'primeiro contato não foi preparado');
+    exigir(/Barbearia Lista Dia/.test(sql(`SELECT mensagem FROM jarvis_acoes WHERE id=${ac}`)), 'mensagem sem o nome do lead');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'acao_aprovar', id: ac } });
+    exigir(sql(`SELECT passo || '|' || (contatado_em IS NOT NULL) || '|' || status FROM prospects WHERE id=${idL}`) === '1|true|contatado', 'cadência não avançou: ' + sql(`SELECT passo || '|' || status FROM prospects WHERE id=${idL}`));
+    // fechar: cria o cliente (empresa + site) pelo fechamento da vendedora IA
+    const af = sql(`SELECT id FROM jarvis_acoes WHERE tipo='fechar' AND ref_id=${pFechar}`);
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'acao_aprovar', id: af } });
+    const rf = sql(`SELECT status || '|' || COALESCE(resultado,'') FROM jarvis_acoes WHERE id=${af}`);
+    exigir(rf.startsWith('executada|Cliente criado') && sql(`SELECT (empresa_id IS NOT NULL)::text FROM prospects WHERE id=${pFechar}`) === 'true', 'fechar: ' + rf);
+    // comandos
+    const fala = async (texto) => (await (await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'falar', texto }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json());
+    let c = await fala('como estão as vendas?'); exigir(c.intencao === 'vendas' && /Previsão do mês/.test(c.texto), 'vendas: ' + JSON.stringify(c).slice(0, 160));
+    c = await fala('quem sumiu?'); exigir(c.intencao === 'sumiram' && /Pet Sumiu/.test(JSON.stringify(c.cartoes)), 'sumiram: ' + JSON.stringify(c).slice(0, 160));
+    c = await fala('o cliente disse que tá caro'); exigir(c.intencao === 'objecao' && /Quanto custa/.test(c.texto), 'objeção: ' + JSON.stringify(c).slice(0, 160));
+    c = await fala('simular preço 100 com 10% de desconto'); exigir(c.intencao === 'simular' && /R\$\s?90,00/.test(c.texto), 'simular: ' + c.texto);
+    exigir(+sql("SELECT COALESCE(SUM(chamadas),0) FROM jarvis_uso_ia") === 0, 'gastou IA nos comandos de vendas');
+  });
+  await teste('comercial', 'proposta vira contrato: aceite exige nome e concordância e grava quem, quando e a cópia dos termos', async () => {
+    sql("INSERT INTO prospects (nome, whatsapp, status, origem_id) VALUES ('Lead Contrato', '11933332222', 'novo', 'g:contrato')");
+    const pid = sql("SELECT id FROM prospects WHERE origem_id='g:contrato'");
+    const tk = 'c0ffee00c0ffee00c0ffee00c0ffee00';
+    sql(`INSERT INTO comercial_propostas (prospect_id, token, titulo, conteudo, valor) VALUES (${pid}, '${tk}', 'Proposta Contrato', '{"plano":{"nome":"Essencial","valor":59.9,"ciclo":"mensal"}}', 59.9)`);
+    const ctx = await L.request.newContext({ baseURL: BASE, maxRedirects: 0 });
+    const pg = await (await ctx.get('/site/proposta.php?t=' + tk)).text();
+    exigir(!ERRO_PHP.test(pg) && /Termos do serviço/.test(pg) && /R\$ 59,90 por mês/.test(pg), 'página sem os termos');
+    await ctx.post('/site/proposta.php', { form: { t: tk, aceitar: '1', nome: 'Zé' } });
+    exigir(sql(`SELECT (aceita_em IS NULL)::text FROM comercial_propostas WHERE token='${tk}'`) === 'true', 'aceitou sem nome completo e sem concordar');
+    const r = await ctx.post('/site/proposta.php', { form: { t: tk, aceitar: '1', nome: 'Maria <b>Silva</b>', doc: '123.456.789-09', concordo: '1' } });
+    exigir(r.status() === 303, 'aceite válido não redirecionou: ' + r.status());
+    const row = sql(`SELECT aceite_nome || '|' || aceite_doc || '|' || (aceita_em IS NOT NULL) || '|' || (termos LIKE '%R$ 59,90 por mês%') FROM comercial_propostas WHERE token='${tk}'`);
+    exigir(row === 'Maria Silva|12345678909|true|true', 'aceite gravado: ' + row);
+    const depois = await (await ctx.get('/site/proposta.php?t=' + tk)).text();
+    exigir(/Aceito por Maria Silva em/.test(depois) && !/<b>Silva/.test(depois), 'página depois do aceite');
+  });
+
   console.log('== App do painel (celular/Android) ==');
   await teste('app', 'manifesto do painel válido, ícones no ar e login com "manter conectado" marcado no app', async () => {
     const ctx = await L.request.newContext({ baseURL: BASE });

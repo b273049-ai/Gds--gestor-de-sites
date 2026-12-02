@@ -431,6 +431,20 @@ falada, sem custo; funciona no Chrome e no Android). Princípio: **sem IA primei
     proteção do Analisador de Sites) e procura notícias com o nome; avisa o que mudou: título, seções, preços,
     texto, site fora do ar, notícia nova. Sem IA, sem custo. Botão "Verificar agora". Instagram de terceiros fica
     só como atalho (não há leitura gratuita oficial). Na conversa: "concorrentes".
+- **Jarvis Vendas (etapa 7, migração 56):** aba **Vendas** do Jarvis, sem IA e sem custo.
+  - **Funil de 30 dias** (lead → chamado → abriu a prévia → respondeu → proposta → cliente), **previsão do mês**,
+    **melhor dia e horário** para chamar (pelo histórico de respostas) e **conversão por nicho e por cidade**.
+  - **Lista do dia**: os 10 leads com mais chance ainda não chamados; "Preparar" põe a 1ª mensagem (com a prévia)
+    na fila de Aprovações. **Quem sumiu**: chamados há 7 dias sem resposta.
+  - A cada hora o Jarvis põe em Aprovações: follow-up do passo 2 e 3 (quando o piloto automático da Prospecção está
+    desligado), **reativação** de leads frios (30 dias, uma vez por mês) e **fechar** quem aceitou a proposta
+    (cria a empresa, o site e o link do Mercado Pago). Nada sai sem você aprovar.
+  - **Simulador de preço e desconto**, com o preço mínimo que você define, e **respostas prontas para objeções**.
+  - Ajustes da aba: meta de vendas do mês, preço mínimo e **termos do serviço** (use {valor}, {plano}, {ciclo}).
+  - Comandos: "como estão as vendas?", "lista do dia", "quem sumiu?", "cliente disse que tá caro",
+    "roteiro de ligação para X", "caçar barbearias em Itu", "simular 99 com 10% de desconto".
+  - **Proposta vira contrato**: a página da proposta mostra os termos e pede nome completo, CPF/CNPJ (opcional) e
+    "li e concordo". Ficam gravados o nome, o documento, o IP, o aparelho, a data e uma cópia dos termos.
 - Detalhes do projeto e próximas ideias: `docs/jarvis/BRIEFING.md`.
 
 ## App de Android e celular (migração 55)

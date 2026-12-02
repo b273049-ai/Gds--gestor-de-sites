@@ -19,7 +19,7 @@ Respostas do quiz:
 
 ---
 
-## Etapa 7 — Vendas: caçador, follow-up, fechamento e funil (1–20)
+## Etapa 7 — Vendas: caçador, follow-up, fechamento e funil (1–20) — ✅ entregue em 2026-12-02
 1. Caçada diária por cidade e nicho configuráveis (usa a busca da Prospecção).
 2. Lista do dia: os 10 melhores leads para aprovar.
 3. Nota de chance de fechar por lead (regras: sem site, nota do Google, avaliações, telefone).

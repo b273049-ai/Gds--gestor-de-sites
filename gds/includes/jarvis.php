@@ -191,6 +191,14 @@ function jarvis_comandos() {
         ['ajustar_nome', '/^(me|pode me) cham(e|ar) de (.{2,40})$/u', 'jarvis_cmd_ajustar_tratamento'],
         ['lembrar', '/^(lembre(-| )se|lembra|anota|anote|guarda|guarde|memoriza|memorize)( que| isso:?|:)? (.{3,500})$/u', 'jarvis_cmd_lembrar'],
         ['memorias', '/(o que (voce )?sabe (sobre mim|de mim)|suas memorias|minhas preferencias|o que voce lembra)/u', 'jarvis_cmd_memorias'],
+        // vendas (etapa 7, jarvis_vendas.php — carregado só quando usado)
+        ['cacar', '/^(cacar|cace|caca|procurar|buscar) (.{3,60}?) (em|no|na) (.{3,80})$/u', 'jarvis_cmd_cacar'],
+        ['ligacao', '/roteiro de (ligacao|ligar)( para| pro| pra| com)?\s+(.{2,80})$/u', 'jarvis_cmd_ligacao'],
+        ['simular', '/(simul\w* (o )?(preco|valor|desconto)|quanto fica .*\d|e se eu cobrar .*\d)/u', 'jarvis_cmd_simular'],
+        ['objecao', '/(objec|o (cliente|lead) (disse|falou)|como (eu )?respond|responder quando|disse que (ta|esta) caro)/u', 'jarvis_cmd_objecao'],
+        ['lista_dia', '/(lista do dia|lista de hoje|quem (eu )?chamo hoje|leads? do dia)/u', 'jarvis_cmd_lista_dia'],
+        ['sumiram', '/(quem sumiu|sumiram|nao responderam|sem resposta)/u', 'jarvis_cmd_sumiram'],
+        ['vendas', '/(como (estao|vao|andam) (as )?vendas|funil|vendas do mes|previsao de vendas|conversao|melhor horario)/u', 'jarvis_cmd_vendas'],
         ['concorrentes', '/(concorrent|concorrencia)/u', 'jarvis_cmd_concorrentes'],
         ['resultados', '/(resultado|relatorio da semana|relatorio semanal|desempenho|o que (funcionou|deu certo)|placar|vendas? (que voce|geradas))/u', 'jarvis_cmd_resultados'],
         ['aprovacoes', '/(aprova(r|cao|coes)|pendenc|o que (voce )?(sugere|recomenda)|sugest|tarefas? (de|pra|para) hoje)/u', 'jarvis_cmd_aprovacoes'],
@@ -216,7 +224,10 @@ function jarvis_responder($entrada, $porVoz = false) {
     $norm = jarvis_normalizar(preg_replace('/^(jarvis|' . preg_quote(jarvis_perfil()['nome'], '/') . ')[,:!]?\s+/iu', '', $entrada));
     $resp = null; $intencao = null;
     foreach (jarvis_comandos() as [$nome, $regex, $fn]) {
-        if (preg_match($regex, $norm, $m)) { $intencao = $nome; $resp = $fn($m, $entrada); break; }
+        if (preg_match($regex, $norm, $m)) {
+            if (!function_exists($fn)) require_once __DIR__ . '/jarvis_vendas.php';
+            $intencao = $nome; $resp = $fn($m, $entrada); break;
+        }
     }
     if ($resp === null) { $intencao = 'conversa'; $resp = jarvis_cmd_livre($entrada); }
     $resp += ['cartoes' => [], 'fonte' => 'regra'];
@@ -239,7 +250,7 @@ function jarvis_cmd_ajuda($m, $orig) {
     $p = jarvis_perfil();
     $linhas = ['"Como estamos?" — resumo do dia com o que fazer primeiro', '"Quanto entrou este mês?" — receita, recorrente e previsão',
         '"Quem eu preciso cobrar?" — mensalidades atrasadas', '"Leads quentes" — quem chamar agora', '"Clientes em risco" — quem pode cancelar',
-        '"Sites em rascunho" — clientes pagando sem site no ar', '"Radar" / "o que está em alta?" — tendências do dia com ideia de conteúdo', '"Roteiro de reels sobre …" (ou carrossel, stories, youtube) — pacote completo', '"O que tem para aprovar?" — cobranças, leads e clientes preparados para você enviar', '"Resultados" / "o que funcionou?" — relatório da semana, vendas geradas e o que aprendi', '"Concorrentes" — o que mudou nos sites e nas notícias deles', '"Como está o WhatsApp?"', '"Lembre-se que …" — eu guardo na memória',
+        '"Sites em rascunho" — clientes pagando sem site no ar', '"Radar" / "o que está em alta?" — tendências do dia com ideia de conteúdo', '"Roteiro de reels sobre …" (ou carrossel, stories, youtube) — pacote completo', '"O que tem para aprovar?" — cobranças, leads e clientes preparados para você enviar', '"Como estão as vendas?" — funil, previsão do mês e melhor horário', '"Lista do dia" — os melhores leads para chamar hoje', '"Quem sumiu?" — chamados sem resposta há 7 dias', '"Caçar barbearias em Jundiaí" — nova caçada de leads', '"O cliente disse que tá caro" — resposta pronta para a objeção', '"Roteiro de ligação para …"', '"Simular preço 89,90 com 10%"', '"Resultados" / "o que funcionou?" — relatório da semana, vendas geradas e o que aprendi', '"Concorrentes" — o que mudou nos sites e nas notícias deles', '"Como está o WhatsApp?"', '"Lembre-se que …" — eu guardo na memória',
         '"O que você sabe sobre mim?"', '"Me chame de …" — muda como eu te chamo'];
     return ['texto' => jarvis_frase('ok') . ' Estes comandos funcionam sem IA, na hora:' . "\n• " . implode("\n• ", $linhas)
         . (jarvis_ia_disponivel() ? "\nPara o resto, uso a IA (" . jarvis_uso_hoje() . '/' . $p['limite_ia_dia'] . ' hoje).' : "\nA IA está desligada ou o limite de hoje acabou, então fico nos comandos acima."),

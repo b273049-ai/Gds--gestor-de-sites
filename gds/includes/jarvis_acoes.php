@@ -13,7 +13,8 @@
 require_once __DIR__ . '/jarvis.php';
 require_once __DIR__ . '/inteligencia.php';
 
-const JARVIS_ACOES_TIPOS = ['cobranca' => '💸 Cobrança', 'lead' => '🔥 Lead quente', 'risco' => '🚨 Cliente em risco', 'rascunho' => '🧱 Site em rascunho'];
+const JARVIS_ACOES_TIPOS = ['cobranca' => '💸 Cobrança', 'lead' => '🔥 Lead quente', 'risco' => '🚨 Cliente em risco', 'rascunho' => '🧱 Site em rascunho',
+    'contato' => '👋 Primeiro contato', 'followup' => '🔁 Follow-up', 'reativar' => '♻️ Reativar lead', 'fechar' => '💰 Fechar venda'];
 const JARVIS_ENVIOS_DIA = 30;
 
 function ja_semana() { return date('o-\WW'); }   // uma sugestão do mesmo assunto por semana
@@ -60,6 +61,9 @@ function jarvis_acoes_gerar() {
         $msg = "Oi, {$r['nome']}! Seu site está quase pronto — só falta publicar. Quer que eu te ajude a deixar no ar hoje? Leva 5 minutinhos. — $marca";
         $novas += ja_sugerir("rascunho:{$r['id']}:$sem", 'rascunho', 'Lembrar ' . $r['nome'] . ' de publicar o site', $r['nome'], $r['whatsapp'], $msg, 'site_hub.php?empresa_id=' . (int)$r['id'], $r['id']);
     }
+    // 5) Vendas (etapa 7): follow-up (com o piloto desligado), reativação de frios e fechamento de proposta aceita
+    require_once __DIR__ . '/jarvis_vendas.php';
+    $novas += jv_gerar_acoes();
     set_config('jarvis_acoes_ultima', (string)time());
     if ($novas) jarvis_registrar('acoes', $novas . ' nova(s) sugestão(ões) esperando aprovação.', 'aguardando');
     return $novas;
@@ -94,7 +98,13 @@ function jarvis_acao_aprovar($id, $mensagem = null) {
     if (!$trava->rowCount()) return ['ok' => false, 'erro' => 'Esta ação já está sendo processada.'];
     $rem = function_exists('wa_remetente') ? wa_remetente(['wa_modo' => 'plataforma']) : null;
     $tel = (string)$a['telefone'];
-    if ($rem && $tel !== '') {
+    if ($a['tipo'] === 'fechar') {
+        // fechar não é só mensagem: cria a empresa e o site e manda acesso + pagamento (o mesmo fechamento da vendedora IA)
+        require_once __DIR__ . '/jarvis_vendas.php';
+        $f = jv_fechar((int)$a['ref_id']);
+        $status = !empty($f['ok']) ? 'executada' : 'erro';
+        $res = !empty($f['ok']) ? 'Cliente criado: ' . ($f['url'] ?? '') . (empty($f['enviado']) ? ' (mande você o acesso: o WhatsApp da plataforma não enviou)' : ' — acesso e pagamento enviados.') : 'Falhou: ' . mb_substr((string)($f['erro'] ?? ''), 0, 200);
+    } elseif ($rem && $tel !== '') {
         $r = wa_enviar_agora($rem, $tel, $msg);
         $status = $r['ok'] ? 'executada' : 'erro';
         $res = $r['ok'] ? 'Enviada no WhatsApp.' : 'Falhou: ' . mb_substr((string)($r['erro'] ?? ''), 0, 200);
@@ -103,6 +113,7 @@ function jarvis_acao_aprovar($id, $mensagem = null) {
         $res = function_exists('link_whatsapp') ? link_whatsapp($tel, $msg) : '';
     }
     $pdo->prepare("UPDATE jarvis_acoes SET status = ?, resultado = ? WHERE id = ?")->execute([$status, $res, (int)$id]);
+    if (in_array($a['tipo'], ['contato', 'followup', 'reativar'], true)) { require_once __DIR__ . '/jarvis_vendas.php'; jv_depois_de_enviar($a, $status); }
     if ($a['tipo'] === 'lead' && $status !== 'erro') {
         try { $pdo->prepare("UPDATE prospects SET contatado_em = NOW(), status = CASE WHEN COALESCE(status,'novo') = 'novo' THEN 'contatado' ELSE status END WHERE id = ?")->execute([(int)$a['ref_id']]); } catch (PDOException $e) {}
     }

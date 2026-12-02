@@ -18,15 +18,30 @@ $plano = $c['plano'] ?? ['nome' => '', 'valor' => (float)$pr['valor'], 'ciclo' =
 $ehAdmin = ($_SESSION['role'] ?? '') === 'admin';
 $alerta = preg_replace('/\D/', '', (string)(get_config('mkt_whatsapp', '') ?: get_config('prosp_whatsapp_alerta', '')));
 
+require_once __DIR__ . '/../includes/comercial.php';
+$termos = trim((string)($pr['termos'] ?? '')) ?: com_termos($plano);
+$erroAceite = '';
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['aceitar'] ?? '') === '1' && !$pr['aceita_em']) {
-    $pdo->prepare("UPDATE comercial_propostas SET aceita_em=NOW() WHERE id=? AND aceita_em IS NULL")->execute([$pr['id']]);
+    $nomeAc = mb_substr(trim(strip_tags((string)($_POST['nome'] ?? ''))), 0, 120);
+    $docAc = preg_replace('/\D/', '', (string)($_POST['doc'] ?? ''));
+    if (mb_strlen($nomeAc) < 5 || !preg_match('/\S+\s+\S+/u', $nomeAc)) $erroAceite = 'Escreva o seu nome completo para aceitar.';
+    elseif (empty($_POST['concordo'])) $erroAceite = 'Marque que leu e concorda com os termos.';
+    elseif ($docAc !== '' && !in_array(strlen($docAc), [11, 14], true)) $erroAceite = 'CPF ou CNPJ incompleto (deixe em branco se preferir).';
+}
+if ($erroAceite === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['aceitar'] ?? '') === '1' && !$pr['aceita_em']) {
+    try {
+        $pdo->prepare("UPDATE comercial_propostas SET aceita_em=NOW(), aceite_nome=?, aceite_doc=?, aceite_ip=?, aceite_agente=?, termos=? WHERE id=? AND aceita_em IS NULL")
+            ->execute([$nomeAc, $docAc ?: null, mb_substr((string)($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45), mb_substr(strip_tags((string)($_SERVER['HTTP_USER_AGENT'] ?? '')), 0, 200), $termos, $pr['id']]);
+    } catch (PDOException $ex) { // migração 56 ainda não aplicada: registra só o aceite
+        $pdo->prepare("UPDATE comercial_propostas SET aceita_em=NOW() WHERE id=? AND aceita_em IS NULL")->execute([$pr['id']]);
+    }
     if ($pr['prospect_id']) {
         try { $pdo->prepare("UPDATE prospects SET status='negociando' WHERE id=? AND COALESCE(status,'novo') NOT IN ('cliente')")->execute([$pr['prospect_id']]); } catch (PDOException $ex) {}
     }
     try {
         require_once __DIR__ . '/../includes/whatsapp.php';
         require_once __DIR__ . '/../includes/prospeccao.php';
-        prosp_alertar('✅ Proposta ACEITA: ' . ($emp['nome'] ?? $pr['titulo']) . ' — plano ' . $plano['nome'] . '. Chame agora para fechar.');
+        prosp_alertar('✅ Proposta ACEITA por ' . $nomeAc . ': ' . ($emp['nome'] ?? $pr['titulo']) . ' — plano ' . $plano['nome'] . '. O Jarvis deixou o fechamento na sua fila de aprovação.');
     } catch (Throwable $ex) { error_log('GDS proposta aceite: ' . $ex->getMessage()); }
     header('Location: proposta.php?t=' . $token . '&ok=1', true, 303); exit;
 }
@@ -60,6 +75,14 @@ ul.ent{list-style:none;padding:0;margin:0;display:grid;gap:10px}ul.ent li{displa
 ul.ent li::before{content:"✓";display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:rgba(59,75,219,.12);color:var(--c);font-weight:700;font-size:14px}
 ol.passos{margin:0;padding-left:22px;display:grid;gap:8px;color:var(--fg)}
 .preco{display:grid;gap:4px;text-align:center;border:2px solid var(--c);}
+.termos{color:var(--fg);font-size:15px;line-height:1.65}.assin{margin-top:12px;color:var(--ok);font-weight:600}
+.aceite{display:grid;gap:6px;text-align:left;max-width:440px;margin:14px auto 4px;width:100%}
+.aceite label{font-size:14px;font-weight:600;color:var(--fg)}
+.aceite input:not([type=checkbox]){min-height:48px;padding:10px 14px;border-radius:12px;border:1px solid var(--linha);background:var(--bg);color:var(--fg);font:inherit}
+.aceite input:focus-visible{outline:3px solid var(--c);outline-offset:2px}
+.aceite .conc{display:flex;gap:10px;align-items:flex-start;font-weight:500;margin:6px 0 8px;min-height:44px;cursor:pointer}
+.aceite .conc input{width:22px;height:22px;flex:none;margin-top:2px;accent-color:var(--c)}
+.aceite .erro{color:#b42318;font-weight:600;margin:0}@media (prefers-color-scheme:dark){.aceite .erro{color:#ff8a80}}
 .preco strong{font-size:clamp(34px,8vw,48px);line-height:1.1;font-variant-numeric:tabular-nums}.preco small{color:var(--mute);font-size:15px}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 26px;border-radius:999px;border:0;background:var(--c);color:#fff;font:inherit;font-weight:700;font-size:17px;text-decoration:none;cursor:pointer;width:100%;margin-top:10px}
 @media (prefers-color-scheme:dark){.btn{background:#4f5cf0}}
@@ -87,12 +110,19 @@ footer{text-align:center;color:var(--mute);font-size:14px;padding-bottom:30px}
 <?php if (!empty($c['solucao'])): ?><section class="card"><h2>O que vamos fazer</h2><p><?= nl2br(e($c['solucao'])) ?></p>
     <?php if (!empty($c['entregas'])): ?><ul class="ent"><?php foreach ($c['entregas'] as $x): ?><li><?= e($x) ?></li><?php endforeach; ?></ul><?php endif; ?></section><?php endif; ?>
 <?php if (!empty($c['como_funciona'])): ?><section class="card"><h2>Como funciona</h2><ol class="passos"><?php foreach ($c['como_funciona'] as $x): ?><li><?= e($x) ?></li><?php endforeach; ?></ol></section><?php endif; ?>
+<section class="card" aria-labelledby="t-termos"><h2 id="t-termos">Termos do serviço</h2><div class="termos"><?= nl2br(e($termos)) ?></div>
+    <?php if (!empty($pr['aceita_em']) && !empty($pr['aceite_nome'])): ?><p class="assin">Aceito por <?= e($pr['aceite_nome']) ?> em <?= e(date('d/m/Y', strtotime($pr['aceita_em'])) . ' às ' . date('H:i', strtotime($pr['aceita_em']))) ?>.</p><?php endif; ?></section>
 <section class="card preco" aria-labelledby="t-inv">
-    <h2 id="t-inv">Investimento — plano <?= e($plano['nome']) ?></h2>
+    <h2 id="t-inv">Investimento<?= trim((string)($plano['nome'] ?? '')) !== '' ? ' — plano ' . e($plano['nome']) : '' ?></h2>
     <strong><?= e($valor) ?></strong><small><?= e($ciclo) ?></small>
     <?php if (!empty($c['proximo_passo'])): ?><p style="margin-top:8px"><?= e($c['proximo_passo']) ?></p><?php endif; ?>
     <?php if (!$aceita): ?>
-    <form method="post"><input type="hidden" name="t" value="<?= e($token) ?>"><input type="hidden" name="aceitar" value="1"><button class="btn" type="submit">Aceitar a proposta</button></form>
+    <form method="post" class="aceite" id="aceite"><input type="hidden" name="t" value="<?= e($token) ?>"><input type="hidden" name="aceitar" value="1">
+        <?php if ($erroAceite): ?><p class="erro" role="alert"><?= e($erroAceite) ?></p><?php endif; ?>
+        <label for="ac-nome">Seu nome completo</label><input id="ac-nome" name="nome" required minlength="5" maxlength="120" autocomplete="name" value="<?= e($_POST['nome'] ?? '') ?>">
+        <label for="ac-doc">CPF ou CNPJ (opcional)</label><input id="ac-doc" name="doc" inputmode="numeric" maxlength="18" autocomplete="off" value="<?= e($_POST['doc'] ?? '') ?>">
+        <label class="conc"><input type="checkbox" name="concordo" value="1" required> Li e concordo com os termos do serviço</label>
+        <button class="btn" type="submit">Aceitar a proposta</button></form>
     <?php endif; ?>
     <?php if ($waLink): ?><a class="btn sec" href="<?= e($waLink) ?>" target="_blank" rel="noopener">Tirar uma dúvida no WhatsApp</a><?php endif; ?>
 </section>

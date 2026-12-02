@@ -168,7 +168,7 @@ function prosp_virar_cliente($id, $opts = []) {
         $ins = $pdo->prepare("INSERT INTO empresas (nome, slug, segmento_id, plano_id, email, telefone, whatsapp, endereco, instagram, status, vencimento, segmento_descricao,
             horario_abertura, horario_fechamento, dias_funcionamento, pausa_inicio, pausa_fim, intervalo_agenda, whatsapp_flutuante)
             VALUES (?,?,?,?,?,?,?,?,?, 'pendente', CURRENT_DATE + INTERVAL '30 days', ?, ?,?,?,?,?, 30, true) RETURNING id");
-        $ins->execute([$p['nome'], $slug, $seg['id'] ?? null, $planoId, str_contains($email, '@clientes.') ? null : $email, $p['telefone'] ?: null, $wa ?: null,
+        $ins->execute([$p['nome'], $slug, $seg['id'] ?? null, $planoId, $email, $p['telefone'] ?: null, $wa ?: null,
             $p['endereco'] ?: null, $p['instagram'] ?: null, mb_substr((string)$p['categoria'], 0, 150) ?: null,
             $hor['abertura'] ?? '09:00', $hor['fechamento'] ?? '18:00', $hor['dias'] ?? '1,2,3,4,5,6', $hor['pausa'][0] ?? null, $hor['pausa'][1] ?? null]);
         $empresaId = (int)$ins->fetchColumn();
