@@ -71,7 +71,7 @@
    - coletores (Trends, YouTube, Notícias, Reddit, HN);
    - ranking por regras;
    - resumo da manhã no WhatsApp.
-3. **Roteiros:**
+3. ✅ **Roteiros** (entregue em 2026-12-02; o "áudio em alta" é uma sugestão de tipo de áudio, porque não há API gratuita de áudios em alta do Instagram/TikTok):
    - modelos testados sem IA;
    - versão com IA (gratuita) e pacote completo;
    - envio para o plano de marketing com aprovação.

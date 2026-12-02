@@ -154,6 +154,40 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_perfil','jarvis_youtube_key')");
   });
 
+  console.log('== Jarvis: roteiros ==');
+  await teste('jarvis', 'roteiro pelo comando (formato e tema detectados, sem IA) e pelo formulário, com pacote completo', async () => {
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php');
+    const r = await (await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'falar', texto: 'Jarvis, faz um roteiro de carrossel sobre agendamento online para barbearias' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+    exigir(r.intencao === 'roteiro' && r.fonte === 'regra' && /SLIDES:/.test(r.texto) && /GANCHOS:/.test(r.texto), 'comando: ' + JSON.stringify(r).slice(0, 220));
+    const row = sql("SELECT formato || '|' || tema FROM jarvis_roteiros ORDER BY id DESC LIMIT 1");
+    exigir(row === 'carrossel|agendamento online para barbearias', 'formato/tema: ' + row);
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'roteiro_criar', tema: 'Vendas pelo WhatsApp em 2027', formato: 'reels', duracao: '60-90' } });
+    const c = JSON.parse(sql("SELECT conteudo FROM jarvis_roteiros ORDER BY id DESC LIMIT 1"));
+    exigir(c.ganchos.length === 3 && c.cenas.length >= 6 && c.legenda && c.hashtags.length >= 3 && c.capa.titulo && c.audio && /QUERO|Comenta/.test(c.cta), 'pacote incompleto: ' + JSON.stringify(c).slice(0, 200));
+    for (const f of ['stories', 'youtube']) {
+      await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'roteiro_criar', tema: 'Tema de teste ' + f, formato: f } });
+      const k = JSON.parse(sql("SELECT conteudo FROM jarvis_roteiros ORDER BY id DESC LIMIT 1"));
+      exigir(f === 'stories' ? k.stories.length === 5 : k.capitulos.length >= 5, 'formato ' + f + ' incompleto');
+    }
+    const h = await (await ad.get('/admin/jarvis.php?aba=roteiros')).text(); exigir(!ERRO_PHP.test(h) && /Vendas pelo WhatsApp em 2027/.test(h), 'aba Roteiros');
+  });
+  await teste('jarvis', 'aprovar põe o roteiro PRONTO no plano de marketing (sem gastar IA); não aprova duas vezes; recusar funciona', async () => {
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php?aba=roteiros');
+    const id = sql("SELECT id FROM jarvis_roteiros WHERE formato='reels' AND status='rascunho' ORDER BY id DESC LIMIT 1");
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'roteiro_aprovar', id } });
+    const item = sql(`SELECT i.status || '|' || i.tipo || '|' || p.nome || '|' || (i.data > CURRENT_DATE)::text FROM jarvis_roteiros r JOIN marketing_itens i ON i.id = r.marketing_item_id JOIN marketing_planos p ON p.id = i.plano_id WHERE r.id = ${id}`);
+    exigir(item === 'pronto|reels|Roteiros do Jarvis|true', 'item no plano: ' + item);
+    const post = JSON.parse(sql(`SELECT post FROM marketing_itens i JOIN jarvis_roteiros r ON r.marketing_item_id = i.id WHERE r.id = ${id}`));
+    exigir(post.legenda && post.roteiro.length >= 5 && post.origem === 'jarvis', 'post incompleto');
+    const n = sql('SELECT count(*) FROM marketing_itens');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'roteiro_aprovar', id } });
+    exigir(sql('SELECT count(*) FROM marketing_itens') === n, 'aprovou duas vezes');
+    const id2 = sql("SELECT id FROM jarvis_roteiros WHERE status='rascunho' ORDER BY id DESC LIMIT 1");
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'roteiro_recusar', id: id2 } });
+    exigir(sql(`SELECT status FROM jarvis_roteiros WHERE id=${id2}`) === 'recusado', 'recusar não funcionou');
+    exigir(+sql("SELECT COALESCE(SUM(chamadas),0) FROM jarvis_uso_ia") === 0, 'gastou IA sem IA configurada');
+  });
+
   console.log('== Prévia e Estúdio IA ==');
   const br = await L.chromium.launch();
   const login = async (ctx, email) => { const pg = await ctx.newPage(); await pg.goto(BASE + '/login.php'); await pg.fill('input[name=email]', email); await pg.fill('input[name=senha]', FIX.senha); await Promise.all([pg.waitForNavigation(), pg.click('button[type=submit]')]); return pg; };
