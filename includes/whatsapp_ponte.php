@@ -277,6 +277,19 @@ function wa_ponte_sincronizar($dados) {
     // (a próxima mensagem do piloto automático — que pode esperar a IA escrever — roda DEPOIS de responder)
     $ouvir = [];
     $leadsResponderam = [];
+    // Jarvis: o que chega do número do DONO vai para o Jarvis (texto e áudio), não para a prospecção
+    $jarvisMsgs = []; $audioDe = [];
+    if (is_file(__DIR__ . '/jarvis_whatsapp.php')) {
+        try {
+            require_once __DIR__ . '/jarvis_whatsapp.php';
+            if (jarvis_wa_ligado()) {
+                [$restantes, $jarvisMsgs] = jarvis_wa_separar((array)($dados['recebidas'] ?? []));
+                $dados['recebidas'] = $restantes;
+                if ($a['plat_instancia'] !== '') $ouvir[] = $a['plat_instancia'];
+                $audioDe = jarvis_wa_audio_de();
+            }
+        } catch (Throwable $e) { error_log('GDS jarvis whatsapp: ' . $e->getMessage()); }
+    }
     $temPiloto = is_file(__DIR__ . '/prospeccao_piloto.php');
     if ($temPiloto) {
         require_once __DIR__ . '/prospeccao_piloto.php';
@@ -335,5 +348,10 @@ function wa_ponte_sincronizar($dados) {
         }
     });
 
-    return ['ok' => true, 'instancias' => $instancias, 'mensagens' => $mensagens, 'verificar' => $verificar, 'ouvir' => $ouvir, 'intervalo' => $mensagens || $verificar ? 2 : 4];
+    // Jarvis responde DEPOIS da função acima (que libera a resposta ao conector): a IA nunca atrasa os envios
+    if ($jarvisMsgs) register_shutdown_function(function () use ($jarvisMsgs) {
+        try { jarvis_wa_processar($jarvisMsgs); } catch (Throwable $e) { error_log('GDS jarvis whatsapp: ' . $e->getMessage()); }
+    });
+
+    return ['ok' => true, 'instancias' => $instancias, 'mensagens' => $mensagens, 'verificar' => $verificar, 'ouvir' => array_values(array_unique($ouvir)), 'audio_de' => $audioDe, 'intervalo' => $mensagens || $verificar ? 2 : 4];
 }

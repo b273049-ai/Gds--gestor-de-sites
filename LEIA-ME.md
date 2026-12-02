@@ -421,8 +421,17 @@ falada, sem custo; funciona no Chrome e no Android). Princípio: **sem IA primei
     formato que você mais aprova vem marcado no formulário.
   - **Relatório semanal** aos domingos, no horário do radar (conversa + WhatsApp). Desliga em Ajustes.
   - Na conversa: "resultados" ou "o que funcionou?".
-- Próximas etapas ( ações com aprovação, aprendizado, áudio no WhatsApp,
-  concorrentes): `docs/jarvis/BRIEFING.md`.
+- **Jarvis no WhatsApp e concorrentes (etapa 6, migração 54):**
+  - Ligue em Ajustes ("Responder pelo WhatsApp"). Ele só obedece aos seus números (os mesmos dos alertas:
+    Marketing e Prospecção). Mensagens de outros números seguem para a prospecção, como antes.
+  - Por **texto**: os mesmos comandos da conversa ("resumo", "o que tem para aprovar?", "radar"…).
+  - Por **áudio**: precisa do conector do WhatsApp **1.4.0** (ele baixa só os áudios do dono, até 3 MB). A
+    transcrição usa o Google Gemini e conta no limite diário de IA; sem chave ou sem cota, ele pede o texto.
+  - Aba **Concorrentes** (até 20): todo dia, depois do horário do radar, abre o site de cada um (com a mesma
+    proteção do Analisador de Sites) e procura notícias com o nome; avisa o que mudou: título, seções, preços,
+    texto, site fora do ar, notícia nova. Sem IA, sem custo. Botão "Verificar agora". Instagram de terceiros fica
+    só como atalho (não há leitura gratuita oficial). Na conversa: "concorrentes".
+- Detalhes do projeto e próximas ideias: `docs/jarvis/BRIEFING.md`.
 
 ## Inteligência Comercial (Admin → Inteligência Comercial, migração 48)
 Ferramentas de venda em cima dos mesmos leads da Prospecção. Nada de número inventado: tudo sai do banco, do Google
