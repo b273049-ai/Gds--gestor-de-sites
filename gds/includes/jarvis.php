@@ -35,7 +35,8 @@ function jarvis_perfil() {
         'radar_whatsapp' => true,                  // manda o resumo da manhã no WhatsApp de alertas
         'nichos' => null,                          // null = nichos padrão (JARVIS_NICHOS_PADRAO)
         'publico' => 'donos de pequenos negócios', // para quem o conteúdo é feito (roteiros)
-    ], array_intersect_key($salvo, array_flip(['nome', 'tratamento', 'personalidade', 'voz', 'voz_sempre', 'velocidade', 'ia', 'limite_ia_dia', 'radar', 'radar_hora', 'radar_whatsapp', 'nichos', 'publico'])));
+        'relatorio' => true,                       // relatório semanal (domingo)
+    ], array_intersect_key($salvo, array_flip(['nome', 'tratamento', 'personalidade', 'voz', 'voz_sempre', 'velocidade', 'ia', 'limite_ia_dia', 'radar', 'radar_hora', 'radar_whatsapp', 'nichos', 'publico', 'relatorio'])));
 }
 
 function jarvis_perfil_salvar($dados) {
@@ -52,6 +53,7 @@ function jarvis_perfil_salvar($dados) {
         'radar' => array_key_exists('radar_hora', $dados) ? !empty($dados['radar']) : $atual['radar'],
         'radar_hora' => preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', (string)($dados['radar_hora'] ?? '')) ? $dados['radar_hora'] : $atual['radar_hora'],
         'radar_whatsapp' => array_key_exists('radar_hora', $dados) ? !empty($dados['radar_whatsapp']) : $atual['radar_whatsapp'],
+        'relatorio' => array_key_exists('radar_hora', $dados) ? !empty($dados['relatorio']) : $atual['relatorio'],
         'publico' => mb_substr(trim(strip_tags((string)($dados['publico'] ?? $atual['publico']))), 0, 80) ?: 'donos de pequenos negócios',
         'nichos' => array_key_exists('nicho_nome', $dados) ? jarvis_nichos_normalizar((array)$dados['nicho_nome'], (array)($dados['nicho_palavras'] ?? [])) : $atual['nichos'],
     ];
@@ -187,6 +189,7 @@ function jarvis_comandos() {
         ['ajustar_nome', '/^(me|pode me) cham(e|ar) de (.{2,40})$/u', 'jarvis_cmd_ajustar_tratamento'],
         ['lembrar', '/^(lembre(-| )se|lembra|anota|anote|guarda|guarde|memoriza|memorize)( que| isso:?|:)? (.{3,500})$/u', 'jarvis_cmd_lembrar'],
         ['memorias', '/(o que (voce )?sabe (sobre mim|de mim)|suas memorias|minhas preferencias|o que voce lembra)/u', 'jarvis_cmd_memorias'],
+        ['resultados', '/(resultado|relatorio da semana|relatorio semanal|desempenho|o que (funcionou|deu certo)|placar|vendas? (que voce|geradas))/u', 'jarvis_cmd_resultados'],
         ['aprovacoes', '/(aprova(r|cao|coes)|pendenc|o que (voce )?(sugere|recomenda)|sugest|tarefas? (de|pra|para) hoje)/u', 'jarvis_cmd_aprovacoes'],
         ['roteiro', '/(roteiro|script)\b.*?(sobre|de|do|da|para|com)\s+(.{3,160})$/u', 'jarvis_cmd_roteiro'],
         ['radar', '/(radar|tendencia|trend|em alta|bombando|viral|o que (esta|ta) (rolando|em alta)|ideia(s)? de (post|conteudo|video))/u', 'jarvis_cmd_radar'],
@@ -196,7 +199,7 @@ function jarvis_comandos() {
         ['dinheiro', '/(receita|faturamento|faturei|ganhei|recebi|quanto (eu )?(entrou|ganho|fatur)|mrr|previsao|dinheiro)/u', 'jarvis_cmd_dinheiro'],
         ['sites', '/(site|sites)( em)? (rascunho|sem publicar|parado|nao publicad)|rascunho/u', 'jarvis_cmd_sites'],
         ['whatsapp', '/(whats|zap|conector)/u', 'jarvis_cmd_whatsapp'],
-        ['resumo', '/(como (estamos|esta|ta|vai)|resumo|briefing|status|relatorio|panorama|novidades|o que (tem|temos) (pra|para) hoje|bom dia|boa tarde|boa noite)/u', 'jarvis_cmd_resumo'],
+        ['resumo', '/(como (estamos|esta|ta|vai)|resumo|briefing|status|panorama|novidades|o que (tem|temos) (pra|para) hoje|bom dia|boa tarde|boa noite)/u', 'jarvis_cmd_resumo'],
         ['ajuda', '/(ajuda|comandos|o que (voce )?(sabe|consegue|pode) fazer|^\?$)/u', 'jarvis_cmd_ajuda'],
         ['saudacao', '/^(oi|ola|ei|e ai|fala|hey|alo)\b|^(oi |ola )?(jarvis|' . preg_quote(jarvis_normalizar(jarvis_perfil()['nome']), '/') . ')[!.?]*$/u', 'jarvis_cmd_saudacao'],
     ];
@@ -233,7 +236,7 @@ function jarvis_cmd_ajuda($m, $orig) {
     $p = jarvis_perfil();
     $linhas = ['"Como estamos?" — resumo do dia com o que fazer primeiro', '"Quanto entrou este mês?" — receita, recorrente e previsão',
         '"Quem eu preciso cobrar?" — mensalidades atrasadas', '"Leads quentes" — quem chamar agora', '"Clientes em risco" — quem pode cancelar',
-        '"Sites em rascunho" — clientes pagando sem site no ar', '"Radar" / "o que está em alta?" — tendências do dia com ideia de conteúdo', '"Roteiro de reels sobre …" (ou carrossel, stories, youtube) — pacote completo', '"O que tem para aprovar?" — cobranças, leads e clientes preparados para você enviar', '"Como está o WhatsApp?"', '"Lembre-se que …" — eu guardo na memória',
+        '"Sites em rascunho" — clientes pagando sem site no ar', '"Radar" / "o que está em alta?" — tendências do dia com ideia de conteúdo', '"Roteiro de reels sobre …" (ou carrossel, stories, youtube) — pacote completo', '"O que tem para aprovar?" — cobranças, leads e clientes preparados para você enviar', '"Resultados" / "o que funcionou?" — relatório da semana, vendas geradas e o que aprendi', '"Como está o WhatsApp?"', '"Lembre-se que …" — eu guardo na memória',
         '"O que você sabe sobre mim?"', '"Me chame de …" — muda como eu te chamo'];
     return ['texto' => jarvis_frase('ok') . ' Estes comandos funcionam sem IA, na hora:' . "\n• " . implode("\n• ", $linhas)
         . (jarvis_ia_disponivel() ? "\nPara o resto, uso a IA (" . jarvis_uso_hoje() . '/' . $p['limite_ia_dia'] . ' hoje).' : "\nA IA está desligada ou o limite de hoje acabou, então fico nos comandos acima."),
@@ -260,6 +263,12 @@ function jarvis_cmd_dinheiro($m, $orig) {
         ['texto' => 'Recorrente (MRR): ' . jarvis_dinheiro($n['mrr']), 'link' => 'relatorios.php'],
         ['texto' => 'Previsão 30 dias: ' . jarvis_dinheiro($n['previsao_30']), 'link' => 'index.php'],
         ['texto' => 'Atrasado: ' . jarvis_dinheiro($n['atrasadas_valor']) . ' (' . $n['atrasadas'] . ')', 'link' => 'financeiro.php']]]]];
+}
+
+function jarvis_cmd_resultados($m, $orig) {
+    require_once __DIR__ . '/jarvis_resultados.php';
+    return ['texto' => jarvis_relatorio_texto(7), 'cartoes' => [['titulo' => 'Detalhes', 'itens' => [['texto' => 'Abrir Resultados (placar das trends e vendas)', 'link' => 'jarvis.php?aba=resultados']]]],
+        'falar' => jarvis_frase('ok') . ' Aqui está o relatório da semana.'];
 }
 
 function jarvis_cmd_aprovacoes($m, $orig) {

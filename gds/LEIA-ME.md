@@ -410,6 +410,17 @@ falada, sem custo; funciona no Chrome e no Android). Princípio: **sem IA primei
   - Na conversa: "o que tem para aprovar?". No resumo da manhã: quantas ações esperam você.
   - **Alertas automáticos** no seu WhatsApp (no máximo a cada 6 h): conector de WhatsApp desligado e erro de
     atualização do banco. Pagamento recebido e lead quente a plataforma já avisa.
+- **Aprendizado e resultados (etapa 5):**
+  - Aba **Resultados**:
+    - relatório da semana;
+    - **vendas que o Jarvis ajudou** (leads chamados que viraram cliente, cobranças pagas depois do lembrete e
+      valor recuperado);
+    - o que ele aprendeu;
+    - **placar das trends** (tendência → roteiro → post → resultado real no Instagram).
+  - Aprendizado sem IA: nichos com roteiros aprovados sobem até +15 pontos no radar; recusados descem até −15. O
+    formato que você mais aprova vem marcado no formulário.
+  - **Relatório semanal** aos domingos, no horário do radar (conversa + WhatsApp). Desliga em Ajustes.
+  - Na conversa: "resultados" ou "o que funcionou?".
 - Próximas etapas ( ações com aprovação, aprendizado, áudio no WhatsApp,
   concorrentes): `docs/jarvis/BRIEFING.md`.
 

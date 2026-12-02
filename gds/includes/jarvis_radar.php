@@ -9,6 +9,7 @@
 // GDS_YT_BASE_URL) — os testes usam isso.
 // ============================================================
 require_once __DIR__ . '/jarvis.php';
+require_once __DIR__ . '/jarvis_resultados.php';   // aprendizado (bônus por nicho)
 
 // Nichos padrão (o dono edita em Ajustes; vale para os próximos assinantes também)
 const JARVIS_NICHOS_PADRAO = [
@@ -129,7 +130,8 @@ function jr_pontuar(&$itens, $nichos, $ontem) {
     }
     foreach ($itens as $i => $it) {
         [$nicho, $acertos] = jr_nicho_de($it['titulo'], $nichos);
-        if (!empty($it['nicho'])) { $nicho = $it['nicho']; $acertos = max($acertos, 1); }
+        // as palavras do título decidem o nicho; o nicho da busca só vale quando nenhuma palavra bate
+        if (!$nicho && !empty($it['nicho'])) { $nicho = $it['nicho']; $acertos = 1; }
         $cruz = 0;
         foreach ($it['_pal'] as $w) $cruz = max($cruz, count($chaves[$w] ?? []) - 1);
         $pts = $base[$it['fonte']] ?? 10;
@@ -139,6 +141,7 @@ function jr_pontuar(&$itens, $nichos, $ontem) {
         $pts += isset($ontem[$it['termo']]) ? -10 : 10;   // novidade
         if ($it['regiao'] !== 'BR') $pts -= 5;  // mundo entra como "antecipar"
         if (!$nicho) $pts = (int)round($pts * 0.5);   // fora dos nichos do dono: aparece, mas depois do que importa
+        $pts += jarvis_aprendizado_bonus($nicho);     // aprendizado: nichos que o dono aprova sobem, os recusados descem
         $itens[$i]['nicho'] = $nicho; $itens[$i]['pontos'] = max(0, $pts);
         $itens[$i]['ideia'] = jr_ideia($it['titulo'], $nicho, $it['regiao']);
         unset($itens[$i]['_pal']);

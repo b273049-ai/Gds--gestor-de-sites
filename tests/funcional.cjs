@@ -219,6 +219,44 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     exigir(sql(`SELECT status FROM jarvis_acoes WHERE id=${id2}`) === 'recusada', 'recusar falhou');
   });
 
+  console.log('== Jarvis: aprendizado e resultados ==');
+  await teste('jarvis', 'aprendizado: aprovar sobe o nicho no radar, recusar desce (sem IA)', async () => {
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php?aba=radar');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'radar_atualizar' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+    const antes = +sql("SELECT pontos FROM jarvis_trends WHERE titulo LIKE 'Barbearias usam agendamento%'");
+    const trendRamo = sql("SELECT id FROM jarvis_trends WHERE titulo LIKE 'Barbearias usam agendamento%'");
+    const trendMkt = sql("SELECT id FROM jarvis_trends WHERE titulo = 'novo algoritmo do instagram reels'");
+    const antesMkt = +sql(`SELECT pontos FROM jarvis_trends WHERE id=${trendMkt}`);
+    for (let i = 0; i < 3; i++) {
+      await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'roteiro_criar', tema: 'Barbearia tema ' + i, formato: 'carrossel', trend_id: trendRamo } });
+      await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'roteiro_aprovar', id: sql('SELECT max(id) FROM jarvis_roteiros') } });
+      await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'roteiro_criar', tema: 'Instagram tema ' + i, formato: 'reels', trend_id: trendMkt } });
+      await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'roteiro_recusar', id: sql('SELECT max(id) FROM jarvis_roteiros') } });
+    }
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'radar_atualizar' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+    const depois = +sql("SELECT pontos FROM jarvis_trends WHERE titulo LIKE 'Barbearias usam agendamento%'");
+    const depoisMkt = +sql("SELECT pontos FROM jarvis_trends WHERE titulo = 'novo algoritmo do instagram reels'");
+    // o bônus tem limite de ±15: o nicho aprovado sobe até +15; o recusado desce até chegar a −15 (pode já ter começado negativo)
+    exigir(depois === antes + 15, `nicho aprovado deveria subir 15: ${antes}→${depois}`);
+    exigir(depoisMkt < antesMkt && antesMkt - depoisMkt <= 15, `nicho recusado deveria descer (máx. 15): ${antesMkt}→${depoisMkt}`);
+    const ab = await (await ad.get('/admin/jarvis.php?aba=resultados')).text();
+    exigir(/Marketing e criadores<small>nicho · desce 15 pontos no radar/.test(ab) && /Ramos dos clientes<small>nicho · sobe 15 pontos no radar/.test(ab), 'aba Resultados não mostra o aprendizado com o limite');
+    const f = await (await ad.get('/admin/jarvis.php?aba=roteiros')).text();
+    exigir(/value="carrossel" checked/.test(f), 'formato preferido (carrossel) não veio marcado');
+  });
+  await teste('jarvis', 'resultados: lead chamado que virou cliente e cobrança paga depois do lembrete entram nas vendas geradas', async () => {
+    sql("UPDATE prospects SET status='cliente' WHERE origem_id='g:lead-quente'");
+    const pa = sql(`SELECT id FROM pagamentos_assinaturas WHERE empresa_id=${B.empresa_id} ORDER BY id DESC LIMIT 1`);
+    const ac = sql(`SELECT id FROM jarvis_acoes WHERE tipo='cobranca' AND ref_id=${pa}`);
+    sql(`UPDATE jarvis_acoes SET status='manual', decidido_em=NOW() - INTERVAL '1 hour' WHERE id=${ac}`);
+    sql(`UPDATE pagamentos_assinaturas SET status='pago', pago_em=NOW() WHERE id=${pa}`);
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php');
+    const r = await (await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'falar', texto: 'o que funcionou essa semana?' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+    exigir(r.intencao === 'resultados' && /1 lead\(s\) viraram cliente \(Padaria Lead Quente\)/.test(r.texto) && /1 cobrança\(s\) paga\(s\).*R\$ 49,90/.test(r.texto), 'relatório: ' + r.texto.slice(0, 400));
+    const h = await (await ad.get('/admin/jarvis.php?aba=resultados')).text();
+    exigir(!ERRO_PHP.test(h) && /Placar das trends/.test(h) && /Ramos dos clientes/.test(h) && /R\$ 49,90/.test(h), 'aba Resultados');
+  });
+
   console.log('== Prévia e Estúdio IA ==');
   const br = await L.chromium.launch();
   const login = async (ctx, email) => { const pg = await ctx.newPage(); await pg.goto(BASE + '/login.php'); await pg.fill('input[name=email]', email); await pg.fill('input[name=senha]', FIX.senha); await Promise.all([pg.waitForNavigation(), pg.click('button[type=submit]')]); return pg; };

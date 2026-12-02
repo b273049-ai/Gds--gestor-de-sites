@@ -8,6 +8,7 @@ require_once __DIR__ . '/../includes/jarvis.php';
 require_once __DIR__ . '/../includes/jarvis_radar.php';
 require_once __DIR__ . '/../includes/jarvis_roteiros.php';
 require_once __DIR__ . '/../includes/jarvis_acoes.php';
+require_once __DIR__ . '/../includes/jarvis_resultados.php';
 exigir_login('admin');
 gds_garantir_schema();
 $pronto = (bool)$pdo->query("SELECT to_regclass('public.jarvis_mensagens') IS NOT NULL")->fetchColumn();
@@ -87,7 +88,7 @@ if ($pronto && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ac
     }
 }
 
-$aba = in_array($_GET['aba'] ?? '', ['conversa', 'aprovacoes', 'radar', 'roteiros', 'memoria', 'ajustes'], true) ? $_GET['aba'] : 'conversa';
+$aba = in_array($_GET['aba'] ?? '', ['conversa', 'aprovacoes', 'radar', 'roteiros', 'resultados', 'memoria', 'ajustes'], true) ? $_GET['aba'] : 'conversa';
 $p = jarvis_perfil();
 $n = $pronto ? jarvis_numeros() : [];
 $conversa = $pronto ? jarvis_conversa(40) : [];
@@ -181,7 +182,7 @@ $hud = $n ? [
         <p class="subtitulo">Seu assistente: responde na hora pelos dados da plataforma e só usa IA quando precisa.</p></div></div>
     <?= flash_render() ?>
     <nav class="jv-abas" aria-label="Seções do assistente">
-        <?php $nPend = $pronto ? count(jarvis_acoes_pendentes(100)) : 0; foreach (['conversa' => 'Conversa', 'aprovacoes' => 'Aprovações' . ($nPend ? " ($nPend)" : ''), 'radar' => 'Radar de tendências', 'roteiros' => 'Roteiros', 'memoria' => 'Memória e histórico', 'ajustes' => 'Ajustes'] as $k => $rot): ?><a href="jarvis.php?aba=<?= $k ?>"<?= $k === $aba ? ' aria-current="page"' : '' ?>><?= e($rot) ?></a><?php endforeach; ?>
+        <?php $nPend = $pronto ? count(jarvis_acoes_pendentes(100)) : 0; foreach (['conversa' => 'Conversa', 'aprovacoes' => 'Aprovações' . ($nPend ? " ($nPend)" : ''), 'radar' => 'Radar de tendências', 'roteiros' => 'Roteiros', 'resultados' => 'Resultados', 'memoria' => 'Memória e histórico', 'ajustes' => 'Ajustes'] as $k => $rot): ?><a href="jarvis.php?aba=<?= $k ?>"<?= $k === $aba ? ' aria-current="page"' : '' ?>><?= e($rot) ?></a><?php endforeach; ?>
     </nav>
 <?php if (!$pronto): ?>
     <div class="vazio-box"><h2>Preparando…</h2><p>O banco está sendo atualizado. Recarregue em alguns segundos.</p></div>
@@ -198,7 +199,7 @@ $hud = $n ? [
             <div class="jv-msgs" id="jvMsgs" aria-live="polite"></div>
             <form class="jv-entrada" id="jvForm" autocomplete="off">
                 <div class="jv-chips" aria-label="Pedidos rápidos">
-                    <?php foreach (['Como estamos?', 'O que tem para aprovar?', 'Radar de hoje', 'Leads quentes', 'Quem cobrar?', 'Quanto entrou este mês?', 'Clientes em risco', 'Ajuda'] as $c): ?><button type="button" data-cmd="<?= e($c) ?>"><?= e($c) ?></button><?php endforeach; ?>
+                    <?php foreach (['Como estamos?', 'O que tem para aprovar?', 'Radar de hoje', 'O que funcionou?', 'Leads quentes', 'Quem cobrar?', 'Quanto entrou este mês?', 'Clientes em risco', 'Ajuda'] as $c): ?><button type="button" data-cmd="<?= e($c) ?>"><?= e($c) ?></button><?php endforeach; ?>
                 </div>
                 <div class="jv-linha">
                     <label class="sr-only" for="jvTexto">Fale com <?= e($p['nome']) ?></label>
@@ -267,7 +268,7 @@ $hud = $n ? [
         <form method="post" class="jv-form"><?= csrf_campo() ?><input type="hidden" name="acao" value="roteiro_criar"><input type="hidden" name="trend_id" value="<?= $trendPre ?>">
             <label>Tema<input type="text" name="tema" maxlength="160" required value="<?= e($temaPre) ?>" placeholder="Ex.: agendamento online para barbearias"></label>
             <span style="font-size:13px;color:#a9c7d6">Formato</span>
-            <div class="jv-opcoes"><?php foreach (JARVIS_FORMATOS as $k => $r): ?><label><span><input type="radio" name="formato" value="<?= $k ?>"<?= $k === 'reels' ? ' checked' : '' ?>> <?= e($r) ?></span></label><?php endforeach; ?></div>
+            <div class="jv-opcoes"><?php $fPref = jarvis_aprendizado()['formato_preferido'] ?: 'reels'; foreach (JARVIS_FORMATOS as $k => $r): ?><label><span><input type="radio" name="formato" value="<?= $k ?>"<?= $k === $fPref ? ' checked' : '' ?>> <?= e($r) ?><?= $k === $fPref && $fPref !== 'reels' ? ' (o que você mais aprova)' : '' ?></span></label><?php endforeach; ?></div>
             <span style="font-size:13px;color:#a9c7d6">Duração (Reels/TikTok)</span>
             <div class="jv-opcoes"><?php foreach (JARVIS_DURACOES as $k => $r): ?><label><span><input type="radio" name="duracao" value="<?= $k ?>"<?= $k === '30-60' ? ' checked' : '' ?>> <?= e($r) ?></span></label><?php endforeach; ?></div>
             <label class="jv-check"><input type="checkbox" name="usar_ia" value="1"<?= jarvis_ia_disponivel() ? ' checked' : ' disabled' ?>> Usar IA <?= jarvis_ia_disponivel() ? '(gasta 1 do limite de hoje)' : '(desligada ou limite de hoje acabou — vai por modelo)' ?></label>
@@ -295,6 +296,33 @@ $hud = $n ? [
         </div><?php endif; ?>
     </section>
     </div>
+<?php elseif ($aba === 'resultados'): $rr = jarvis_resumo_resultados(30); $plc = jarvis_placar(20); $vd = $rr['vendas']; $ap = $rr['aprendizado']; ?>
+    <div class="jv-dois">
+    <section class="jv-bloco"><h2>Relatório da semana</h2><p>Também chega no domingo, no horário do radar<?= $p['relatorio'] ? '' : ' (desligado em Ajustes)' ?>.</p>
+        <pre style="white-space:pre-wrap;color:#e7fbff;font:14px/1.55 system-ui,sans-serif;margin:0"><?= e(jarvis_relatorio_texto(7)) ?></pre></section>
+    <section class="jv-bloco"><h2>Vendas que o <?= e($p['nome']) ?> ajudou (90 dias)</h2>
+        <div class="jv-hud" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+            <div><small>Leads chamados</small><strong><?= (int)$vd['leads_chamados'] ?></strong><span>aprovados por você</span></div>
+            <div><small>Viraram cliente</small><strong><?= count($vd['clientes']) ?></strong><span><?= e(implode(', ', array_slice($vd['clientes'], 0, 2))) ?: '—' ?></span></div>
+            <div><small>Cobranças enviadas</small><strong><?= (int)$vd['cobrancas_enviadas'] ?></strong><span>lembretes</span></div>
+            <div><small>Recuperado</small><strong><?= e(intel_dinheiro($vd['recuperado'])) ?></strong><span><?= (int)$vd['cobrancas_pagas'] ?> paga(s) depois</span></div>
+        </div>
+        <h2 style="margin-top:16px">O que eu aprendi</h2>
+        <?php if (!$ap['nichos'] && !$ap['formatos']): ?><p>Ainda nada: aprove ou recuse roteiros e eu aprendo o que você prefere.</p><?php else: ?>
+        <ul class="jv-lista"><?php foreach ($ap['nichos'] as $nn => $v): ?><li><div><?= e($nn) ?><small>nicho · <?= $v > 0 ? 'sobe ' . e((string)jarvis_aprendizado_bonus($nn)) . ' pontos no radar' : 'desce ' . e((string)abs(jarvis_aprendizado_bonus($nn))) . ' pontos no radar' ?></small></div><strong style="color:var(--jv-c)"><?= $v > 0 ? '+' . $v : $v ?></strong></li><?php endforeach; ?>
+        <?php foreach ($ap['formatos'] as $ff => $v): ?><li><div><?= e(JARVIS_FORMATOS[$ff] ?? $ff) ?><small>formato</small></div><strong style="color:var(--jv-c)"><?= $v > 0 ? '+' . $v : $v ?></strong></li><?php endforeach; ?></ul><?php endif; ?>
+    </section>
+    </div>
+    <section class="jv-bloco" style="margin-top:16px"><h2>Placar das trends</h2><p>Da tendência ao resultado: roteiro, post no plano e desempenho real no Instagram (quando a conta está conectada).</p>
+        <?php if (!$plc): ?><p>Nenhum roteiro ainda.</p><?php else: ?><div class="cm-rolar" style="overflow-x:auto;position:relative"><table style="width:100%;border-collapse:collapse;font-size:14px;color:#e7fbff">
+            <thead><tr><th scope="col" style="text-align:left;padding:8px;color:#a9c7d6">Roteiro</th><th scope="col" style="text-align:left;padding:8px;color:#a9c7d6">Origem</th><th scope="col" style="text-align:left;padding:8px;color:#a9c7d6">Situação</th><th scope="col" style="text-align:left;padding:8px;color:#a9c7d6">Resultado</th></tr></thead><tbody>
+            <?php foreach ($plc as $x): $met = json_decode((string)$x['metricas'], true) ?: []; ?>
+                <tr style="border-top:1px solid var(--jv-linha)"><td style="padding:8px"><?= e(mb_strimwidth($x['tema'], 0, 60, '…')) ?><small style="display:block;color:#8fb3c4"><?= e(JARVIS_FORMATOS[$x['formato']] ?? $x['formato']) ?></small></td>
+                <td style="padding:8px"><?= $x['trend_fonte'] ? 'Radar' . ($x['nicho'] ? ' · ' . e($x['nicho']) : '') : 'Pedido seu' ?></td>
+                <td style="padding:8px"><?= e(['rascunho' => 'Aguardando', 'aprovado' => 'Aprovado', 'recusado' => 'Recusado'][$x['status']] ?? $x['status']) ?><?= $x['post_data'] ? '<small style="display:block;color:#8fb3c4">post ' . e(date('d/m', strtotime($x['post_data']))) . ' · ' . e($x['post_status']) . '</small>' : '' ?></td>
+                <td style="padding:8px"><?= $x['nota_real'] !== null ? 'nota ' . e(number_format((float)$x['nota_real'], 1, ',', '')) . (!empty($met['reach']) ? ' · alcance ' . e(number_format((int)$met['reach'], 0, ',', '.')) : '') : '—' ?></td></tr>
+            <?php endforeach; ?></tbody></table></div><?php endif; ?>
+    </section>
 <?php elseif ($aba === 'memoria'): $mem = jarvis_memorias(100); $hist = $pdo->query("SELECT acao, detalhe, status, criado_em FROM jarvis_historico ORDER BY id DESC LIMIT 60")->fetchAll(); ?>
     <div class="jv-dois">
         <section class="jv-bloco"><h2>Memória</h2><p>O que <?= e($p['nome']) ?> sabe sobre você e o negócio. Também dá para dizer "lembre-se que …" na conversa.</p>
@@ -335,6 +363,7 @@ $hud = $n ? [
             <span style="font-size:13px;color:#a9c7d6;margin-top:8px">Radar de tendências</span>
             <label class="jv-check"><input type="checkbox" name="radar" value="1"<?= $p['radar'] ? ' checked' : '' ?>> Montar o radar todo dia</label>
             <label>Horário do resumo da manhã<input type="time" name="radar_hora" value="<?= e($p['radar_hora']) ?>" required></label>
+            <label class="jv-check"><input type="checkbox" name="relatorio" value="1"<?= $p['relatorio'] ? ' checked' : '' ?>> Relatório semanal aos domingos (mesmo horário)</label>
             <label class="jv-check"><input type="checkbox" name="radar_whatsapp" value="1"<?= $p['radar_whatsapp'] ? ' checked' : '' ?>> Mandar o resumo no meu WhatsApp (o número de alertas da Prospecção/Marketing)</label>
             <?php $ytSalvo = (string)get_config('jarvis_youtube_key', ''); ?>
             <label>Chave do YouTube (opcional, gratuita — liga a fonte "YouTube em alta")<input type="password" name="jarvis_youtube_key" autocomplete="off" placeholder="<?= e($ytSalvo !== '' ? 'Salva: ' . substr($ytSalvo, 0, 4) . '••••••••' . substr($ytSalvo, -4) . ' — cole outra para trocar' : 'Cole a chave do Google Cloud (YouTube Data API v3)') ?>"></label>
