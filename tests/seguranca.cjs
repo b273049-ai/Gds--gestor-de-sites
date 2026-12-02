@@ -218,6 +218,8 @@ var f=document.createElement('iframe');f.src='/admin/index.php';f.onload=functio
     exigir(h['cross-origin-opener-policy'] === 'same-origin', 'painel sem COOP');
     const s = (await ad.get('/' + A.slug)).headers()['content-security-policy'] || '';
     exigir(/connect-src [^;]*\/site\//.test(s) && !/connect-src[^;]*'self'/.test(s), 'site sem connect-src restrito: ' + s);
+    // regressão (2026-12-02): o Google Analytics envia para o domínio raiz analytics.google.com
+    exigir(/connect-src[^;]* https:\/\/analytics\.google\.com[ ;]/.test(s + ';'), 'connect-src bloqueia o Google Analytics (analytics.google.com)');
     const pv = (await ad.get(`/site/preview.php?empresa_id=${A.empresa_id}`)).headers()['content-security-policy'] || '';
     exigir(/sandbox/.test(pv) && !/allow-same-origin/.test(pv), 'prévia sem sandbox: ' + pv);
   });

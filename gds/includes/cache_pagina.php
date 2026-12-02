@@ -36,7 +36,7 @@ function gds_csp_site($sandbox = false) {
     $host = preg_replace('/[^a-z0-9.\-:]/i', '', (string)($_SERVER['HTTP_HOST'] ?? 'localhost'));
     $b = ($https ? 'https://' : 'http://') . $host;
     $connect = "$b/site/ $b/api/rastreio.php $b/uploads/ $b/assets/ https://viacep.com.br https://www.gstatic.com"
-        . ' https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com';
+        . ' https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://www.googletagmanager.com https://stats.g.doubleclick.net';
     $csp = "connect-src $connect; object-src 'none'; base-uri 'self'";
     if ($sandbox) $csp = 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals; ' . $csp;
     header('Content-Security-Policy: ' . $csp);
