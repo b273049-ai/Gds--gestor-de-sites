@@ -19,7 +19,7 @@ if (!$registro) {
         $erro = 'As senhas não coincidem.';
     } else {
         $hash = password_hash($senha, PASSWORD_DEFAULT);
-        $pdo->prepare("UPDATE usuarios SET senha_hash=? WHERE id=?")->execute([$hash, $registro['usuario_id']]);
+        $pdo->prepare("UPDATE usuarios SET senha_hash=? WHERE id=?")->execute([$hash, $registro['usuario_id']]); gds_lembrar_esquecer_usuario($registro['usuario_id']);
         $pdo->prepare("UPDATE password_reset_tokens SET usado=true WHERE usuario_id=?")->execute([$registro['usuario_id']]); // invalida todos os links pendentes
         $sucesso = true;
     }

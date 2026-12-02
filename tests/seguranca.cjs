@@ -247,6 +247,63 @@ var f=document.createElement('iframe');f.src='/admin/index.php';f.onload=functio
     return { detalhe: 'regras do .htaccess reproduzidas no roteador de testes; a verificação em produção está no relatório' };
   });
 
+  console.log('== Manter conectado neste aparelho (app) ==');
+  {
+    const soCookie = (valor) => L.request.newContext({ baseURL: BASE, maxRedirects: 0, storageState: { cookies: [{ name: 'gds_lembrar', value: valor, domain: '127.0.0.1', path: '/', expires: -1, httpOnly: true, secure: false, sameSite: 'Lax' }], origins: [] } });
+    const lembrarDe = async (ctx) => ((await ctx.storageState()).cookies.find(c => c.name === 'gds_lembrar') || {}).value || '';
+    const entra = async (ctx) => { const r = await ctx.get('/empresa/index.php'); return r.status() === 200; };
+    const loginLembrando = async () => {
+      const ctx = await L.request.newContext({ baseURL: BASE, maxRedirects: 0 });
+      const tk = ((await (await ctx.get('/login.php?app=1')).text()).match(/name="csrf-token" content="([a-f0-9]+)"/) || [])[1];
+      const r = await ctx.post('/login.php', { form: { csrf_token: tk, email: A.email, senha: FIX.senha, lembrar: '1' } });
+      const sc = r.headersArray().filter(h => h.name.toLowerCase() === 'set-cookie').map(h => h.value).join('\n');
+      return { ctx, sc, valor: await lembrarDe(ctx) };
+    };
+    await teste('auth', 'manter conectado: cookie HttpOnly, só o hash no banco, reabre a sessão e troca o validador a cada uso', async () => {
+      const { sc, valor } = await loginLembrando();
+      exigir(/^[a-f0-9]{24}\.[a-f0-9]{64}$/.test(valor), 'cookie não criado: ' + valor);
+      exigir(/gds_lembrar=[^;\n]*;[^\n]*HttpOnly/i.test(sc) && /gds_lembrar=[^;\n]*;[^\n]*SameSite=Lax/i.test(sc), 'cookie sem HttpOnly/SameSite: ' + sc);
+      const [sel, val] = valor.split('.');
+      exigir(sql(`SELECT count(*) FROM sessoes_lembradas WHERE seletor='${sel}'`) === '1', 'token não gravado');
+      exigir(sql(`SELECT count(*) FROM sessoes_lembradas WHERE validador_hash='${val}' OR seletor LIKE '%${val.slice(0, 16)}%'`) === '0', 'validador guardado em texto puro');
+      const c1 = await soCookie(valor);
+      exigir(await entra(c1), 'o cookie lembrado não reabriu a sessão');
+      const novo = await lembrarDe(c1);
+      exigir(novo && novo !== valor && novo.startsWith(sel + '.'), 'o validador não foi trocado depois do uso');
+      const c2 = await soCookie(valor); // cópia antiga (já usada) do cookie
+      exigir(!(await entra(c2)), 'cookie antigo (já trocado) ainda entra');
+      exigir(sql(`SELECT count(*) FROM sessoes_lembradas WHERE seletor='${sel}'`) === '0', 'cookie copiado não derrubou o token');
+      await c1.dispose(); await c2.dispose();
+    });
+    await teste('auth', 'manter conectado: validador falso, usuário desativado, empresa suspensa, sair e trocar a senha derrubam o aparelho', async () => {
+      const falso = (await loginLembrando()).valor.replace(/\..*/, '.' + 'a'.repeat(64));
+      exigir(/^[a-f0-9]{24}\.a{64}$/.test(falso), 'montagem do validador falso: ' + falso);
+      exigir(!(await entra(await soCookie(falso))), 'validador falso entrou');
+      // usuário desativado
+      let v = (await loginLembrando()).valor;
+      sql(`UPDATE usuarios SET ativo=false WHERE id=${A.usuario_id}`);
+      const desat = await entra(await soCookie(v));
+      sql(`UPDATE usuarios SET ativo=true WHERE id=${A.usuario_id}`);
+      exigir(!desat, 'usuário desativado entrou pelo cookie');
+      // empresa suspensa
+      v = (await loginLembrando()).valor;
+      sql(`UPDATE empresas SET status='suspenso' WHERE id=${A.empresa_id}`);
+      const susp = await entra(await soCookie(v));
+      sql(`UPDATE empresas SET status='ativo' WHERE id=${A.empresa_id}`);
+      exigir(!susp, 'empresa suspensa entrou pelo cookie');
+      // sair
+      const l = await loginLembrando();
+      await l.ctx.get('/logout.php');
+      exigir(!(await entra(await soCookie(l.valor))), 'depois de sair, o cookie ainda entra');
+      // trocar a senha em outro aparelho derruba todos os aparelhos lembrados
+      v = (await loginLembrando()).valor;
+      const outro = await sessao(A.email); const t = await csrfDe(outro, '/empresa/configuracoes.php?aba=senha');
+      await outro.post('/empresa/configuracoes.php', { form: { csrf_token: t, trocar_senha: '1', senha_atual: FIX.senha, senha_nova: FIX.senha, senha_confirmar: FIX.senha } });
+      exigir(!(await entra(await soCookie(v))), 'depois da troca de senha, o aparelho lembrado ainda entra');
+      exigir(sql(`SELECT count(*) FROM sessoes_lembradas WHERE usuario_id=${A.usuario_id}`) === '0', 'troca de senha não apagou os aparelhos');
+    });
+  }
+
   console.log('== Força bruta (por último: bloqueia o IP local) ==');
   sql("INSERT INTO usuarios (nome, email, senha_hash, role) SELECT 'Bruto', 'bruto@teste.local', senha_hash, 'empresa' FROM usuarios WHERE id=" + A.usuario_id + " ON CONFLICT (email) DO NOTHING");
   await teste('auth', '5 senhas erradas bloqueiam a conta (mesmo com a senha certa depois)', async () => {

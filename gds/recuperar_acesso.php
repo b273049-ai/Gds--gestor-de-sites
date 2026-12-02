@@ -39,7 +39,7 @@ if ($ativa && $_SERVER['REQUEST_METHOD'] === 'POST' && csrf_valido()) {
             $admins = $pdo->query("SELECT email FROM usuarios WHERE role='admin' ORDER BY id")->fetchAll(PDO::FETCH_COLUMN);
             $erro = 'Não existe administrador com esse e-mail.';
         } else {
-            $pdo->prepare("UPDATE usuarios SET senha_hash=?, ativo=true WHERE id=?")->execute([password_hash($senha, PASSWORD_DEFAULT), $u['id']]);
+            $pdo->prepare("UPDATE usuarios SET senha_hash=?, ativo=true WHERE id=?")->execute([password_hash($senha, PASSWORD_DEFAULT), $u['id']]); gds_lembrar_esquecer_usuario($u['id']);
             $pdo->prepare("UPDATE password_reset_tokens SET usado=true WHERE usuario_id=?")->execute([$u['id']]);
             set_config('recuperacao_falhas', '[]');
             error_log('GDS: senha do administrador ' . $u['email'] . ' redefinida pela recuperação de emergência');

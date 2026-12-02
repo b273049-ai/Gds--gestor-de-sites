@@ -62,8 +62,11 @@ code { background: var(--surface-3); padding: 1px 6px; border-radius: 5px; font-
 .login-box { background: var(--surface); border: 1px solid var(--border); padding: 36px; border-radius: 16px; width: 100%; max-width: 380px; box-shadow: var(--shadow); }
 .login-box h1 { font-size: 24px; margin-bottom: 22px; display: flex; align-items: center; gap: 10px; }
 .login-box h1 span { color: var(--text-dim); display: block; font-size: 13px; font-weight: 500; }
+.login-box h1 span.brand-logo { display: flex; color: #fff; font-size: 18px; font-weight: 800; flex: none; }
 .login-box label { display: block; font-size: 13px; margin: 14px 0 6px; color: var(--text-dim); }
 .login-box input { width: 100%; padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 15px; }
+.login-box .login-lembrar { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 10px 0 0; font-size: 14px; color: var(--text); cursor: pointer; }
+.login-box .login-lembrar input { width: 20px; height: 20px; padding: 0; flex: none; accent-color: var(--primary); }
 .login-box button { width: 100%; margin-top: 22px; padding: 12px; background: var(--primary-btn); color: #fff; border: none; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; font-size: 15px; }
 .login-box button:hover { background: var(--primary-hover); }
 .login-box .rodape-login { text-align: center; margin-top: 16px; font-size: 13px; }

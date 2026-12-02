@@ -40,7 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['salvar'])) {
             $pdo->prepare("UPDATE usuarios SET email=?, ativo=? WHERE id=?")->execute([$email, in_array($_POST['status'], ['ativo', 'pendente'], true) ? 'true' : 'false', $usuario['id']]);
             if (($nova = $_POST['nova_senha'] ?? '') !== '') {
                 if (strlen($nova) < 8) { flash('aviso', 'Dados salvos, mas a senha não foi trocada (mínimo 8 caracteres).'); }
-                else { $pdo->prepare("UPDATE usuarios SET senha_hash=? WHERE id=?")->execute([password_hash($nova, PASSWORD_DEFAULT), $usuario['id']]); }
+                else { $pdo->prepare("UPDATE usuarios SET senha_hash=? WHERE id=?")->execute([password_hash($nova, PASSWORD_DEFAULT), $usuario['id']]); gds_lembrar_esquecer_usuario($usuario['id']); }
             }
         }
         flash('sucesso', 'Empresa atualizada!');

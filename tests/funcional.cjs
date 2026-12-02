@@ -293,6 +293,22 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     exigir(/Seção nova: Promoção de Natal/.test(out) && /agora aparecem: R\$ 79,90/.test(out) && /saíram: R\$ 99,90/.test(out), 'comparação: ' + out);
   });
 
+  console.log('== App do painel (celular/Android) ==');
+  await teste('app', 'manifesto do painel válido, ícones no ar e login com "manter conectado" marcado no app', async () => {
+    const ctx = await L.request.newContext({ baseURL: BASE });
+    const r = await ctx.get('/app/manifest.php');
+    exigir(r.status() === 200 && /manifest\+json/.test(r.headers()['content-type'] || ''), 'manifesto: ' + r.status());
+    const m = await r.json();
+    exigir(m.start_url === '/login.php?app=1' && m.scope === '/' && m.display === 'standalone', 'manifesto: ' + JSON.stringify(m).slice(0, 200));
+    for (const i of m.icons) exigir((await ctx.get(i.src)).status() === 200, 'ícone fora do ar: ' + i.src);
+    exigir(m.icons.some(i => i.purpose === 'maskable' && i.sizes === '512x512'), 'falta ícone maskable 512');
+    const login = await (await ctx.get('/login.php?app=1')).text();
+    exigir(/rel="manifest" href="\/app\/manifest\.php"/.test(login) && /gds-app\.js/.test(login), 'login sem manifesto/registro do app');
+    exigir(/name="lembrar" value="1" checked/.test(login), 'no app o "manter conectado" deveria vir marcado');
+    exigir(!/name="lembrar" value="1" checked/.test(await (await ctx.get('/login.php')).text()), 'fora do app deveria vir desmarcado');
+    exigir((await ctx.get('/gds-sw.js')).status() === 200, 'service worker fora do ar');
+  });
+
   console.log('== Prévia e Estúdio IA ==');
   const br = await L.chromium.launch();
   const login = async (ctx, email) => { const pg = await ctx.newPage(); await pg.goto(BASE + '/login.php'); await pg.fill('input[name=email]', email); await pg.fill('input[name=senha]', FIX.senha); await Promise.all([pg.waitForNavigation(), pg.click('button[type=submit]')]); return pg; };
