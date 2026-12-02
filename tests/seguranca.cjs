@@ -87,6 +87,17 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     await ea.post('/empresa/servicos.php', { form: { rapido: 'preco', servico_id: A.servico_id, preco: '1,00' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
     exigir(sql(`SELECT preco FROM servicos WHERE id=${A.servico_id}`) === antes, 'preço mudou sem CSRF');
   });
+  await teste('csrf', 'Jarvis (admin): apresentação e conversa sem token são recusadas e a empresa não entra', async () => {
+    const ad = await sessao(FIX.admin.email); const antes = sql("SELECT count(*) FROM jarvis_mensagens");
+    for (const acao of ['briefing', 'falar']) {
+      const r = await ad.post('/admin/jarvis.php', { form: { acao, texto: 'sim' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+      exigir(r.status() === 419, `${acao} sem CSRF respondeu ${r.status()}`);
+    }
+    const ea = await sessao(A.email); const tA = await csrfDe(ea, '/empresa/index.php');
+    const r = await ea.post('/admin/jarvis.php', { form: { csrf_token: tA, acao: 'briefing' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+    exigir([302, 401, 403].includes(r.status()), 'empresa chamou o briefing: ' + r.status());
+    exigir(sql("SELECT count(*) FROM jarvis_mensagens") === antes, 'gravou conversa sem autorização');
+  });
   await teste('csrf', 'link de ação (?excluir=) sem token é recusado', async () => {
     const ea = await sessao(A.email);
     await ea.get(`/empresa/cupons.php?excluir=${A.cupom_id}`);

@@ -76,14 +76,14 @@ function jarvis_relatorio_texto($dias = 7) {
     $v = $r['vendas']; $ap = $r['aprendizado'];
     $l = ['📊 Relatório da semana, ' . $p['tratamento'] . '.', '',
         '🎬 Roteiros: ' . (int)($r['roteiros']['total'] ?? 0) . ' criados, ' . (int)($r['roteiros']['aprovados'] ?? 0) . ' aprovados, ' . (int)($r['roteiros']['recusados'] ?? 0) . ' recusados.',
-        '✅ Ações: ' . (int)($r['acoes']['feitas'] ?? 0) . ' enviadas, ' . (int)($r['acoes']['recusadas'] ?? 0) . ' recusadas, ' . (int)($r['acoes']['esperando'] ?? 0) . ' esperando você.',
-        '💰 Vendas que eu ajudei: ' . count($v['clientes']) . ' lead(s) viraram cliente' . ($v['clientes'] ? ' (' . implode(', ', array_slice($v['clientes'], 0, 3)) . ')' : '') . '; ' . $v['cobrancas_pagas'] . ' cobrança(s) paga(s) depois do lembrete = ' . intel_dinheiro($v['recuperado']) . ' recuperados.',
+        '✅ Ações: ' . (int)($r['acoes']['feitas'] ?? 0) . ' enviada(s), ' . (int)($r['acoes']['recusadas'] ?? 0) . ' recusada(s), ' . (int)($r['acoes']['esperando'] ?? 0) . ' esperando você.',
+        '💰 Vendas que eu ajudei: ' . count($v['clientes']) . (count($v['clientes']) === 1 ? ' lead virou cliente' : ' leads viraram clientes') . ($v['clientes'] ? ' (' . implode(', ', array_slice($v['clientes'], 0, 3)) . ')' : '') . '; ' . $v['cobrancas_pagas'] . ' cobrança(s) paga(s) depois do lembrete = ' . intel_dinheiro($v['recuperado']) . ' recuperados.',
         '📈 Negócio: ' . $n['clientes_ativos'] . ' clientes ativos, ' . intel_dinheiro($n['mrr']) . '/mês de recorrente, ' . intel_dinheiro($n['receita_mes']) . ' recebidos no mês.'];
     if (!empty($r['melhor']['tema'])) $l[] = '🏆 Melhor post do Jarvis (30 dias): "' . mb_strimwidth($r['melhor']['tema'], 0, 70, '…') . '" — nota ' . number_format((float)$r['melhor']['nota_real'], 1, ',', '') . '.';
     if ($ap['nichos']) { $top = array_key_first($ap['nichos']); if ($ap['nichos'][$top] > 0) $l[] = '🧠 Aprendi: você aprova mais conteúdo de "' . $top . '"' . ($ap['formato_preferido'] ? ' em formato ' . (JARVIS_FORMATOS_ROT[$ap['formato_preferido']] ?? $ap['formato_preferido']) : '') . '. Vou priorizar isso no radar.'; }
     $l[] = '🤖 IA usada na semana: ' . $r['ia'] . ' chamada(s).';
     $l[] = ''; $l[] = 'Plano da semana: aprove as ações pendentes, publique 3 roteiros do radar e chame os leads quentes logo cedo.';
-    return implode("\n", $l);
+    return function_exists('jarvis_plural') ? jarvis_plural(implode("\n", $l)) : implode("\n", $l);
 }
 const JARVIS_FORMATOS_ROT = ['reels' => 'Reels/TikTok', 'carrossel' => 'Carrossel', 'stories' => 'Stories', 'youtube' => 'YouTube'];
 

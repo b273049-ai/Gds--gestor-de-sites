@@ -351,6 +351,13 @@ mesmo "Enviar e próximo" de sempre (a 1ª mensagem sem link, com o teste A/B). 
 ## Jarvis — assistente do dono (Admin → Jarvis, migração 50)
 Assistente pessoal com tela HUD (estilo Homem de Ferro), conversa por texto e **voz do navegador** (microfone e resposta
 falada, sem custo; funciona no Chrome e no Android). Princípio: **sem IA primeiro**.
+- **Conversa por voz (estilo Homem de Ferro):** a aba Conversa é um palco, não um chat. Ao tocar em "Ligar o Jarvis"
+  ele se apresenta falando (saudação pela hora, como está a plataforma e o que precisa de atenção) e pergunta o
+  próximo passo; responda "sim", "pode", "manda" ou "agora não" — por voz ou pelos botões. Núcleo animado que reage à
+  fala, legenda ao vivo, cartões holográficos com os números, conversa contínua (ele volta a ouvir depois de
+  perguntar), **Espaço** para falar e **Esc** para calar, palavra de ativação opcional ("Jarvis, …"), conversa social
+  sem gastar IA (obrigado, quem é você, que horas são, tchau…). O histórico em texto fica em **Registro** (chat de
+  apoio), onde também se escolhe a voz do aparelho. As vozes disponíveis variam por celular/computador.
 - **Comandos que respondem na hora, sem gastar IA**, com os dados reais da plataforma:
   - "Como estamos?" (resumo do dia e prioridade);
   - "Quanto entrou este mês?" (recebido, recorrente, previsão);

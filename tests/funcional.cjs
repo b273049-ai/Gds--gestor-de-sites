@@ -92,6 +92,31 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     }
     exigir(sql("SELECT count(*) FROM jarvis_mensagens") >= 14, 'conversa não foi guardada');
   });
+  await teste('jarvis', 'conversa por voz: apresentação, "sim" faz o que ele sugeriu, "não" encerra, conversa social e fala natural', async () => {
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('jarvis_perfil', '{\"ia\":\"nunca\",\"tratamento\":\"Breno\"}') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor");
+    sql("DELETE FROM configuracoes WHERE chave='jarvis_seguir'");
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php');
+    const h = await (await ad.get('/admin/jarvis.php')).text();
+    exigir(/id="jvzNucleo"/.test(h) && /jarvis-voz\.js\?v=\d+/.test(h) && /jarvis-voz\.css\?v=\d+/.test(h), 'tela de voz não montou');
+    const b = await (await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'briefing' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+    exigir(b.ok && b.intencao === 'briefing' && /Breno/.test(b.texto) && b.seguir && b.seguir.pergunta && b.fala && b.legenda, 'apresentação: ' + JSON.stringify(b).slice(0, 200));
+    exigir(!/R\$|\(s\)|[•*#]/.test(b.fala) && /reais/.test(b.fala), 'fala com símbolos: ' + b.fala);
+    exigir(/R\$/.test(b.legenda), 'legenda deveria mostrar R$: ' + b.legenda);
+    let r = await jv(ad, t, 'oi jarvis'); exigir(r.intencao === 'saudacao' && r.seguir && r.seguir.comando === 'como estamos', 'saudação sem próximo passo: ' + JSON.stringify(r.seguir));
+    r = await jv(ad, t, 'pode'); exigir(r.intencao === 'resumo', '"pode" não fez o resumo: ' + r.intencao);
+    r = await jv(ad, t, 'lista do dia'); exigir(r.seguir && r.seguir.abrir === 'jarvis.php?aba=vendas', 'lista do dia sem sugestão de abrir');
+    r = await jv(ad, t, 'sim'); exigir(r.intencao === 'abrir' && r.abrir === 'jarvis.php?aba=vendas', '"sim" não abriu: ' + JSON.stringify(r).slice(0, 160));
+    r = await jv(ad, t, 'sim'); exigir(r.intencao === 'sim' && !r.abrir, '"sim" sem pergunta no ar não pode agir');
+    r = await jv(ad, t, 'oi jarvis'); r = await jv(ad, t, 'agora não'); exigir(r.intencao === 'nao', '"agora não" não encerrou');
+    r = await jv(ad, t, 'sim'); exigir(r.intencao === 'sim', 'depois do "não", o "sim" não pode repetir a sugestão');
+    for (const [frase, extra] of [['obrigado jarvis', ''], ['tudo bem?', ''], ['quem é você', ''], ['que horas são', ''], ['tchau', 'encerrar'], ['silêncio', 'silenciar']]) {
+      r = await jv(ad, t, frase); exigir(r.intencao === 'social' && r.fonte === 'regra' && r.texto && (r.controle || '') === extra, `"${frase}" → ${JSON.stringify(r).slice(0, 160)}`);
+    }
+    exigir(!/\(s\)|\(ões\)/.test(sql("SELECT string_agg(texto, ' ') FROM jarvis_mensagens WHERE papel='jarvis' AND criado_em > NOW() - INTERVAL '5 minutes'")), 'plural "(s)" ficou no texto');
+    exigir(+sql("SELECT COALESCE(SUM(chamadas),0) FROM jarvis_uso_ia") === 0, 'conversa social gastou IA');
+    sql("DELETE FROM configuracoes WHERE chave='jarvis_seguir'");
+    sql("UPDATE configuracoes SET valor='{\"ia\":\"nunca\"}' WHERE chave='jarvis_perfil'"); // devolve como o teste anterior deixou
+  });
   await teste('jarvis', 'memória ("lembre-se que…"), ajuste de tratamento ("me chame de…") e IA desligada respondem com honestidade', async () => {
     const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php');
     let r = await jv(ad, t, 'lembre-se que meu público é barbearia e pet shop');
@@ -254,7 +279,7 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     sql(`UPDATE pagamentos_assinaturas SET status='pago', pago_em=NOW() WHERE id=${pa}`);
     const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php');
     const r = await (await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'falar', texto: 'o que funcionou essa semana?' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
-    exigir(r.intencao === 'resultados' && /1 lead\(s\) viraram cliente \(Padaria Lead Quente\)/.test(r.texto) && /1 cobrança\(s\) paga\(s\).*R\$ 49,90/.test(r.texto), 'relatório: ' + r.texto.slice(0, 400));
+    exigir(r.intencao === 'resultados' && /1 lead virou cliente \(Padaria Lead Quente\)/.test(r.texto) && /1 cobrança paga.*R\$ 49,90/.test(r.texto), 'relatório: ' + r.texto.slice(0, 400));
     const h = await (await ad.get('/admin/jarvis.php?aba=resultados')).text();
     exigir(!ERRO_PHP.test(h) && /Placar das trends/.test(h) && /Ramos dos clientes/.test(h) && /R\$ 49,90/.test(h), 'aba Resultados');
   });

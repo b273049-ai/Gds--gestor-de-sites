@@ -9,6 +9,7 @@
 // Plano completo: docs/jarvis/BRIEFING.md
 // ============================================================
 require_once __DIR__ . '/inteligencia.php';
+require_once __DIR__ . '/jarvis_conversa.php';
 
 const JARVIS_PERSONALIDADES = [
     'homem_de_ferro' => ['rotulo' => 'Estilo Homem de Ferro', 'desc' => 'Formal, elegante e espirituoso.'],
@@ -81,12 +82,12 @@ function jarvis_frase($tipo) {
     $p = jarvis_perfil(); $t = $p['tratamento'];
     $f = [
         'homem_de_ferro' => [
-            'ok' => ["Às suas ordens, $t.", "Muito bem, $t.", "Considere feito, $t.", "Com prazer, $t."],
+            'ok' => ["Às suas ordens, $t.", "Muito bem, $t.", "Pois não, $t.", "Com prazer, $t.", "Aqui está, $t.", "Já verifiquei, $t.", "Prontamente, $t.", "Dei uma olhada, $t."],
             'saudacao' => ["Bom dia, $t. Todos os sistemas operacionais.", "Olá, $t. Em que posso ser útil?", "De volta ao trabalho, $t? Estou pronto."],
             'nao_sei' => ["Receio que isso ainda esteja fora do meu alcance sem a IA, $t.", "Ainda não fui treinado para isso sem a IA, $t."],
         ],
         'parceiro' => [
-            'ok' => ["Bora, $t!", "Fechou, $t!", "Deixa comigo, $t!"],
+            'ok' => ["Bora, $t!", "Fechou, $t!", "Deixa comigo, $t!", "Olha só, $t:", "Saiu do forno, $t!"],
             'saudacao' => ["E aí, $t! Bora fazer acontecer hoje?", "Fala, $t! Tô por aqui."],
             'nao_sei' => ["Essa eu ainda não sei sem a IA, $t."],
         ],
@@ -102,7 +103,7 @@ function jarvis_frase($tipo) {
         $periodo = $hora < 12 ? 'Bom dia' : ($hora < 18 ? 'Boa tarde' : 'Boa noite');
         $opcoes[0] = "$periodo, $t. Todos os sistemas operacionais.";
     }
-    return $opcoes[array_rand($opcoes)];
+    return jarvis_sortear($opcoes);
 }
 
 // ---------- texto ----------
@@ -225,20 +226,38 @@ function jarvis_responder($entrada, $porVoz = false) {
     $entrada = mb_substr(trim(strip_tags((string)$entrada)), 0, 2000);
     if ($entrada === '') return ['ok' => false, 'erro' => 'Diga ou escreva alguma coisa.'];
     jarvis_guardar_msg('dono', $entrada, $porVoz ? 'voz' : 'texto');
-    $norm = jarvis_normalizar(preg_replace('/^(jarvis|' . preg_quote(jarvis_perfil()['nome'], '/') . ')[,:!]?\s+/iu', '', $entrada));
-    $resp = null; $intencao = null;
-    foreach (jarvis_comandos() as [$nome, $regex, $fn]) {
+    $norm = jarvis_normalizar(preg_replace('/^(ei |ok |hey )?(jarvis|' . preg_quote(jarvis_perfil()['nome'], '/') . ')[,:!]?\s+/iu', '', $entrada));
+    $resp = null; $intencao = null; $cmdTexto = $entrada;
+    // 1) resposta à pergunta que ficou no ar ("sim", "pode", "não")
+    if ($r = jarvis_responder_seguir($norm)) {
+        if (isset($r['repetir'])) { $cmdTexto = $r['repetir']; $norm = jarvis_normalizar($cmdTexto); }
+        else { $intencao = $r['intencao']; unset($r['intencao']); $resp = $r; }
+    }
+    // 2) conversa social ("obrigado", "tudo bem?", "tchau"…)
+    if ($resp === null && ($r = jarvis_social($norm))) { $intencao = $r['intencao']; unset($r['intencao']); $resp = $r; }
+    // 3) comandos do negócio
+    if ($resp === null) foreach (jarvis_comandos() as [$nome, $regex, $fn]) {
         if (preg_match($regex, $norm, $m)) {
             if (!function_exists($fn)) require_once __DIR__ . '/jarvis_vendas.php';
             if (!function_exists($fn)) require_once __DIR__ . '/jarvis_dinheiro.php';
-            $intencao = $nome; $resp = $fn($m, $entrada); break;
+            $intencao = $nome; $resp = $fn($m, $cmdTexto); break;
         }
     }
+    // 4) o resto: IA (se permitida) ou resposta honesta
     if ($resp === null) { $intencao = 'conversa'; $resp = jarvis_cmd_livre($entrada); }
     $resp += ['cartoes' => [], 'fonte' => 'regra'];
+    $resp['texto'] = jarvis_plural($resp['texto']);
+    // próximo passo: a pergunta vai no fim do texto e fica guardada para o "sim"
+    $seguir = in_array($intencao, ['sim', 'nao', 'abrir', 'social'], true) ? null : jarvis_seguir_sugerir($intencao, $resp);
+    if ($seguir && !empty($seguir['abrir']) && !jarvis_link_seguro($seguir['abrir'])) $seguir = null;
+    if ($seguir) { $resp['seguir'] = $seguir; if (!str_contains($resp['texto'], $seguir['pergunta'])) $resp['texto'] .= "\n\n" . $seguir['pergunta']; }
+    else unset($resp['seguir']);
+    jarvis_seguir_guardar($seguir);
     jarvis_guardar_msg('jarvis', $resp['texto'], $resp['fonte'], $intencao, $resp['cartoes'] ?: null);
     $p = jarvis_perfil();
-    $resp['falar'] = ($p['voz'] && ($porVoz || $p['voz_sempre'])) ? ($resp['falar'] ?? $resp['texto']) : '';
+    $resp['fala'] = jarvis_fala($resp);
+    $resp['legenda'] = jarvis_fala($resp, false);
+    $resp['falar'] = ($p['voz'] && ($porVoz || $p['voz_sempre'])) ? $resp['fala'] : '';
     return ['ok' => true, 'intencao' => $intencao] + $resp;
 }
 
@@ -246,8 +265,8 @@ function jarvis_responder($entrada, $porVoz = false) {
 function jarvis_cmd_saudacao($m, $orig) {
     $n = jarvis_numeros();
     $extra = $n['atrasadas'] || $n['leads_quentes'] || $n['risco_alto']
-        ? ' Há ' . implode(', ', array_filter([$n['leads_quentes'] ? $n['leads_quentes'] . ' lead(s) quente(s)' : '', $n['atrasadas'] ? $n['atrasadas'] . ' cobrança(s) atrasada(s)' : '', $n['risco_alto'] ? $n['risco_alto'] . ' cliente(s) em risco' : ''])) . '. Quer o resumo?'
-        : ' Tudo tranquilo por aqui. Quer o resumo do dia?';
+        ? ' Há ' . implode(', ', array_filter([$n['leads_quentes'] ? $n['leads_quentes'] . ' lead(s) quente(s)' : '', $n['atrasadas'] ? $n['atrasadas'] . ' cobrança(s) atrasada(s)' : '', $n['risco_alto'] ? $n['risco_alto'] . ' cliente(s) em risco' : ''])) . '.'
+        : ' Tudo tranquilo por aqui.';
     return ['texto' => jarvis_frase('saudacao') . $extra];
 }
 
@@ -330,7 +349,10 @@ function jarvis_cmd_radar($m, $orig) {
         $c = jarvis_radar_coletar();
         if (!$c['itens']) return ['texto' => 'Não consegui falar com as fontes de tendência agora, ' . jarvis_perfil()['tratamento'] . '. Tente de novo em alguns minutos.'];
     }
-    return jarvis_radar_resumo();
+    // na conversa, sem repetir "Bom dia, fulano" (o cumprimento é da rotina da manhã)
+    $r = jarvis_radar_resumo();
+    foreach (['texto', 'falar'] as $k) if (isset($r[$k])) $r[$k] = preg_replace('/^(Bom dia|Boa tarde|Boa noite),[^.!]*[.!]\s*/u', $k === 'falar' ? '' : jarvis_frase('ok') . ' ', $r[$k]);
+    return $r;
 }
 
 function jarvis_cmd_cobrar($m, $orig) {
@@ -426,7 +448,9 @@ function jarvis_cmd_livre($entrada) {
     $hist = array_map(fn($x) => ($x['papel'] === 'dono' ? 'Dono' : $p['nome']) . ': ' . mb_strimwidth($x['texto'], 0, 400, '…'), array_slice(jarvis_conversa(8), 0, -1));
     $estilo = ['homem_de_ferro' => 'formal, elegante e espirituoso como o J.A.R.V.I.S. do Homem de Ferro', 'parceiro' => 'descontraído e motivador, como um parceiro de trabalho brasileiro', 'consultor' => 'objetivo e direto, com poucas palavras'][$p['personalidade']];
     $prompt = "Você é {$p['nome']}, o assistente pessoal do dono de uma plataforma que vende sites, agendamento e WhatsApp para pequenos negócios. "
-        . "Chame o dono de \"{$p['tratamento']}\". Tom: $estilo. Português do Brasil. Respostas curtas (até 5 linhas), práticas. "
+        . "Chame o dono de \"{$p['tratamento']}\". Tom: $estilo. Português do Brasil. "
+        . "Isto é uma CONVERSA FALADA, como o J.A.R.V.I.S. falando com o Tony Stark: responda em até 3 frases naturais, sem listas, sem markdown, sem emojis; "
+        . "pode ter um humor sutil e elegante; quando fizer sentido, termine oferecendo um próximo passo concreto. "
         . "Use SÓ os números abaixo quando falar do negócio; nunca invente dados. Se não souber, diga.\n\n"
         . "Números de hoje: {$n['clientes_ativos']} clientes ativos; recorrente " . jarvis_dinheiro($n['mrr']) . "/mês; recebido no mês " . jarvis_dinheiro($n['receita_mes'])
         . "; {$n['atrasadas']} cobranças atrasadas (" . jarvis_dinheiro($n['atrasadas_valor']) . "); {$n['leads_quentes']} leads quentes; {$n['risco_alto']} clientes em risco alto.\n"
