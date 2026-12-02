@@ -14,6 +14,9 @@ O formato segue o procedimento da Fase 8. Antes e depois: `tests/resultados/segu
 | 2026-12-02 | V-08 | Menus respondem 404 se abertos direto | `gds/admin/_sidebar.php`, `gds/empresa/_sidebar.php` | GET direto | 500 com HTML parcial (produção) | 404 (local) |
 | 2026-12-02 | (UI) | Rolagem lateral no painel em celulares: o texto `sr-only` escapava do `.tabela-wrap` | `gds/assets/css/style.css` (+ `?v=7` em `gds/includes/ui.php`) | `responsivo: painel da empresa…` | `/empresa/agenda.php` com rolagem lateral em 390px | sem rolagem lateral |
 
+| 2026-12-02 | Publicação | V-02, V-03, V-04, V-06 e V-08 publicados na Hostinger (17 arquivos; tamanhos ao vivo conferidos contra o Git; `adicional_47_atendimento.sql` original do servidor **mantido**) | — | `curl -sI` em produção | — | `frame-ancestors`, COOP, `connect-src` e `no-store` chegando através do CDN `hcdn`; menus respondem 404 |
+| 2026-12-02 | Regressão | O `connect-src` bloqueava o envio do Google Analytics para `analytics.google.com` (só os subdomínios estavam liberados). Achado nos 9 sites publicados, minutos depois da publicação | `gds/includes/cache_pagina.php` | Checagem nova em `cabecalhos` (`tests/seguranca.cjs`) + Chromium nos sites de produção | 5 violações de CSP por site | 0 violações, 0 erros de JS |
+
 ## Observação sobre um falso alarme do teste
 Uma rodada da varredura multi-tenant acusou "dados da Empresa B mudaram". A investigação mostrou que, **tabela por
 tabela, nada mudou**: a diferença vinha do método de comparação agregado (uma única concatenação SQL), não do app.

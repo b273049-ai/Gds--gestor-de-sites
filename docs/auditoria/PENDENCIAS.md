@@ -2,7 +2,7 @@
 
 | Prioridade | Item | Por que não foi feito | O que é preciso |
 |---|---|---|---|
-| **Alta** | Publicar as correções V-02, V-03, V-04, V-06, V-08 e a correção de rolagem do painel na Hostinger | A missão pediu "não publique automaticamente / não modifique produção durante a auditoria" | Autorização do dono. Depois: `curl -sI` para conferir se o CDN `hcdn` mantém o CSP do PHP (`frame-ancestors`, `connect-src`, `sandbox`) |
+| ~~Alta~~ ✅ | ~~Publicar as correções~~: publicadas em 2026-12-02 e conferidas no ar (o CDN mantém o CSP do PHP) | — | — |
 | **Alta** | Separar as origens do painel e dos sites (ex.: `painel.sitegestor.com`) | Mudança de arquitetura e DNS (fora do escopo de correção controlada) | Decisão do dono. Hoje o isolamento depende de cabeçalhos CSP e COOP |
 | **Alta** | Antes de ligar `ia_estudio_empresas=1` (empresas editando o próprio HTML) | Depende da publicação acima | Confirmar os cabeçalhos em produção e rodar `tests/seguranca.cjs` |
 | Média | Trazer para o Git o PHP da função "Respostas do direct" (`admin/atendimento_ia.php`, `includes/atendimento_respostas.php`, `includes/redes_sociais.php` do servidor) e revisar a segurança | Código existe só no servidor | Ler pelo conector da Hostinger (os PHP podem ser lidos), comparar e fazer o commit |
