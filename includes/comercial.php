@@ -324,3 +324,20 @@ function com_arena_voto($prov) {
     $v[$prov] = (int)($v[$prov] ?? 0) + 1;
     set_config('com_arena_votos', json_encode($v));
 }
+
+// ---------- Termos do serviço (a proposta vira um contrato simples; Jarvis etapa 7) ----------
+function com_termos_padrao() {
+    return "1. Serviço: criação e hospedagem do site da empresa, com painel para a própria empresa atualizar textos, fotos e preços.\n"
+        . "2. Valor: {valor} {ciclo} (plano {plano}), por Pix, cartão ou boleto.\n"
+        . "3. Prazo: o site fica no ar em até 7 dias depois de recebermos as fotos e as informações da empresa.\n"
+        . "4. Sem fidelidade: a empresa pode cancelar quando quiser, avisando com 30 dias. O site sai do ar no fim do período pago.\n"
+        . "5. Conteúdo: textos, fotos e preços enviados pela empresa são de responsabilidade dela.\n"
+        . "6. Dados: os dados são tratados conforme a LGPD e a política de privacidade da plataforma.";
+}
+function com_termos($plano = []) {
+    $t = trim((string)get_config('com_termos', '')) ?: com_termos_padrao();
+    $valor = 'R$ ' . number_format((float)($plano['valor'] ?? 0), 2, ',', '.');
+    $nome = trim((string)($plano['nome'] ?? ''));
+    if ($nome === '') $t = str_replace([' (plano {plano})', '(plano {plano})', 'plano {plano}'], ['', '', 'plano'], $t);
+    return strtr($t, ['{valor}' => $valor, '{plano}' => $nome, '{ciclo}' => (($plano['ciclo'] ?? '') === 'anual' ? 'por ano' : 'por mês')]);
+}

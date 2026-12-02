@@ -10,6 +10,7 @@ require_once __DIR__ . '/../includes/jarvis_roteiros.php';
 require_once __DIR__ . '/../includes/jarvis_acoes.php';
 require_once __DIR__ . '/../includes/jarvis_resultados.php';
 require_once __DIR__ . '/../includes/jarvis_concorrentes.php';
+require_once __DIR__ . '/../includes/jarvis_vendas.php';
 exigir_login('admin');
 gds_garantir_schema();
 $pronto = (bool)$pdo->query("SELECT to_regclass('public.jarvis_mensagens') IS NOT NULL")->fetchColumn();
@@ -63,6 +64,20 @@ if ($pronto && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ac
                 jarvis_acao_recusar((int)($_POST['id'] ?? 0));
                 flash('sucesso', 'Sugestão recusada.');
                 header('Location: jarvis.php?aba=aprovacoes'); exit;
+            case 'venda_preparar':
+                $ok = jv_sugerir_contato((int)($_POST['id'] ?? 0));
+                flash($ok ? 'sucesso' : 'aviso', $ok ? 'Mensagem preparada: está na aba Aprovações esperando você.' : 'Esse lead já tem mensagem na fila, pediu para parar ou está sem WhatsApp.');
+                header('Location: jarvis.php?aba=vendas'); exit;
+            case 'vendas_config':
+                $meta = max(0, min(10000, (int)($_POST['meta'] ?? 0)));
+                $minimo = max(0, min(100000, (float)str_replace(',', '.', (string)($_POST['preco_minimo'] ?? '0'))));
+                $termos = mb_substr(trim(strip_tags(str_replace("\r\n", "\n", (string)($_POST['termos'] ?? '')))), 0, 6000);
+                set_config('jarvis_meta_vendas', (string)$meta);
+                set_config('jarvis_preco_minimo', $minimo > 0 ? number_format($minimo, 2, '.', '') : '0');
+                set_config('com_termos', $termos === trim(com_termos_padrao()) ? '' : $termos);
+                jarvis_registrar('vendas', 'Ajustou meta (' . $meta . '), preço mínimo e termos do serviço.');
+                flash('sucesso', 'Metas, preço mínimo e termos salvos.');
+                header('Location: jarvis.php?aba=vendas'); exit;
             case 'conc_adicionar':
                 $r = jc_adicionar($_POST['nome'] ?? '', $_POST['site'] ?? '', $_POST['instagram'] ?? '');
                 flash($r['ok'] ? 'sucesso' : 'erro', $r['ok'] ? 'Concorrente cadastrado. Faço a primeira leitura agora.' : $r['erro']);
@@ -104,7 +119,7 @@ if ($pronto && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ac
     }
 }
 
-$aba = in_array($_GET['aba'] ?? '', ['conversa', 'aprovacoes', 'radar', 'roteiros', 'resultados', 'concorrentes', 'memoria', 'ajustes'], true) ? $_GET['aba'] : 'conversa';
+$aba = in_array($_GET['aba'] ?? '', ['conversa', 'aprovacoes', 'vendas', 'radar', 'roteiros', 'resultados', 'concorrentes', 'memoria', 'ajustes'], true) ? $_GET['aba'] : 'conversa';
 $p = jarvis_perfil();
 $n = $pronto ? jarvis_numeros() : [];
 $conversa = $pronto ? jarvis_conversa(40) : [];
@@ -170,6 +185,9 @@ $hud = $n ? [
 .jv-bt:disabled { opacity: .5; }
 .jv-bloco h2 { margin: 0 0 6px; font-size: 18px; color: #e7fbff; } .jv-bloco p { color: #a9c7d6; margin: 0 0 12px; }
 .jv-form { display: grid; gap: 12px; max-width: 640px; } .jv-form label { display: grid; gap: 4px; font-size: 13px; color: #a9c7d6; }
+.jv-funil { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; } .jv-funil-rot { display: flex; justify-content: space-between; gap: 8px; color: #e7fbff; font-size: 14px; }
+.jv-funil-barra { height: 10px; border-radius: 99px; background: rgba(127,231,255,.08); overflow: hidden; margin: 4px 0 2px; } .jv-funil-barra i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #22d3ee, #8b5cf6); }
+.jv-funil small { color: #8fb3c4; font-size: 12px; }
 .jv-form input[type=text], .jv-form input[type=number], .jv-form input[type=url], .jv-form textarea { background: #0b1226; color: #eef4ff; border: 1px solid var(--jv-linha); border-radius: 10px; padding: 10px 12px; font: inherit; min-height: 44px; }
 .jv-opcoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
 .jv-opcoes label { border: 1px solid var(--jv-linha); border-radius: 12px; padding: 10px 12px; cursor: pointer; color: #e7fbff; display: grid; gap: 2px; }
@@ -178,7 +196,7 @@ $hud = $n ? [
 .jv-check { display: flex !important; gap: 8px; align-items: center; color: #e7fbff !important; font-size: 14px !important; }
 .jv-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .jv-lista li { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; border: 1px solid var(--jv-linha); border-radius: 10px; padding: 10px 12px; color: #e7fbff; font-size: 14px; }
-.jv-lista small { color: #8fb3c4; display: block; } .jv-lista form { flex: none; }
+.jv-lista small { color: #8fb3c4; display: block; } .jv-lista form { flex: none; } .jv-lista .btn-sm { min-height: 44px; padding: 8px 14px; font-size: 13px; }
 @media (max-width: 640px) {
   .jv-nucleo { grid-template-columns: 96px minmax(0, 1fr); justify-items: start; text-align: left; gap: 10px 14px; padding: 14px; }
   .jv-anel { width: 96px; grid-row: span 3; } .jv-anel .a2 { inset: 9px; } .jv-anel .a3 { inset: 19px; } .jv-anel b { width: 38px; }
@@ -198,7 +216,7 @@ $hud = $n ? [
         <p class="subtitulo">Seu assistente: responde na hora pelos dados da plataforma e só usa IA quando precisa.</p></div></div>
     <?= flash_render() ?>
     <nav class="jv-abas" aria-label="Seções do assistente">
-        <?php $nPend = $pronto ? count(jarvis_acoes_pendentes(100)) : 0; foreach (['conversa' => 'Conversa', 'aprovacoes' => 'Aprovações' . ($nPend ? " ($nPend)" : ''), 'radar' => 'Radar de tendências', 'roteiros' => 'Roteiros', 'resultados' => 'Resultados', 'concorrentes' => 'Concorrentes', 'memoria' => 'Memória e histórico', 'ajustes' => 'Ajustes'] as $k => $rot): ?><a href="jarvis.php?aba=<?= $k ?>"<?= $k === $aba ? ' aria-current="page"' : '' ?>><?= e($rot) ?></a><?php endforeach; ?>
+        <?php $nPend = $pronto ? count(jarvis_acoes_pendentes(100)) : 0; foreach (['conversa' => 'Conversa', 'aprovacoes' => 'Aprovações' . ($nPend ? " ($nPend)" : ''), 'vendas' => 'Vendas', 'radar' => 'Radar de tendências', 'roteiros' => 'Roteiros', 'resultados' => 'Resultados', 'concorrentes' => 'Concorrentes', 'memoria' => 'Memória e histórico', 'ajustes' => 'Ajustes'] as $k => $rot): ?><a href="jarvis.php?aba=<?= $k ?>"<?= $k === $aba ? ' aria-current="page"' : '' ?>><?= e($rot) ?></a><?php endforeach; ?>
     </nav>
 <?php if (!$pronto): ?>
     <div class="vazio-box"><h2>Preparando…</h2><p>O banco está sendo atualizado. Recarregue em alguns segundos.</p></div>
@@ -339,6 +357,58 @@ $hud = $n ? [
                 <td style="padding:8px"><?= $x['nota_real'] !== null ? 'nota ' . e(number_format((float)$x['nota_real'], 1, ',', '')) . (!empty($met['reach']) ? ' · alcance ' . e(number_format((int)$met['reach'], 0, ',', '.')) : '') : '—' ?></td></tr>
             <?php endforeach; ?></tbody></table></div><?php endif; ?>
     </section>
+<?php elseif ($aba === 'vendas'): $fu = jv_funil(30); $pv = jv_previsao_mes(); $mh = jv_melhor_horario(); $ld = jv_lista_do_dia(10); $sm = jv_sumiram(10);
+    $cvN = jv_conversao_por('nicho', 180, 8); $cvC = jv_conversao_por('cidade', 180, 8); $sim = isset($_GET['preco']) ? jv_simular_preco((float)str_replace(',', '.', (string)$_GET['preco']), (float)($_GET['desc'] ?? 0), 12) : null;
+    $pct = fn($v) => $v === null ? '—' : str_replace('.', ',', (string)$v) . '%'; ?>
+    <div class="jv-hud" style="margin-bottom:16px">
+        <div><small>Vendas este mês</small><strong><?= (int)$pv['fechados'] ?></strong><span><?= $pv['meta'] ? 'meta ' . (int)$pv['meta'] . ($pv['falta_por_dia'] ? ' · faltam ' . e(str_replace('.', ',', (string)$pv['falta_por_dia'])) . '/dia' : ' · batida 🎉') : 'defina a meta abaixo' ?></span></div>
+        <div><small>Previsão do mês</small><strong><?= (int)$pv['previsto'] ?></strong><span><?= $pv['recorrente_novo'] > 0 ? '≈ ' . e(intel_dinheiro($pv['recorrente_novo'])) . '/mês a mais' : 'pelo ritmo e pelos leads quentes' ?></span></div>
+        <div><small>Leads quentes</small><strong><?= (int)$pv['quentes'] ?></strong><span>conversão histórica <?= e($pct($pv['taxa'])) ?></span></div>
+        <div><small>Melhor horário</small><strong style="font-size:18px"><?= $mh['ok'] ? e(implode(', ', $mh['horas'])) : '9h–11h' ?></strong><span><?= $mh['ok'] ? e(implode(' e ', $mh['dias'])) : 'padrão até ter 5 respostas' ?></span></div>
+    </div>
+    <div class="jv-dois">
+    <section class="jv-bloco" aria-labelledby="t-funil"><h2 id="t-funil">Funil (30 dias)</h2><p>Do lead encontrado ao cliente. A porcentagem é sobre a etapa anterior.</p>
+        <ol class="jv-funil"><?php foreach ($fu['etapas'] as $et): ?><li><div class="jv-funil-rot"><span><?= e($et['nome']) ?></span><strong><?= (int)$et['n'] ?></strong></div>
+            <div class="jv-funil-barra" aria-hidden="true"><i style="width:<?= max(2, min(100, (float)$et['pct_total'])) ?>%"></i></div><small><?= $et['pct_etapa'] === null ? 'topo do funil' : ($et['pct_etapa'] > 100 ? 'mais que a etapa anterior (inclui leads de antes)' : e($pct($et['pct_etapa'])) . ' da etapa anterior') ?></small></li><?php endforeach; ?></ol>
+        <p style="margin-top:10px;font-size:13px"><?= e($mh['texto']) ?></p></section>
+    <section class="jv-bloco" aria-labelledby="t-lista"><h2 id="t-lista">Lista do dia</h2><p>Os melhores leads ainda não chamados. "Preparar" coloca a 1ª mensagem da sua cadência na fila de aprovação<?= get_config('prosp_auto', '0') === '1' ? ' (o piloto automático está ligado e também chama esses leads)' : '' ?>.</p>
+        <?php if (!$ld): ?><p>Nenhum lead novo com WhatsApp. Diga ao <?= e($p['nome']) ?>: "caçar barbearias em Jundiaí".</p><?php else: ?>
+        <ul class="jv-lista"><?php foreach ($ld as $l): ?><li><div><?= e($l['nome']) ?><small><?= e(trim(($l['categoria'] ?: '') . ($l['cidade'] ? ' · ' . $l['cidade'] : ''), ' ·')) ?> · chance <?= (int)max((int)$l['score_ia'], (int)$l['pontuacao']) ?>/100<?= $l['nota'] ? ' · nota ' . e(str_replace('.', ',', (string)$l['nota'])) : '' ?></small></div>
+            <form method="post"><?= csrf_campo() ?><input type="hidden" name="acao" value="venda_preparar"><input type="hidden" name="id" value="<?= (int)$l['id'] ?>"><button class="btn btn-sm" type="submit">Preparar</button></form></li><?php endforeach; ?></ul><?php endif; ?>
+    </section>
+    </div>
+    <div class="jv-dois" style="margin-top:16px">
+    <section class="jv-bloco" aria-labelledby="t-sumiu"><h2 id="t-sumiu">Quem sumiu</h2><p>Chamados há mais de 7 dias sem resposta. <?= get_config('prosp_auto', '0') === '1' ? 'O piloto automático cuida do follow-up.' : 'Os follow-ups vencidos aparecem sozinhos na aba Aprovações (a cada hora).' ?></p>
+        <?php if (!$sm): ?><p>Ninguém sumiu.</p><?php else: ?><ul class="jv-lista"><?php foreach ($sm as $r): ?><li><div><?= e($r['nome']) ?><small>contato <?= (int)$r['passo'] ?>/3 em <?= e(date('d/m', strtotime((string)$r['ultimo_envio_em']))) ?><?= $r['previa_aberta_em'] ? ' · abriu a prévia' : '' ?></small></div>
+            <?php if ((int)$r['passo'] < 3): ?><form method="post"><?= csrf_campo() ?><input type="hidden" name="acao" value="venda_preparar"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>"><button class="btn btn-sm btn-ghost" type="submit">Follow-up</button></form><?php endif; ?></li><?php endforeach; ?></ul><?php endif; ?></section>
+    <section class="jv-bloco" aria-labelledby="t-sim"><h2 id="t-sim">Simulador de preço</h2>
+        <form method="get" class="jv-form" style="grid-template-columns:1fr 1fr auto;align-items:end"><input type="hidden" name="aba" value="vendas">
+            <label>Preço por mês (R$)<input type="number" name="preco" min="1" max="100000" step="0.01" required value="<?= e($_GET['preco'] ?? '') ?>"></label>
+            <label>Desconto (%)<input type="number" name="desc" min="0" max="90" step="1" value="<?= e($_GET['desc'] ?? '0') ?>"></label>
+            <button class="btn" type="submit">Simular</button></form>
+        <?php if ($sim): ?><ul class="jv-lista" style="margin-top:12px" aria-live="polite">
+            <li><div>Fica por mês<small><?= $sim['desconto'] ? e(str_replace('.', ',', (string)$sim['desconto'])) . '% de desconto' : 'sem desconto' ?></small></div><strong><?= e(intel_dinheiro($sim['final'])) ?></strong></li>
+            <li><div>Em 12 meses<small><?= $sim['perda'] > 0 ? 'você abre mão de ' . e(intel_dinheiro($sim['perda'])) : 'valor cheio' ?></small></div><strong><?= e(intel_dinheiro($sim['total'])) ?></strong></li>
+            <li><div>Anual à vista (15% off)<small>oferta para renovação</small></div><strong><?= e(intel_dinheiro($sim['anual_vista'])) ?></strong></li>
+            <?php if ($sim['abaixo_minimo']): ?><li><div>⚠ Abaixo do seu preço mínimo<small>mínimo: <?= e(intel_dinheiro($sim['minimo'])) ?></small></div></li><?php endif; ?></ul><?php endif; ?></section>
+    </div>
+    <div class="jv-dois" style="margin-top:16px">
+    <?php foreach (['Conversão por nicho (180 dias)' => $cvN, 'Conversão por cidade (180 dias)' => $cvC] as $tit => $cv): ?>
+    <section class="jv-bloco"><h2><?= e($tit) ?></h2><?php if (!$cv): ?><p>Ainda sem leads.</p><?php else: ?>
+        <div style="overflow-x:auto;position:relative"><table style="width:100%;border-collapse:collapse;font-size:14px;color:#e7fbff">
+        <thead><tr><th scope="col" style="text-align:left;padding:6px;color:#a9c7d6">Grupo</th><th scope="col" style="text-align:right;padding:6px;color:#a9c7d6">Leads</th><th scope="col" style="text-align:right;padding:6px;color:#a9c7d6">Responde</th><th scope="col" style="text-align:right;padding:6px;color:#a9c7d6">Fecha</th></tr></thead><tbody>
+        <?php foreach ($cv as $r): ?><tr style="border-top:1px solid var(--jv-linha)"><td style="padding:6px"><?= e(mb_strimwidth($r['grupo'], 0, 40, '…')) ?></td><td style="padding:6px;text-align:right"><?= (int)$r['leads'] ?></td><td style="padding:6px;text-align:right"><?= e($pct($r['taxa_resposta'])) ?></td><td style="padding:6px;text-align:right"><?= (int)$r['clientes'] ?> · <?= e($pct($r['taxa_cliente'])) ?></td></tr><?php endforeach; ?>
+        </tbody></table></div><?php endif; ?></section>
+    <?php endforeach; ?>
+    </div>
+    <section class="jv-bloco" style="margin-top:16px" aria-labelledby="t-vcfg"><h2 id="t-vcfg">Meta, preço mínimo e termos do serviço</h2>
+        <p>Os termos aparecem em toda proposta e viram o contrato no aceite (fica gravado quem aceitou, quando e uma cópia dos termos). Use {valor}, {plano} e {ciclo}.</p>
+        <form method="post" class="jv-form" style="max-width:none"><?= csrf_campo() ?><input type="hidden" name="acao" value="vendas_config">
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
+            <label>Meta de vendas do mês<input type="number" name="meta" min="0" max="10000" value="<?= (int)get_config('jarvis_meta_vendas', '0') ?>"></label>
+            <label>Preço mínimo por mês (R$)<input type="number" name="preco_minimo" min="0" step="0.01" value="<?= e((float)get_config('jarvis_preco_minimo', '0') ?: '') ?>"></label></div>
+            <label>Termos do serviço<textarea name="termos" rows="8" maxlength="6000"><?= e(trim((string)get_config('com_termos', '')) ?: com_termos_padrao()) ?></textarea></label>
+            <button class="btn" type="submit">Salvar</button></form></section>
 <?php elseif ($aba === 'concorrentes'): $cl = jc_lista(); ?>
     <div class="jv-dois">
     <section class="jv-bloco"><h2>Acompanhar um concorrente</h2><p>Todo dia, depois do horário do radar, eu abro o site e procuro notícias com o nome dele, e aviso o que mudou (título, seções, preços, texto, notícias). Sem IA, sem custo.</p>
