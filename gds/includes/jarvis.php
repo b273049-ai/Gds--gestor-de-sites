@@ -187,6 +187,7 @@ function jarvis_comandos() {
         ['ajustar_nome', '/^(me|pode me) cham(e|ar) de (.{2,40})$/u', 'jarvis_cmd_ajustar_tratamento'],
         ['lembrar', '/^(lembre(-| )se|lembra|anota|anote|guarda|guarde|memoriza|memorize)( que| isso:?|:)? (.{3,500})$/u', 'jarvis_cmd_lembrar'],
         ['memorias', '/(o que (voce )?sabe (sobre mim|de mim)|suas memorias|minhas preferencias|o que voce lembra)/u', 'jarvis_cmd_memorias'],
+        ['aprovacoes', '/(aprova(r|cao|coes)|pendenc|o que (voce )?(sugere|recomenda)|sugest|tarefas? (de|pra|para) hoje)/u', 'jarvis_cmd_aprovacoes'],
         ['roteiro', '/(roteiro|script)\b.*?(sobre|de|do|da|para|com)\s+(.{3,160})$/u', 'jarvis_cmd_roteiro'],
         ['radar', '/(radar|tendencia|trend|em alta|bombando|viral|o que (esta|ta) (rolando|em alta)|ideia(s)? de (post|conteudo|video))/u', 'jarvis_cmd_radar'],
         ['cobrar', '/(cobrar|cobranca|atrasad|inadimpl|devendo|quem (nao )?pagou|mensalidade)/u', 'jarvis_cmd_cobrar'],
@@ -232,7 +233,7 @@ function jarvis_cmd_ajuda($m, $orig) {
     $p = jarvis_perfil();
     $linhas = ['"Como estamos?" — resumo do dia com o que fazer primeiro', '"Quanto entrou este mês?" — receita, recorrente e previsão',
         '"Quem eu preciso cobrar?" — mensalidades atrasadas', '"Leads quentes" — quem chamar agora', '"Clientes em risco" — quem pode cancelar',
-        '"Sites em rascunho" — clientes pagando sem site no ar', '"Radar" / "o que está em alta?" — tendências do dia com ideia de conteúdo', '"Roteiro de reels sobre …" (ou carrossel, stories, youtube) — pacote completo', '"Como está o WhatsApp?"', '"Lembre-se que …" — eu guardo na memória',
+        '"Sites em rascunho" — clientes pagando sem site no ar', '"Radar" / "o que está em alta?" — tendências do dia com ideia de conteúdo', '"Roteiro de reels sobre …" (ou carrossel, stories, youtube) — pacote completo', '"O que tem para aprovar?" — cobranças, leads e clientes preparados para você enviar', '"Como está o WhatsApp?"', '"Lembre-se que …" — eu guardo na memória',
         '"O que você sabe sobre mim?"', '"Me chame de …" — muda como eu te chamo'];
     return ['texto' => jarvis_frase('ok') . ' Estes comandos funcionam sem IA, na hora:' . "\n• " . implode("\n• ", $linhas)
         . (jarvis_ia_disponivel() ? "\nPara o resto, uso a IA (" . jarvis_uso_hoje() . '/' . $p['limite_ia_dia'] . ' hoje).' : "\nA IA está desligada ou o limite de hoje acabou, então fico nos comandos acima."),
@@ -259,6 +260,15 @@ function jarvis_cmd_dinheiro($m, $orig) {
         ['texto' => 'Recorrente (MRR): ' . jarvis_dinheiro($n['mrr']), 'link' => 'relatorios.php'],
         ['texto' => 'Previsão 30 dias: ' . jarvis_dinheiro($n['previsao_30']), 'link' => 'index.php'],
         ['texto' => 'Atrasado: ' . jarvis_dinheiro($n['atrasadas_valor']) . ' (' . $n['atrasadas'] . ')', 'link' => 'financeiro.php']]]]];
+}
+
+function jarvis_cmd_aprovacoes($m, $orig) {
+    require_once __DIR__ . '/jarvis_acoes.php';
+    if (time() - (int)get_config('jarvis_acoes_ultima', '0') >= 600) jarvis_acoes_gerar();
+    $p = jarvis_acoes_pendentes(20);
+    if (!$p) return ['texto' => jarvis_frase('ok') . ' Nada esperando a sua aprovação agora.'];
+    return ['texto' => jarvis_frase('ok') . ' ' . count($p) . ' ação(ões) preparada(s) esperando o seu ok. Abra a aba Aprovações para revisar a mensagem e enviar.',
+        'cartoes' => [['titulo' => 'Esperando aprovação', 'itens' => array_map(fn($a) => ['texto' => (JARVIS_ACOES_TIPOS[$a['tipo']] ?? '') . ' — ' . $a['titulo'], 'link' => 'jarvis.php?aba=aprovacoes#a' . (int)$a['id']], array_slice($p, 0, 6))]]];
 }
 
 function jarvis_cmd_roteiro($m, $orig) {

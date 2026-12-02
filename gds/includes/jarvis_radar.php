@@ -240,6 +240,10 @@ function jarvis_radar_rotina() {
     set_config('jarvis_radar_dia', $hoje);   // marca antes: duas execuções seguidas não duplicam o envio
     $c = jarvis_radar_coletar();
     $r = jarvis_radar_resumo();
+    // junto com o radar: quantas ações estão esperando aprovação
+    require_once __DIR__ . '/jarvis_acoes.php';
+    jarvis_acoes_gerar();
+    if ($np = count(jarvis_acoes_pendentes(100))) { $r['texto'] .= "\n\n✅ $np ação(ões) preparada(s) esperando o seu ok (cobranças, leads, clientes). Abra Jarvis → Aprovações."; }
     jarvis_guardar_msg('jarvis', $r['texto'], 'regra', 'radar', $r['cartoes']);
     $enviado = false;
     if (!empty($p['radar_whatsapp'])) {

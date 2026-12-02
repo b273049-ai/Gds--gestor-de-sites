@@ -188,6 +188,37 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     exigir(+sql("SELECT COALESCE(SUM(chamadas),0) FROM jarvis_uso_ia") === 0, 'gastou IA sem IA configurada');
   });
 
+  console.log('== Jarvis: ações com aprovação ==');
+  await teste('jarvis', 'sugere cobrança, lead quente e site em rascunho pelos dados reais, sem duplicar', async () => {
+    sql(`INSERT INTO pagamentos_assinaturas (empresa_id, valor, vencimento, status) VALUES (${B.empresa_id}, 49.90, CURRENT_DATE - 5, 'atrasado')`);
+    sql(`UPDATE sites SET publicado=false WHERE empresa_id=${A.empresa_id}`);
+    sql("INSERT INTO prospects (nome, categoria, cidade, whatsapp, status, quer_site_em, origem_id) VALUES ('Padaria Lead Quente', 'Padaria', 'Jundiaí', '11955554444', 'novo', NOW(), 'g:lead-quente')");
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php?aba=aprovacoes');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'acoes_gerar' } });
+    const tipos = sql("SELECT string_agg(DISTINCT tipo, ',' ORDER BY tipo) FROM jarvis_acoes WHERE status='aguardando'");
+    exigir(/cobranca/.test(tipos) && /lead/.test(tipos) && /rascunho/.test(tipos), 'tipos sugeridos: ' + tipos);
+    const n = sql('SELECT count(*) FROM jarvis_acoes');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'acoes_gerar' } });
+    exigir(sql('SELECT count(*) FROM jarvis_acoes') === n, 'duplicou sugestões');
+    const c = await (await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'falar', texto: 'o que tem para aprovar?' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+    exigir(c.intencao === 'aprovacoes' && c.cartoes[0].itens.length >= 3, 'comando: ' + JSON.stringify(c).slice(0, 200));
+    const h = await (await ad.get('/admin/jarvis.php?aba=aprovacoes')).text(); exigir(!ERRO_PHP.test(h) && /Padaria Lead Quente/.test(h) && /Aprovações \(\d+\)/.test(h), 'aba Aprovações');
+  });
+  await teste('jarvis', 'aprovar (mensagem editada, sem WhatsApp → link pronto), lead marcado como contatado, sem envio duplo; recusar', async () => {
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php?aba=aprovacoes');
+    const id = sql("SELECT id FROM jarvis_acoes WHERE tipo='lead' AND status='aguardando' LIMIT 1");
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'acao_aprovar', id, mensagem: 'Oi! Mensagem editada pelo dono.' } });
+    const row = sql(`SELECT status || '|' || mensagem || '|' || resultado FROM jarvis_acoes WHERE id=${id}`);
+    exigir(row.startsWith('manual|Oi! Mensagem editada pelo dono.|https://wa.me/5511955554444?text='), 'aprovação: ' + row);
+    exigir(sql("SELECT status FROM prospects WHERE origem_id='g:lead-quente'") === 'contatado' && sql("SELECT (contatado_em IS NOT NULL)::text FROM prospects WHERE origem_id='g:lead-quente'") === 'true', 'lead não foi marcado');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'acao_aprovar', id } });
+    exigir(sql(`SELECT mensagem FROM jarvis_acoes WHERE id=${id}`) === 'Oi! Mensagem editada pelo dono.', 'reprocessou uma ação já decidida');
+    const h = await (await ad.get('/admin/jarvis.php?aba=aprovacoes')).text(); exigir(/Abrir no WhatsApp/.test(h), 'botão do link pronto não apareceu');
+    const id2 = sql("SELECT id FROM jarvis_acoes WHERE status='aguardando' LIMIT 1");
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'acao_recusar', id: id2 } });
+    exigir(sql(`SELECT status FROM jarvis_acoes WHERE id=${id2}`) === 'recusada', 'recusar falhou');
+  });
+
   console.log('== Prévia e Estúdio IA ==');
   const br = await L.chromium.launch();
   const login = async (ctx, email) => { const pg = await ctx.newPage(); await pg.goto(BASE + '/login.php'); await pg.fill('input[name=email]', email); await pg.fill('input[name=senha]', FIX.senha); await Promise.all([pg.waitForNavigation(), pg.click('button[type=submit]')]); return pg; };
