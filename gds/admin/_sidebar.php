@@ -5,6 +5,7 @@
     <div class="sidebar-brand"><span class="brand-logo">G</span><div><strong>GDS</strong><small>Painel Admin</small></div></div>
     <nav>
         <div class="sidebar-grupo">Visão geral</div>
+        <?= menu_item('/admin/jarvis.php', 'jarvis.php', 'estrela', (json_decode((string)get_config('jarvis_perfil', ''), true)['nome'] ?? '') ?: 'Jarvis') ?>
         <?= menu_item('/admin/index.php', 'index.php', 'dashboard', 'Dashboard') ?>
         <?= menu_item('/admin/relatorios.php', 'relatorios.php', 'grafico', 'Relatórios') ?>
         <div class="sidebar-grupo">Clientes da plataforma</div>

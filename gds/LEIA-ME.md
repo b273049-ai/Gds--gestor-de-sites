@@ -348,6 +348,31 @@ dia 5, até 300 por vez: quem clicou em "Quero este site" e quem abriu a prévia
 mesmo "Enviar e próximo" de sempre (a 1ª mensagem sem link, com o teste A/B). Na aba Leads há o filtro
 "Nunca recebeu mensagem". Para mandar sozinho, com intervalo e limite por dia, use o Piloto automático.
 
+## Jarvis — assistente do dono (Admin → Jarvis, migração 50)
+Assistente pessoal com tela HUD (estilo Homem de Ferro), conversa por texto e **voz do navegador** (microfone e resposta
+falada, sem custo; funciona no Chrome e no Android). Princípio: **sem IA primeiro**.
+- **Comandos que respondem na hora, sem gastar IA**, com os dados reais da plataforma:
+  - "Como estamos?" (resumo do dia e prioridade);
+  - "Quanto entrou este mês?" (recebido, recorrente, previsão);
+  - "Quem cobrar?" (mensalidades atrasadas);
+  - "Leads quentes";
+  - "Clientes em risco";
+  - "Sites em rascunho";
+  - "Como está o WhatsApp?";
+  - "Ajuda".
+- **Memória:** "lembre-se que …" guarda o que você disser (aba Memória, onde também dá para apagar).
+- **Histórico:** registra tudo o que ele fez.
+- **Ajustes (tudo configurável):**
+  - nome do assistente (aparece no menu);
+  - como ele chama você (ou diga "me chame de …");
+  - jeito de falar (Homem de Ferro, parceiro, consultor);
+  - voz e velocidade;
+  - IA "só quando precisar" ou "nunca", com limite de chamadas por dia.
+- **IA:** só é usada no que os comandos não cobrem e dentro do limite. Quando o limite acaba, ele continua
+  funcionando pelos comandos e avisa.
+- Próximas etapas (radar de tendências diário, roteiros, ações com aprovação, aprendizado, áudio no WhatsApp,
+  concorrentes): `docs/jarvis/BRIEFING.md`.
+
 ## Inteligência Comercial (Admin → Inteligência Comercial, migração 48)
 Ferramentas de venda em cima dos mesmos leads da Prospecção. Nada de número inventado: tudo sai do banco, do Google
 ou do próprio site analisado.

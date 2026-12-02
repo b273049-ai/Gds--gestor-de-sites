@@ -79,6 +79,37 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     exigir(sql(`SELECT vencimento FROM empresas WHERE id=${B.empresa_id}`) === '2027-01-31', 'vencimento não gravou');
   });
 
+  console.log('== Jarvis (sem IA) ==');
+  const jv = async (c, t, texto) => (await c.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'falar', texto }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+  await teste('jarvis', 'tela abre e comandos do negócio respondem sem IA com dados reais', async () => {
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('jarvis_perfil', '{\"ia\":\"nunca\"}') ON CONFLICT (chave) DO UPDATE SET valor='{\"ia\":\"nunca\"}'");
+    const ad = await sessao(FIX.admin.email); const r0 = await ad.get('/admin/jarvis.php'); const h = await r0.text();
+    exigir(r0.status() === 200 && !ERRO_PHP.test(h), 'tela não abriu ' + r0.status());
+    const t = await csrfDe(ad, '/admin/jarvis.php');
+    for (const [frase, intencao] of [['Como estamos?', 'resumo'], ['quem eu preciso cobrar', 'cobrar'], ['leads quentes', 'leads'], ['quanto entrou este mês?', 'dinheiro'], ['clientes em risco', 'risco'], ['ajuda', 'ajuda'], ['oi jarvis', 'saudacao']]) {
+      const r = await jv(ad, t, frase);
+      exigir(r.ok && r.intencao === intencao && r.fonte === 'regra' && r.texto, `"${frase}" → ${JSON.stringify(r).slice(0, 160)}`);
+    }
+    exigir(sql("SELECT count(*) FROM jarvis_mensagens") >= 14, 'conversa não foi guardada');
+  });
+  await teste('jarvis', 'memória ("lembre-se que…"), ajuste de tratamento ("me chame de…") e IA desligada respondem com honestidade', async () => {
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php');
+    let r = await jv(ad, t, 'lembre-se que meu público é barbearia e pet shop');
+    exigir(r.intencao === 'lembrar' && sql("SELECT texto FROM jarvis_memoria ORDER BY id DESC LIMIT 1") === 'meu público é barbearia e pet shop', 'memória não gravou o texto original: ' + sql("SELECT texto FROM jarvis_memoria ORDER BY id DESC LIMIT 1"));
+    r = await jv(ad, t, 'o que você sabe sobre mim?'); exigir(JSON.stringify(r.cartoes).includes('barbearia'), 'memória não voltou');
+    r = await jv(ad, t, 'me chame de Chefe'); exigir(JSON.parse(sql("SELECT valor FROM configuracoes WHERE chave='jarvis_perfil'")).tratamento === 'Chefe', 'tratamento não mudou');
+    r = await jv(ad, t, 'escreva um poema sobre vendas'); exigir(r.ok && r.fonte === 'regra' && /IA est. desligada/.test(r.texto), 'IA desligada não foi respeitada: ' + r.texto);
+    exigir(+sql("SELECT COALESCE(SUM(chamadas),0) FROM jarvis_uso_ia") === 0, 'gastou IA com a IA desligada');
+  });
+  await teste('jarvis', 'ajustes salvam nome, personalidade e limites (com validação)', async () => {
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php?aba=ajustes');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'ajustes', nome: 'Sexta-Feira<b>', tratamento: 'Patrão', personalidade: 'invalida', voz: '1', velocidade: '9', ia: 'auto', limite_ia_dia: '99999' } });
+    const p = JSON.parse(sql("SELECT valor FROM configuracoes WHERE chave='jarvis_perfil'"));
+    exigir(p.nome === 'Sexta-Feira' && p.tratamento === 'Patrão' && p.velocidade === 1.4 && p.limite_ia_dia === 500 && ['homem_de_ferro', 'parceiro', 'consultor'].includes(p.personalidade), JSON.stringify(p));
+    exigir((await (await ad.get('/admin/index.php')).text()).includes('Sexta-Feira'), 'menu não usa o nome configurado');
+    sql("DELETE FROM configuracoes WHERE chave='jarvis_perfil'");
+  });
+
   console.log('== Prévia e Estúdio IA ==');
   const br = await L.chromium.launch();
   const login = async (ctx, email) => { const pg = await ctx.newPage(); await pg.goto(BASE + '/login.php'); await pg.fill('input[name=email]', email); await pg.fill('input[name=senha]', FIX.senha); await Promise.all([pg.waitForNavigation(), pg.click('button[type=submit]')]); return pg; };

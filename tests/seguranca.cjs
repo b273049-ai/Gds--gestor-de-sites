@@ -182,6 +182,15 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     await c2.close(); exigir(!exec.length, 'XSS executou em: ' + exec.join(', '));
   });
 
+  await teste('xss', 'memória e conversa do Jarvis com HTML malicioso não executam na tela', async () => {
+    sql("INSERT INTO jarvis_memoria (texto) VALUES ('<img src=x onerror=\"window.__xss=''jarvis-mem''\">')");
+    sql("INSERT INTO jarvis_mensagens (papel, texto, dados) VALUES ('jarvis', '<img src=x onerror=\"window.__xss=''jarvis-msg''\">', '[{\"titulo\":\"<b>t</b>\",\"itens\":[{\"texto\":\"<img src=x onerror=window.__xss=1>\",\"link\":\"javascript:window.__xss=2\"}]}]')");
+    const ctx = await br.newContext(); const pg = await login(ctx, FIX.admin.email); const exec = [];
+    for (const u of ['/admin/jarvis.php', '/admin/jarvis.php?aba=memoria']) { await pg.goto(BASE + u); await pg.waitForTimeout(400); const x = await pg.evaluate(() => window.__xss); if (x) exec.push(u + ' ' + x); }
+    const hrefJs = await pg.$$eval('a[href^="javascript"]', a => a.length); await ctx.close();
+    exigir(!exec.length && !hrefJs, 'XSS no Jarvis: ' + exec.join(', ') + (hrefJs ? ' + link javascript:' : ''));
+  });
+
   // Site da Empresa A com script próprio tentando agir com a sessão de quem o abre
   const ataque = `<!DOCTYPE html><html><head><title>Site A</title></head><body><main><h1>Site A</h1>{{AGENDAMENTO}}</main><script>
 window.__res={};

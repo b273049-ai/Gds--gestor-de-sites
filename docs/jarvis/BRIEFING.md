@@ -51,8 +51,18 @@
   - tudo fica no histórico (resposta 23);
   - a tela é só do admin (`exigir_login('admin')`) e as tabelas novas já nascem com RLS.
 
+## Direção do produto (dono, 2026-12-02)
+- A plataforma será vendida por assinatura. O **próximo assinante** é alguém como o dono: assina e passa a **vender
+  sites** usando o painel de admin (revenda). Tudo deve ser pensado para ele, de forma ajustável e não amarrada ao dono atual.
+- **Jarvis:** só para o dono por enquanto (sem estrutura de vários donos), mas tudo o que é pessoal fica configurável
+  na tela (nome do assistente, como chama o dono, personalidade, voz, IA). O tratamento será decidido depois
+  (ajustável em Ajustes ou dizendo "me chame de …").
+- **Marca da plataforma** (nome GDS, logo e domínio fixos em cerca de 140 pontos do código): etapa própria, depois.
+- O que hoje é só do dono, sem coluna de dono: prospects, marketing_*, comercial_*, prosp_ligacoes e cerca de 80
+  chaves globais de configuração no admin. Vai precisar de separação por assinante quando a revenda começar.
+
 ## Roteiro de entrega (proposto)
-1. **Núcleo e tela HUD:**
+1. ✅ **Núcleo e tela HUD** (entregue em 2026-12-02):
    - tabela de memória, histórico e tarefas;
    - roteador "sem IA primeiro";
    - comandos fixos do negócio;
