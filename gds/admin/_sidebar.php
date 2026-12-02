@@ -18,6 +18,7 @@
         <?= menu_item('/admin/ligacoes.php', 'ligacoes.php', 'celular', 'Ligações') ?>
         <?= menu_item('/admin/comercial.php', 'comercial.php', 'funil', 'Inteligência Comercial') ?>
         <?= menu_item('/admin/marketing.php', 'marketing.php', 'brilho', 'Marketing com IA') ?>
+        <?= menu_item('/admin/atendimento_ia.php', 'atendimento_ia.php', 'chat', 'Respostas do direct') ?>
         <?= menu_item('/admin/whatsapp.php', 'whatsapp.php', 'chat', 'WhatsApp') ?>
         <?= menu_item('/admin/dominios.php', 'dominios.php', 'globo', 'Domínios') ?>
         <?= menu_item('/admin/configuracoes.php', 'configuracoes.php', 'engrenagem', 'Configurações') ?>

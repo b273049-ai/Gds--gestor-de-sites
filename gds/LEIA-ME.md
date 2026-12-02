@@ -348,7 +348,7 @@ dia 5, até 300 por vez: quem clicou em "Quero este site" e quem abriu a prévia
 mesmo "Enviar e próximo" de sempre (a 1ª mensagem sem link, com o teste A/B). Na aba Leads há o filtro
 "Nunca recebeu mensagem". Para mandar sozinho, com intervalo e limite por dia, use o Piloto automático.
 
-## Inteligência Comercial (Admin → Inteligência Comercial, migração 47)
+## Inteligência Comercial (Admin → Inteligência Comercial, migração 48)
 Ferramentas de venda em cima dos mesmos leads da Prospecção. Nada de número inventado: tudo sai do banco, do Google
 ou do próprio site analisado.
 - **Painel:** presença digital no Google (quantas empresas têm e não têm site, com %), insight com os números reais,

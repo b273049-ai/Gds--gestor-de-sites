@@ -1,5 +1,5 @@
 -- ============================================================
--- INTELIGÊNCIA COMERCIAL (migração 47) — só acrescenta
+-- INTELIGÊNCIA COMERCIAL (migração 48; a 47 é a do atendimento do direct) — só acrescenta
 --   • prospects: nota da IA (lead score), análise do site e pesquisa profunda
 --   • comercial_propostas: propostas geradas para os leads, com link público e "vista em"
 --   • comercial_prompts: biblioteca de prompts do dono da plataforma
