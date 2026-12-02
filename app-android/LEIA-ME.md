@@ -25,6 +25,16 @@ Microfone (Jarvis por voz) e notificações funcionam como no Chrome. Sem Chrome
 4. Ficha da loja: ícone 512 (`gds/assets/img/app/icone-512.png`), capturas de tela e a política de privacidade
    (`https://sitegestor.com/privacidade.php`).
 
+## Se o app fechar sozinho (desde a 1.0.1)
+O app guarda o motivo no próprio aparelho e, na próxima abertura, mostra a tela "O app fechou na última vez" com o
+erro, um botão para copiar e outro para abrir o GDS no navegador. Mande o texto (ou um print) para o suporte. Nada é
+enviado sozinho para fora do celular.
+
+## Testes do app
+`./gradlew testReleaseUnitTest` abre o app num Android simulado (Robolectric): pelo ícone, com e sem navegador,
+por link, no modo reserva (WebView), a imagem de abertura e a tela de erro. Se o Maven Central recusar downloads
+(erro 429), rode com um script de init que use o espelho `https://maven-central.storage-download.googleapis.com/maven2/`.
+
 ## Gerar versão nova
 Só precisa quando mudar ícone, nome, cores ou o endereço inicial (o conteúdo vem do site).
 1. Aumente `versionCode` e `versionName` em `app/build.gradle`.
