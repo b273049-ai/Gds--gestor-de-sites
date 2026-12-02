@@ -25,7 +25,7 @@ Microfone (Jarvis por voz) e notificações funcionam como no Chrome. Sem Chrome
 4. Ficha da loja: ícone 512 (`gds/assets/img/app/icone-512.png`), capturas de tela e a política de privacidade
    (`https://sitegestor.com/privacidade.php`).
 
-## Se o app fechar sozinho (desde a 1.0.1)
+## Se o app fechar sozinho (desde a 1.0.2)
 O app guarda o motivo no próprio aparelho e, na próxima abertura, mostra a tela "O app fechou na última vez" com o
 erro, um botão para copiar e outro para abrir o GDS no navegador. Mande o texto (ou um print) para o suporte. Nada é
 enviado sozinho para fora do celular.

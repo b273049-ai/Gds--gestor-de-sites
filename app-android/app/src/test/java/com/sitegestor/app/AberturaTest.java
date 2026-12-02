@@ -23,6 +23,12 @@ import org.robolectric.shadows.ShadowPackageManager;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 36)
 public class AberturaTest {
+    // A biblioteca conta numa variável estática quantas telas de abertura estão vivas e fecha a nova se já houver
+    // uma. Os testes não destroem as telas, então o contador é zerado antes de cada um (no celular ele volta sozinho).
+    @org.junit.Before public void zerarContador() throws Exception {
+        java.lang.reflect.Field f = LauncherActivity.class.getDeclaredField("sLauncherActivitiesAlive");
+        f.setAccessible(true); f.setInt(null, 0);
+    }
     private void instalarNavegador(String pacote) {
         PackageManager pm = ApplicationProvider.getApplicationContext().getPackageManager();
         ShadowPackageManager s = shadowOf(pm);
@@ -40,11 +46,11 @@ public class AberturaTest {
     }
     private Intent icone() { return new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED); }
 
-    @Test public void abrePeloIconeSemNavegador() { Robolectric.buildActivity(LauncherActivity.class, icone()).setup(); }
-    @Test public void abrePeloIconeComChrome() { instalarNavegador("com.android.chrome"); Robolectric.buildActivity(LauncherActivity.class, icone()).setup(); }
-    @Test public void abrePeloIconeComSamsungInternet() { instalarNavegador("com.sec.android.app.sbrowser"); Robolectric.buildActivity(LauncherActivity.class, icone()).setup(); }
-    @Test public void abreDepoisDeInstalar() { instalarNavegador("com.android.chrome"); Robolectric.buildActivity(LauncherActivity.class, new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)).setup(); }
-    @Test public void abrePeloLink() { instalarNavegador("com.android.chrome"); Robolectric.buildActivity(LauncherActivity.class, new Intent(Intent.ACTION_VIEW, Uri.parse("https://sitegestor.com/admin/jarvis.php"))).setup(); }
+    @Test public void abrePeloIconeSemNavegador() { Robolectric.buildActivity(AbrirActivity.class, icone()).setup(); }
+    @Test public void abrePeloIconeComChrome() { instalarNavegador("com.android.chrome"); Robolectric.buildActivity(AbrirActivity.class, icone()).setup(); }
+    @Test public void abrePeloIconeComSamsungInternet() { instalarNavegador("com.sec.android.app.sbrowser"); Robolectric.buildActivity(AbrirActivity.class, icone()).setup(); }
+    @Test public void abreDepoisDeInstalar() { instalarNavegador("com.android.chrome"); Robolectric.buildActivity(AbrirActivity.class, new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)).setup(); }
+    @Test public void abrePeloLink() { instalarNavegador("com.android.chrome"); Robolectric.buildActivity(AbrirActivity.class, new Intent(Intent.ACTION_VIEW, Uri.parse("https://sitegestor.com/admin/jarvis.php"))).setup(); }
     @Test public void abreModoReservaSemChrome() {
         Intent i = new Intent().putExtra("com.google.browser.examples.twawebviewfallback.WebViewFallbackActivity.LAUNCH_URL", Uri.parse("https://sitegestor.com/login.php?app=1"));
         Robolectric.buildActivity(WebViewFallbackActivity.class, i).setup();
@@ -76,7 +82,7 @@ public class AberturaTest {
     }
     @Test public void abreELancaNoChrome() {
         instalarNavegador("com.android.chrome"); conectar("com.android.chrome");
-        org.robolectric.android.controller.ActivityController<LauncherActivity> c = Robolectric.buildActivity(LauncherActivity.class, icone()).setup();
+        org.robolectric.android.controller.ActivityController<AbrirActivity> c = Robolectric.buildActivity(AbrirActivity.class, icone()).setup();
         org.robolectric.shadows.ShadowLooper.idleMainLooper();
         org.robolectric.shadows.ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         Intent lancado = shadowOf(c.get()).getNextStartedActivity();
@@ -87,7 +93,7 @@ public class AberturaTest {
 
     @Test public void provedorDaImagemDeAbertura() throws Exception {
         android.content.Context ctx = ApplicationProvider.getApplicationContext();
-        android.content.pm.ActivityInfo ai = ctx.getPackageManager().getActivityInfo(new ComponentName(ctx, LauncherActivity.class), PackageManager.GET_META_DATA);
+        android.content.pm.ActivityInfo ai = ctx.getPackageManager().getActivityInfo(new ComponentName(ctx, AbrirActivity.class), PackageManager.GET_META_DATA);
         String autoridade = ai.metaData.getString("android.support.customtabs.trusted.FILE_PROVIDER_AUTHORITY");
         String url = ai.metaData.getString("android.support.customtabs.trusted.DEFAULT_URL");
         System.out.println("AUTORIDADE=" + autoridade + " URL=" + url);
@@ -97,25 +103,42 @@ public class AberturaTest {
         System.out.println("URI=" + u);
     }
 
-    @Test public void portaDeEntradaRepassaParaOChrome() {
-        org.robolectric.android.controller.ActivityController<InicioActivity> c = Robolectric.buildActivity(InicioActivity.class, icone()).setup();
+    @Test public void aberturaNormalLancaSemTelaIntermediaria() {
+        instalarNavegador("com.android.chrome"); conectar("com.android.chrome");
+        org.robolectric.android.controller.ActivityController<AbrirActivity> c = Robolectric.buildActivity(AbrirActivity.class, icone()).setup();
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        org.robolectric.shadows.ShadowLooper.runUiThreadTasksIncludingDelayedTasks();
         Intent prox = shadowOf(c.get()).getNextStartedActivity();
-        if (prox == null || !LauncherActivity.class.getName().equals(prox.getComponent().getClassName())) throw new AssertionError("não repassou: " + prox);
-        if (!c.get().isFinishing()) throw new AssertionError("a porta de entrada ficou aberta");
-        Robolectric.buildActivity(LauncherActivity.class, prox).setup();
+        if (prox == null) prox = shadowOf((android.app.Application) ApplicationProvider.getApplicationContext()).getNextStartedActivity();
+        if (prox == null) throw new AssertionError("não abriu nada");
+        if (AbrirActivity.class.getName().equals(prox.getComponent() == null ? "" : prox.getComponent().getClassName())) throw new AssertionError("reabriu a si mesma (laço): " + prox);
+        if (org.robolectric.shadows.ShadowDialog.getLatestDialog() != null) throw new AssertionError("mostrou aviso sem ter erro");
     }
-    @Test public void depoisDeFecharMostraOErro() throws Exception {
+    @Test public void depoisDeFecharMostraOErroAntesDeAbrir() throws Exception {
         android.content.Context ctx = ApplicationProvider.getApplicationContext();
         java.io.FileOutputStream o = new java.io.FileOutputStream(new java.io.File(ctx.getFilesDir(), GdsApp.ARQUIVO_ERRO));
         o.write("java.lang.IllegalStateException: teste".getBytes()); o.close();
-        org.robolectric.android.controller.ActivityController<InicioActivity> c = Robolectric.buildActivity(InicioActivity.class, icone()).setup();
+        org.robolectric.android.controller.ActivityController<AbrirActivity> c = Robolectric.buildActivity(AbrirActivity.class, icone()).setup();
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
         android.app.AlertDialog d = (android.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog();
         if (d == null || !d.isShowing()) throw new AssertionError("não mostrou o erro");
-        if (new java.io.File(ctx.getFilesDir(), GdsApp.ARQUIVO_ERRO).exists()) throw new AssertionError("o erro ficou guardado (mostraria de novo)");
-        d.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick();
+        if (shadowOf(c.get()).getNextStartedActivity() != null) throw new AssertionError("abriu antes de o dono ver o erro");
+        if (new java.io.File(ctx.getFilesDir(), GdsApp.ARQUIVO_ERRO).exists()) throw new AssertionError("o erro ficou guardado");
+        d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        if (shadowOf(c.get()).getNextStartedActivity() == null) throw new AssertionError("não abriu depois de copiar");
+    }
+    @Test public void depoisDeFecharPodeAbrirNoNavegador() throws Exception {
+        android.content.Context ctx = ApplicationProvider.getApplicationContext();
+        java.io.FileOutputStream o = new java.io.FileOutputStream(new java.io.File(ctx.getFilesDir(), GdsApp.ARQUIVO_ERRO));
+        o.write("erro".getBytes()); o.close();
+        org.robolectric.android.controller.ActivityController<AbrirActivity> c = Robolectric.buildActivity(AbrirActivity.class, icone()).setup();
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        ((android.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog()).getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick();
         org.robolectric.shadows.ShadowLooper.idleMainLooper();
         Intent nav = shadowOf(c.get()).getNextStartedActivity();
         if (nav == null || !Intent.ACTION_VIEW.equals(nav.getAction()) || !"https://sitegestor.com/login.php?app=1".equals(String.valueOf(nav.getData()))) throw new AssertionError("não abriu no navegador: " + nav);
+        if (!c.get().isFinishing()) throw new AssertionError("ficou aberto");
     }
     @Test public void guardaOErroQuandoOAppFecha() {
         android.content.Context ctx = ApplicationProvider.getApplicationContext();

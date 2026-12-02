@@ -1,6 +1,5 @@
 package com.sitegestor.app;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -13,36 +12,36 @@ import com.google.androidbrowserhelper.trusted.LauncherActivity;
 import java.io.File;
 import java.io.FileInputStream;
 
-// Porta de entrada do app. Normalmente só repassa para a tela do Chrome (LauncherActivity) na hora.
-// Se o app fechou sozinho na última vez, mostra o erro para o dono mandar ao suporte e deixa abrir no navegador.
-public class InicioActivity extends Activity {
+// Tela de abertura do app: é a LauncherActivity da biblioteca (abre o painel no Chrome em tela cheia), sem tela
+// intermediária. Se o app fechou sozinho na última vez, antes de abrir mostra o erro para o dono mandar ao suporte.
+public class AbrirActivity extends LauncherActivity {
     static final String URL_INICIO = "https://sitegestor.com/login.php?app=1";
+    private String erro;
 
     @Override protected void onCreate(Bundle estado) {
-        super.onCreate(estado);
         File f = new File(getFilesDir(), GdsApp.ARQUIVO_ERRO);
-        if (!f.exists()) { abrir(); return; }
-        String erro = ler(f);
-        f.delete();
+        if (estado == null && f.exists()) { erro = ler(f); f.delete(); }
+        super.onCreate(estado);
+        if (erro != null && !isFinishing()) mostrarErro();
+    }
+
+    @Override protected boolean shouldLaunchImmediately() {
+        return erro == null && super.shouldLaunchImmediately();
+    }
+
+    private void mostrarErro() {
+        final String texto = erro;
         new AlertDialog.Builder(this)
             .setTitle("O app fechou na última vez")
-            .setMessage("Toque em \"Copiar erro\" e mande para o suporte do GDS (ou tire um print desta tela).\n\n" + erro)
+            .setMessage("Toque em \"Copiar erro\" e mande para o suporte do GDS (ou tire um print desta tela).\n\n" + texto)
             .setCancelable(false)
-            .setPositiveButton("Copiar erro e abrir", (d, w) -> { copiar(erro); abrir(); })
+            .setPositiveButton("Copiar erro e abrir", (d, w) -> { copiar(texto); erro = null; launchTwa(); })
             .setNegativeButton("Abrir no navegador", (d, w) -> {
-                copiar(erro);
+                copiar(texto);
                 try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(URL_INICIO)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignorado) { }
                 finish();
             })
             .show();
-    }
-
-    private void abrir() {
-        Intent i = new Intent(this, LauncherActivity.class);
-        if (getIntent() != null) { i.setAction(getIntent().getAction()); i.setData(getIntent().getData()); }
-        startActivity(i);
-        finish();
-        overridePendingTransition(0, 0);
     }
 
     private void copiar(String texto) {
