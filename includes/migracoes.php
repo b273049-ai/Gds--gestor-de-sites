@@ -5,7 +5,7 @@
 // de repetir). Assim ninguém precisa lembrar de colar SQL no Supabase
 // depois de atualizar os arquivos da plataforma.
 // ============================================================
-const GDS_SCHEMA_VERSAO = 47;
+const GDS_SCHEMA_VERSAO = 48;
 
 // versão => [arquivo, consulta que diz se ela já está aplicada]
 function gds_migracoes() {
@@ -47,7 +47,8 @@ function gds_migracoes() {
         44 => ['adicional_44_treino_vale.sql', "to_regclass('public.treinos') IS NOT NULL AND to_regclass('public.treino_checkins') IS NOT NULL AND to_regclass('public.vales_presente') IS NOT NULL"],
         45 => ['adicional_45_tour_3d.sql', $coluna('imoveis', 'tour360') . " AND " . $coluna('servicos', 'modelo_3d')],
         46 => ['adicional_46_vitrine.sql', $coluna('servicos', 'imagem_recorte')],
-        47 => ['adicional_47_comercial.sql', $coluna('prospects', 'score_ia') . " AND " . $coluna('prospects', 'pesquisa_ia') . " AND to_regclass('public.comercial_propostas') IS NOT NULL AND to_regclass('public.comercial_prompts') IS NOT NULL"],
+        47 => ['adicional_47_atendimento.sql', "to_regclass('public.marketing_respostas') IS NOT NULL AND " . $coluna('marketing_leads', 'opt_out') . " AND " . $coluna('marketing_leads', 'ultima_resposta')],
+        48 => ['adicional_48_comercial.sql', $coluna('prospects', 'score_ia') . " AND " . $coluna('prospects', 'pesquisa_ia') . " AND to_regclass('public.comercial_propostas') IS NOT NULL AND to_regclass('public.comercial_prompts') IS NOT NULL"],
     ];
 }
 
