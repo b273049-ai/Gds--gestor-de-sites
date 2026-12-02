@@ -1,3 +1,4 @@
+<?php if (!function_exists('menu_item')) { http_response_code(404); exit; } // só funciona incluído pelas telas do painel ?>
 <button class="sidebar-toggle" onclick="document.body.classList.toggle('sidebar-aberta')" aria-label="Abrir menu"><?= icone('menu', 20) ?></button>
 <div class="sidebar-overlay" onclick="document.body.classList.remove('sidebar-aberta')"></div>
 <aside class="sidebar">

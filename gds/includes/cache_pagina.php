@@ -17,6 +17,31 @@
 // Desligar (testes): variável de ambiente GDS_CACHE=0.
 // ============================================================
 
+// ============================================================
+// ISOLAMENTO DOS SITES DAS EMPRESAS (auditoria de segurança 2026-12)
+// Os sites ficam em sitegestor.com/slug — a MESMA origem do /admin e do /empresa. Um site com
+// script próprio (HTML do Estúdio IA, código personalizado) poderia, se o dono do painel abrir o
+// site, ler as telas do painel com a sessão dele (fetch) e agir no lugar dele.
+// Defesa em camadas:
+//   • páginas dos sites: CSP connect-src limitado por CAMINHO (/site/, /api/rastreio.php,
+//     /uploads/, /assets/) — o script do site não consegue buscar /admin nem /empresa;
+//   • painel (exigir_login): frame-ancestors 'none' + COOP same-origin (nem iframe nem janela aberta
+//     pelo site conseguem ler a tela do painel) — veja gds_cabecalhos_painel() em auth.php;
+//   • prévia dentro do painel (site/preview.php): sandbox (origem opaca, sem acesso ao painel).
+// Não restringe script-src (os sites da IA têm scripts próprios) nem frame-src (mapas, vídeos, tour).
+// ============================================================
+function gds_csp_site($sandbox = false) {
+    if (headers_sent()) return;
+    $https = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
+    $host = preg_replace('/[^a-z0-9.\-:]/i', '', (string)($_SERVER['HTTP_HOST'] ?? 'localhost'));
+    $b = ($https ? 'https://' : 'http://') . $host;
+    $connect = "$b/site/ $b/api/rastreio.php $b/uploads/ $b/assets/ https://viacep.com.br https://www.gstatic.com"
+        . ' https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com';
+    $csp = "connect-src $connect; object-src 'none'; base-uri 'self'";
+    if ($sandbox) $csp = 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals; ' . $csp;
+    header('Content-Security-Policy: ' . $csp);
+}
+
 const GDS_CACHE_FRESCO = 45;         // segundos servindo direto
 const GDS_CACHE_VENCIDO = 300;       // até aqui serve a cópia e refaz em segundo plano
 const GDS_CACHE_EMERGENCIA = 86400;  // banco indisponível: aceita cópia de até 1 dia

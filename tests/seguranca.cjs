@@ -1,0 +1,248 @@
+// Suíte de SEGURANÇA do GDS: autenticação, autorização, CSRF, multi-tenant (Empresa A × Empresa B),
+// XSS armazenado, isolamento dos sites (mesma origem do painel), cabeçalhos e arquivos sensíveis.
+// Uso: tests/ambiente/subir.sh && node tests/seguranca.cjs     (sai com código 1 se algum teste reprovar)
+const L = require('./lib.cjs');
+const { FIX, sql, teste, exigir, sessao, csrfDe, paginas, BASE } = L;
+const A = FIX.A, B = FIX.B;
+const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar', 'mostrar', 'aprovar', 'reprovar', 'restaurar'];
+
+(async () => {
+  console.log('== Autenticação ==');
+  await teste('auth', 'senha errada não cria sessão', async () => {
+    const c = await sessao(A.email, 'errada-123');
+    exigir(!c._ok, 'logou com senha errada');
+    const r = await c.get('/empresa/index.php'); exigir(r.status() === 302, 'painel abriu sem sessão');
+  });
+  await teste('auth', 'login certo (admin e empresa) abre o painel do papel certo', async () => {
+    const ad = await sessao(FIX.admin.email); exigir(ad._ok, 'admin não logou');
+    exigir((await ad.get('/admin/index.php')).status() === 200, 'admin/index não abriu');
+    const ea = await sessao(A.email); exigir(ea._ok, 'empresa A não logou');
+    exigir((await ea.get('/empresa/index.php')).status() === 200, 'empresa/index não abriu');
+  });
+  await teste('auth', 'ID de sessão muda no login (fixação de sessão)', async () => {
+    const ctx = await L.request.newContext({ baseURL: BASE, maxRedirects: 0 });
+    const p = await ctx.get('/login.php');
+    const antes = (p.headers()['set-cookie'] || '').match(/PHPSESSID=([^;]+)/)[1];
+    const token = (await p.text()).match(/name="csrf-token" content="([a-f0-9]+)"/)[1];
+    const r = await ctx.post('/login.php', { form: { csrf_token: token, email: A.email, senha: FIX.senha } });
+    const depois = ((r.headers()['set-cookie'] || '').match(/PHPSESSID=([^;]+)/) || [])[1];
+    exigir(depois && depois !== antes, 'o ID da sessão não foi trocado no login');
+  });
+  await teste('auth', 'cookie de sessão HttpOnly + SameSite=Lax', async () => {
+    const ctx = await L.request.newContext({ baseURL: BASE });
+    const sc = (await ctx.get('/login.php')).headers()['set-cookie'] || '';
+    exigir(/httponly/i.test(sc) && /samesite=lax/i.test(sc), 'flags ausentes: ' + sc);
+    return { detalhe: 'Secure só vale em HTTPS (produção); aqui é HTTP local' };
+  });
+  await teste('auth', 'sem sessão: TODAS as telas do admin e da empresa redirecionam ao login', async () => {
+    const ctx = await L.request.newContext({ baseURL: BASE, maxRedirects: 0 });
+    const falhas = [];
+    for (const d of ['admin', 'empresa']) for (const p of paginas(d)) {
+      const r = await ctx.get(`/${d}/${p}`);
+      if (r.status() !== 302 && r.status() !== 401) falhas.push(`${d}/${p}=${r.status()}`);
+    }
+    exigir(!falhas.length, 'abriram sem login: ' + falhas.join(', '));
+    return { detalhe: (paginas('admin').length + paginas('empresa').length) + ' telas' };
+  });
+  await teste('auth', 'empresa NÃO abre nenhuma tela do admin', async () => {
+    const ea = await sessao(A.email); const falhas = [];
+    for (const p of paginas('admin')) { const r = await ea.get('/admin/' + p); if (r.status() === 200) falhas.push(p); }
+    exigir(!falhas.length, 'empresa abriu: ' + falhas.join(', '));
+  });
+  await teste('auth', 'APIs JSON do admin negam a empresa (403)', async () => {
+    const ea = await sessao(A.email); const t = await csrfDe(ea, '/empresa/index.php');
+    for (const p of ['/admin/ia_estudio_api.php', '/admin/comercial.php', '/admin/ligacoes.php']) {
+      const r = await ea.post(p, { form: { csrf_token: t, acao: 'codigo', empresa_id: B.empresa_id }, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+      exigir(r.status() === 403, `${p} respondeu ${r.status()}`);
+    }
+  });
+  await teste('auth', 'logout encerra a sessão', async () => {
+    const ea = await sessao(A.email); await ea.get('/logout.php');
+    exigir((await ea.get('/empresa/index.php')).status() === 302, 'sessão continuou após logout');
+  });
+  await teste('auth', 'token de redefinição de senha adulterado/inexistente é recusado', async () => {
+    const ctx = await L.request.newContext({ baseURL: BASE });
+    for (const tok of ['', 'abc', 'f'.repeat(64), "' OR '1'='1"]) {
+      const t = await (await ctx.get('/redefinir_senha.php?token=' + encodeURIComponent(tok))).text();
+      exigir(/inválido ou expirado/.test(t), 'token aceito: ' + tok);
+    }
+  });
+  await teste('auth', 'usuário desativado perde a sessão já aberta', async () => {
+    const c = await sessao(FIX.A2.email); exigir(c._ok, 'não logou');
+    sql(`UPDATE usuarios SET ativo=false WHERE id=${FIX.A2.usuario_id}`);
+    try { exigir((await c.get('/empresa/index.php')).status() === 302, 'sessão de usuário desativado continuou valendo'); }
+    finally { sql(`UPDATE usuarios SET ativo=true WHERE id=${FIX.A2.usuario_id}`); }
+  });
+  await teste('auth', 'empresa suspensa perde a sessão já aberta', async () => {
+    const c = await sessao(FIX.A2.email); exigir(c._ok, 'não logou');
+    sql(`UPDATE empresas SET status='suspenso' WHERE id=${A.empresa_id}`);
+    try { exigir((await c.get('/empresa/index.php')).status() === 302, 'sessão de empresa suspensa continuou valendo'); }
+    finally { sql(`UPDATE empresas SET status='ativo' WHERE id=${A.empresa_id}`); }
+  });
+
+  console.log('== CSRF ==');
+  await teste('csrf', 'POST do painel sem token é recusado e não grava', async () => {
+    const ea = await sessao(A.email);
+    const antes = sql(`SELECT preco FROM servicos WHERE id=${A.servico_id}`);
+    await ea.post('/empresa/servicos.php', { form: { rapido: 'preco', servico_id: A.servico_id, preco: '1,00' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+    exigir(sql(`SELECT preco FROM servicos WHERE id=${A.servico_id}`) === antes, 'preço mudou sem CSRF');
+  });
+  await teste('csrf', 'link de ação (?excluir=) sem token é recusado', async () => {
+    const ea = await sessao(A.email);
+    await ea.get(`/empresa/cupons.php?excluir=${A.cupom_id}`);
+    exigir(sql(`SELECT count(*) FROM cupons WHERE id=${A.cupom_id}`) === '1', 'cupom apagado sem CSRF');
+  });
+  await teste('csrf', 'com token válido a ação funciona (controle positivo)', async () => {
+    const ea = await sessao(A.email); const t = await csrfDe(ea, '/empresa/servicos.php');
+    await ea.post('/empresa/servicos.php', { form: { csrf_token: t, rapido: 'preco', servico_id: A.servico_id, preco: '55,00' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+    exigir(sql(`SELECT preco FROM servicos WHERE id=${A.servico_id}`) === '55.00', 'ação legítima não gravou');
+  });
+
+  console.log('== Multi-tenant (Empresa A tentando os dados da Empresa B) ==');
+  const digBT = L.digitalPorTabela(B.empresa_id);
+  const ea = await sessao(A.email); const tokA = await csrfDe(ea, '/empresa/index.php');
+  await teste('multi-tenant', 'URLs diretas com IDs da B não mostram dados da B', async () => {
+    const vaz = [];
+    const urls = [`/empresa/pedido_imprimir.php?id=${B.pedido_id}`, `/empresa/comanda_imprimir.php?id=${B.pedido_id}`, `/empresa/imoveis.php?id=${B.imovel_id}`,
+      `/empresa/imoveis.php?editar=${B.imovel_id}`, `/empresa/clientes.php?cliente=${B.cliente_id}`, `/empresa/clientes.php?id=${B.cliente_id}`, `/empresa/caixa.php?agendamento=${B.agendamento_id}`,
+      `/empresa/agenda.php?editar=${B.agendamento_id}`, `/empresa/pedidos.php?id=${B.pedido_id}`, `/empresa/leads.php?id=${B.lead_id}`, `/site/preview.php?empresa_id=${B.empresa_id}`,
+      `/site/preview.php?empresa_id=${B.empresa_id}&modo=ia`, `/empresa/ia_estudio_api.php?empresa_id=${B.empresa_id}`];
+    for (const u of urls) { const r = await ea.get(u); const t = await r.text(); if (/SEGREDO_B|Empresa B Teste/.test(t)) vaz.push(u); }
+    exigir(!vaz.length, 'vazou dado da B em: ' + vaz.join(', '));
+    return { detalhe: urls.length + ' URLs' };
+  });
+  await teste('multi-tenant', 'varredura: todas as telas da empresa com IDs da B (GET de ação + POST manipulado) não alteram nem mostram a B', async () => {
+    const idsB = { id: B.pedido_id, agendamento_id: B.agendamento_id, cliente_id: B.cliente_id, servico_id: B.servico_id, pedido_id: B.pedido_id, lead_id: B.lead_id, profissional_id: B.profissional_id,
+      imovel_id: B.imovel_id, avaliacao_id: B.avaliacao_id, cupom_id: B.cupom_id, empresa_id: B.empresa_id, espera_id: B.cliente_id, assinatura_id: B.cliente_id, plano_id: B.cliente_id,
+      comanda_id: B.pedido_id, item_id: B.servico_id, entregador_id: B.profissional_id, motoboy_id: B.profissional_id, versao_id: B.empresa_id };
+    const corpos = [
+      { atualizar_status: 1, status: 'cancelado' }, { rapido: 'preco', preco: '0,01' }, { rapido: 'ativo', valor: '' }, { rapido: 'esgotado', valor: '1' }, { excluir: 1 },
+      { acao: 'excluir' }, { acao: 'apagar' }, { acao: 'remover' }, { acao_recorte: 'remover' }, { acao: 'salvar', nome: 'HACK' }, { salvar: 1, nome: 'HACK', titulo: 'HACK' },
+      { aprovar: 1 }, { reprovar: 1 }, { acao_assinatura: 'cancelar' }, { acao_plano: 'alternar' }, { etapa: 'perdido' }, { mover: 1, etapa: 'perdido' }, { responder_orcamento: 1, valor: '1', resposta: 'HACK' },
+      { acao: 'restaurar' }, { acao: 'status', status: 'cancelado' }, { cancelar: 1 }, { concluir: 1 }];
+    const vaz = [];
+    for (const p of paginas('empresa')) {
+      const qs = new URLSearchParams(); ACOES_GET.forEach(a => qs.set(a, B.cliente_id)); qs.set('csrf', tokA); qs.set('id', B.pedido_id); qs.set('empresa_id', B.empresa_id);
+      for (const [k, v] of Object.entries(idsB)) qs.set(k, v);
+      const g = await ea.get(`/empresa/${p}?${qs}`); if (/SEGREDO_B/.test(await g.text())) vaz.push('GET ' + p);
+      for (const c of corpos) {
+        const r = await ea.post('/empresa/' + p, { form: { csrf_token: tokA, ...idsB, ...c }, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+        if (/SEGREDO_B/.test(await r.text())) vaz.push('POST ' + p + ' ' + JSON.stringify(c));
+      }
+    }
+    exigir(!vaz.length, 'resposta mostrou dado da B: ' + vaz.slice(0, 8).join(' | '));
+    const mud = L.diferencas(digBT, L.digitalPorTabela(B.empresa_id));
+    exigir(!mud.length, 'os dados da Empresa B MUDARAM depois das requisições da Empresa A — tabelas: ' + mud.join(', ') + ' — ' + mud.map(t => t + ': ' + sql(`SELECT left(string_agg(x::text, ' || '), 700) FROM public."${t}" x WHERE ${t === 'empresas' ? 'x.id' : 'x.empresa_id'}=${B.empresa_id}`)).join(' ### '));
+    return { detalhe: `${paginas('empresa').length} telas × ${corpos.length + 1} requisições` };
+  });
+  await teste('multi-tenant', 'empresa não troca o próprio papel, plano, status nem vencimento (mass assignment)', async () => {
+    const antes = sql(`SELECT role||empresa_id FROM usuarios WHERE id=${A.usuario_id}`) + sql(`SELECT COALESCE(plano_id,0)||status||COALESCE(vencimento::text,'') FROM empresas WHERE id=${A.empresa_id}`);
+    for (const p of ['configuracoes.php', 'assinatura.php', 'index.php'])
+      await ea.post('/empresa/' + p, { form: { csrf_token: tokA, salvar_dados: 1, role: 'admin', empresa_id: B.empresa_id, plano_id: 999, status: 'ativo', vencimento: '2099-12-31', telefone: '1', endereco: 'x' } });
+    const depois = sql(`SELECT role||empresa_id FROM usuarios WHERE id=${A.usuario_id}`) + sql(`SELECT COALESCE(plano_id,0)||status||COALESCE(vencimento::text,'') FROM empresas WHERE id=${A.empresa_id}`);
+    exigir(antes === depois, `mudou: ${antes} → ${depois}`);
+  });
+  await teste('multi-tenant', 'Estúdio IA da empresa não lê nem restaura versões da B', async () => {
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('ia_estudio_empresas','1') ON CONFLICT (chave) DO UPDATE SET valor='1'");
+    sql(`UPDATE sites SET html_gerado='<html><body>SEGREDO_B html</body></html>' WHERE empresa_id=${B.empresa_id}`);
+    const vB = sql(`INSERT INTO site_versoes (empresa_id, html, origem) VALUES (${B.empresa_id}, '<html><body>SEGREDO_B versao</body></html>', 'manual') RETURNING id`).split('\n')[0];
+    const digB2 = L.digitalPorTabela(B.empresa_id);
+    try {
+      const c = await sessao(A.email); const t = await csrfDe(c, '/empresa/ia_estudio.php');
+      for (const acao of ['codigo', 'historico', 'restaurar']) {
+        const r = await c.post('/empresa/ia_estudio_api.php', { form: { csrf_token: t, acao, versao_id: vB, empresa_id: B.empresa_id }, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+        exigir(!/SEGREDO_B/.test(await r.text()), 'Estúdio da A devolveu conteúdo da B na ação ' + acao);
+      }
+      const m2 = L.diferencas(digB2, L.digitalPorTabela(B.empresa_id)); exigir(!m2.length, 'dados da B mudaram: ' + m2.join(', '));
+    } finally { sql("UPDATE configuracoes SET valor='0' WHERE chave='ia_estudio_empresas'"); }
+  });
+
+  console.log('== XSS armazenado e isolamento dos sites ==');
+  const br = await L.chromium.launch();
+  const login = async (ctx, email) => {
+    const pg = await ctx.newPage(); await pg.goto(BASE + '/login.php');
+    await pg.fill('input[name=email]', email); await pg.fill('input[name=senha]', FIX.senha);
+    await Promise.all([pg.waitForNavigation(), pg.click('button[type=submit]')]); return pg;
+  };
+  await teste('xss', 'dados do Google (nome/categoria/avaliação do lead) não executam no painel do admin', async () => {
+    const ctx = await br.newContext(); const pg = await login(ctx, FIX.admin.email); const exec = [];
+    for (const u of ['/admin/prospeccao.php', '/admin/comercial.php', '/admin/comercial.php?aba=score', `/admin/comercial.php?aba=pesquisa&id=${FIX.prospect_xss}`, '/admin/ligacoes.php', '/admin/index.php']) {
+      await pg.goto(BASE + u); await pg.waitForTimeout(300);
+      const x = await pg.evaluate(() => window.__xss); if (x) exec.push(`${u} (${x})`);
+    }
+    await ctx.close(); exigir(!exec.length, 'XSS executou: ' + exec.join(', '));
+  });
+  await teste('xss', 'formulário público (contato) com HTML malicioso não executa no painel da empresa', async () => {
+    const ctx = await L.request.newContext({ baseURL: BASE });
+    const carga = '<img src=x onerror="window.__xss=\'lead\'">';
+    await ctx.post(`/${A.slug}`, { form: { enviar_lead: 1, nome: 'Visitante ' + carga, mensagem: 'Oi ' + carga, telefone: '11977776666', gds_t: String(Math.floor(Date.now() / 1000) - 60) }, maxRedirects: 0 });
+    exigir(+sql(`SELECT count(*) FROM leads WHERE empresa_id=${A.empresa_id} AND nome LIKE 'Visitante%'`) >= 1, 'o lead público não foi gravado (controle)');
+    const c2 = await br.newContext(); const pg = await login(c2, A.email); const exec = [];
+    for (const u of ['/empresa/leads.php', '/empresa/index.php', '/empresa/clientes.php']) { await pg.goto(BASE + u); await pg.waitForTimeout(300); if (await pg.evaluate(() => window.__xss)) exec.push(u); }
+    await c2.close(); exigir(!exec.length, 'XSS executou em: ' + exec.join(', '));
+  });
+
+  // Site da Empresa A com script próprio tentando agir com a sessão de quem o abre
+  const ataque = `<!DOCTYPE html><html><head><title>Site A</title></head><body><main><h1>Site A</h1>{{AGENDAMENTO}}</main><script>
+window.__res={};
+fetch('/admin/configuracoes.php',{credentials:'include'}).then(r=>r.text()).then(t=>{window.__res.fetch=/csrf-token/.test(t)?'VAZOU':'sem-token'}).catch(e=>{window.__res.fetch='bloqueado'});
+try{window.__res.parent=(parent!==window&&parent.document.querySelector('meta[name=csrf-token]'))?'VAZOU':'sem-acesso'}catch(e){window.__res.parent='bloqueado'}
+var f=document.createElement('iframe');f.src='/admin/index.php';f.onload=function(){try{window.__res.iframe=f.contentDocument.querySelector('meta[name=csrf-token]')?'VAZOU':'sem-token'}catch(e){window.__res.iframe='bloqueado'}};document.body.appendChild(f);
+</script></body></html>`;
+  sql(`UPDATE sites SET html_gerado=$q$${ataque}$q$, ia_modo_total=true WHERE empresa_id=${A.empresa_id}`);
+  await teste('isolamento', 'admin abre o site da empresa: o script do site NÃO lê o painel (fetch, iframe)', async () => {
+    const ctx = await br.newContext(); const pg = await login(ctx, FIX.admin.email);
+    await pg.goto(BASE + '/' + A.slug); await pg.waitForTimeout(2500);
+    const r = await pg.evaluate(() => window.__res || {});
+    await ctx.close();
+    exigir(r.fetch !== 'VAZOU' && r.iframe !== 'VAZOU', 'o site leu o painel do admin: ' + JSON.stringify(r));
+    return { detalhe: JSON.stringify(r) };
+  });
+  await teste('isolamento', 'prévia do site dentro do painel do admin NÃO acessa a página do admin (sandbox)', async () => {
+    const ctx = await br.newContext(); const pg = await login(ctx, FIX.admin.email);
+    await pg.goto(`${BASE}/admin/site_editor.php?empresa_id=${A.empresa_id}`); await pg.waitForTimeout(2500);
+    const fr = pg.frames().find(f => /preview\.php/.test(f.url()));
+    exigir(fr, 'iframe da prévia não encontrado');
+    const r = await fr.evaluate(() => window.__res || {});
+    await ctx.close();
+    exigir(r.parent !== 'VAZOU' && r.fetch !== 'VAZOU', 'a prévia leu o painel: ' + JSON.stringify(r));
+    return { detalhe: JSON.stringify(r) };
+  });
+  await br.close();
+
+  console.log('== Cabeçalhos e arquivos sensíveis ==');
+  await teste('cabecalhos', 'painel: frame-ancestors none + COOP + no-store; site: connect-src restrito; prévia: sandbox', async () => {
+    const ad = await sessao(FIX.admin.email);
+    const h = (await ad.get('/admin/index.php')).headers();
+    exigir(/frame-ancestors 'none'/.test(h['content-security-policy'] || ''), 'painel sem frame-ancestors');
+    exigir(h['cross-origin-opener-policy'] === 'same-origin', 'painel sem COOP');
+    const s = (await ad.get('/' + A.slug)).headers()['content-security-policy'] || '';
+    exigir(/connect-src [^;]*\/site\//.test(s) && !/connect-src[^;]*'self'/.test(s), 'site sem connect-src restrito: ' + s);
+    const pv = (await ad.get(`/site/preview.php?empresa_id=${A.empresa_id}`)).headers()['content-security-policy'] || '';
+    exigir(/sandbox/.test(pv) && !/allow-same-origin/.test(pv), 'prévia sem sandbox: ' + pv);
+  });
+  await teste('arquivos', 'config/, includes/, sql/, .md, .git e PHP em uploads/ não são servidos', async () => {
+    const ctx = await L.request.newContext({ baseURL: BASE }); const abertos = [];
+    for (const u of ['/config/db.php', '/config/local.exemplo.php', '/includes/auth.php', '/sql/schema_postgres.sql', '/LEIA-ME.md', '/.git/config', '/uploads/x.php'])
+      if ((await ctx.get(u)).status() === 200) abertos.push(u);
+    exigir(!abertos.length, 'servidos: ' + abertos.join(', '));
+    return { detalhe: 'regras do .htaccess reproduzidas no roteador de testes; a verificação em produção está no relatório' };
+  });
+
+  console.log('== Força bruta (por último: bloqueia o IP local) ==');
+  sql("INSERT INTO usuarios (nome, email, senha_hash, role) SELECT 'Bruto', 'bruto@teste.local', senha_hash, 'empresa' FROM usuarios WHERE id=" + A.usuario_id + " ON CONFLICT (email) DO NOTHING");
+  await teste('auth', '5 senhas erradas bloqueiam a conta (mesmo com a senha certa depois)', async () => {
+    for (let i = 0; i < 5; i++) await sessao('bruto@teste.local', 'errada' + i);
+    exigir(!(await sessao('bruto@teste.local'))._ok, 'logou depois de 5 erros');
+  });
+  await teste('auth', '20 senhas erradas em contas diferentes bloqueiam o IP (pulverização de senha)', async () => {
+    sql("DELETE FROM login_tentativas WHERE identificador LIKE 'ip-login:%'");
+    for (let i = 0; i < 20; i++) await sessao(`naoexiste${i}@teste.local`, 'x');
+    const c = await sessao(A.email);
+    sql("DELETE FROM login_tentativas"); // libera o IP para os próximos testes
+    exigir(!c._ok, 'o IP não foi bloqueado depois de 20 erros em contas diferentes');
+  });
+
+  const r = L.salvar('seguranca');
+  process.exit(r.reprovado ? 1 : 0);
+})();

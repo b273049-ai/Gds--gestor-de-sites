@@ -19,7 +19,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrf_valido()) {
         $pdo->prepare("INSERT INTO password_reset_tokens (usuario_id, token, expira_em) VALUES (?,?, NOW() + INTERVAL '1 hour')")
             ->execute([$usuario['id'], $token]);
 
-        $hostSeguro = preg_replace('/[^a-z0-9.\-:]/i', '', $_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? 'localhost');
+        // O link usa o endereço configurado da plataforma; sem ele, o nome do servidor (SERVER_NAME, definido
+        // pela hospedagem) — nunca só o cabeçalho Host, que quem pede pode forjar (link de redefinição envenenado).
+        $hostSeguro = preg_replace('/[^a-z0-9.\-:]/i', '', $_SERVER['SERVER_NAME'] ?? $_SERVER['HTTP_HOST'] ?? 'localhost');
         $https = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
         $base = rtrim(get_config('plataforma_url', ''), '/') ?: (($https ? 'https://' : 'http://') . $hostSeguro);
         $link = $base . '/redefinir_senha.php?token=' . $token;

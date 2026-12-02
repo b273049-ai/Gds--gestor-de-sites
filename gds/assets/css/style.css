@@ -137,7 +137,7 @@ code { background: var(--surface-3); padding: 1px 6px; border-radius: 5px; font-
 .acoes-grid .card p { color: var(--text-dim); font-size: 13px; margin: 6px 0 14px; }
 
 /* ---------- TABELAS ---------- */
-.tabela-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow-x: auto; }
+.tabela-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow-x: auto; position: relative; } /* relative: o texto sr-only (absoluto) das colunas não escapa da rolagem e não cria rolagem lateral na página */
 table { width: 100%; border-collapse: collapse; background: var(--surface); }
 .tabela-wrap table { background: transparent; }
 th, td { padding: 11px 14px; text-align: left; font-size: 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }

@@ -114,6 +114,26 @@ Não deixe alteração só no Git.
    `entregas/`, envie o arquivo e explique como atualizar (não dá para publicá-lo pela Hostinger).
 - Atualize `gds/LEIA-ME.md` (manual do produto) quando entregar função nova.
 
+## 12. Segurança, testes e controle de alterações (permanente — auditoria 2026-12)
+Regras completas em `.claude/rules/` (leia a do assunto antes de mexer); relatórios em `docs/auditoria/`.
+- **Nunca** modifique funcionalidade sem analisar dependências (`grep -rn`), nunca exponha credencial no
+  frontend/Git/log, nunca confie só em validação JavaScript ou proteção visual (menu escondido não é segurança).
+- **Toda autorização no backend:** `exigir_login(papel)` em toda tela/API do painel (sessão + papel + usuário ativo +
+  empresa não suspensa + CSRF). **Todo dado de empresa** com `AND empresa_id = empresa_id_atual()` — o isolamento é
+  só na aplicação (o PHP conecta como `postgres`, que ignora RLS).
+- **Toda tabela nova com RLS ligado** na mesma migração (senão fica aberta na API pública do Supabase — achado
+  CRÍTICO V-01). Migração entra no Git antes de produção; nada de DROP/DELETE sem autorização.
+- **Sites das empresas = mesma origem do painel:** conteúdo da empresa/IA só com `gds_csp_site()`; prévia no painel
+  só via `site/preview.php` (sandbox) e por `postMessage`.
+- **Toda alteração de API/login/autorização/banco/upload** roda `tests/ambiente/subir.sh` + `node tests/seguranca.cjs`
+  + `node tests/funcional.cjs`; toda correção de falha tem teste que reprova antes e passa depois. Nunca desative
+  teste, nunca ignore falha, nunca declare concluído sem evidência, nunca diga que o GDS está 100% seguro.
+- Skills: `security-audit`, `api-audit`, `multi-tenant-audit`, `qa-testing`, `regression-testing`.
+- Em tarefa onde o dono pedir "não publicar"/"não mexer em produção", isso prevalece sobre a regra 11.
+
+@.claude/rules/security.md
+@.claude/rules/multi-tenant.md
+
 ---
 
 # PARTE 2 — REFERÊNCIA TÉCNICA DO GDS
@@ -147,7 +167,10 @@ GDS_DB_SSLMODE=disable GDS_DEBUG=1 php -S 127.0.0.1:8080
 - Crie o banco com `gds/sql/schema_postgres.sql`; os `adicional_*.sql` depois são aplicados sozinhos (ver Migrações).
 - O servidor embutido ignora o `gds/.htaccess`, então as URLs bonitas não funcionam: use `site/index.php?slug=X`,
   `site/previa.php?t=TOKEN`, `site/indica.php?c=CODIGO`, ou um script roteador que reproduza essas regras.
-- O único "build" é `php -l arquivo.php`. **Não há suíte de testes, linter nem CI de testes no repositório**; a
+- **Testes automatizados (desde 2026-12):** `tests/ambiente/subir.sh` (banco `gds_teste` do zero + PHP em
+  127.0.0.1:8090 + dados fictícios) e depois `node tests/seguranca.cjs` / `node tests/funcional.cjs` (veja
+  `tests/README.md` e `.claude/rules/testing.md`). Não há PHPUnit/linter/CI de testes.
+- O único "build" é `php -l arquivo.php`; além dos testes acima, a
   verificação é feita usando o app (Playwright/Chromium disponíveis nas sessões na nuvem) e com o controle de
   qualidade dos sites: `node .claude/skills/padrao-gds/qa-site.cjs "URL" [URL…] [--fotos pasta] [--json saida.json]`
   (sai com código 1 se houver falha ❌; para o axe, `npm i --no-save axe-core` ou `AXE_PATH=`). Lighthouse:

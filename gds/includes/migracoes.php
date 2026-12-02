@@ -5,7 +5,7 @@
 // de repetir). Assim ninguém precisa lembrar de colar SQL no Supabase
 // depois de atualizar os arquivos da plataforma.
 // ============================================================
-const GDS_SCHEMA_VERSAO = 48;
+const GDS_SCHEMA_VERSAO = 49;
 
 // versão => [arquivo, consulta que diz se ela já está aplicada]
 function gds_migracoes() {
@@ -49,6 +49,8 @@ function gds_migracoes() {
         46 => ['adicional_46_vitrine.sql', $coluna('servicos', 'imagem_recorte')],
         47 => ['adicional_47_atendimento.sql', "to_regclass('public.marketing_respostas') IS NOT NULL AND " . $coluna('marketing_leads', 'opt_out') . " AND " . $coluna('marketing_leads', 'ultima_resposta')],
         48 => ['adicional_48_comercial.sql', $coluna('prospects', 'score_ia') . " AND " . $coluna('prospects', 'pesquisa_ia') . " AND to_regclass('public.comercial_propostas') IS NOT NULL AND to_regclass('public.comercial_prompts') IS NOT NULL"],
+        // Segurança: nenhuma tabela do schema public sem RLS (a API pública do Supabase fica fechada)
+        49 => ['adicional_49_rls_todas.sql', "NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r','p') AND NOT c.relrowsecurity)"],
     ];
 }
 

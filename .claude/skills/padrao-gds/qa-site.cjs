@@ -162,13 +162,14 @@ const aviso = (c) => (c ? '✅' : '⚠️');
         if (!resp) { relatorio.push(r); await ctx.close(); continue; }
         r.desempenho = await medirDesempenho(p);
         await rolarTudo(p);
+        // preload:false no axe: sem isso ele baixa o CSS por XHR e o CSP connect-src dos sites (segurança) acusa
         r.pagina = await p.evaluate(checarPagina);
         if (axe) {
             for (const w of [390, 1366]) {
                 await p.setViewportSize({ width: w, height: w < 800 ? 844 : 860 });
                 await rolarTudo(p);
                 await p.addScriptTag({ content: axe });
-                r['axe' + w] = await p.evaluate(async () => (await axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice'] } })).violations.map((v) => v.id + ' (' + v.nodes.length + ': ' + v.nodes[0].target.join(' ').slice(0, 60) + ')'));
+                r['axe' + w] = await p.evaluate(async () => (await axe.run(document, { preload: false, runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice'] } })).violations.map((v) => v.id + ' (' + v.nodes.length + ': ' + v.nodes[0].target.join(' ').slice(0, 60) + ')'));
             }
         }
         for (const t of TELAS) {

@@ -26,3 +26,6 @@ dist-ssr
 # Credenciais locais da plataforma PHP (nunca versionar)
 gds/config/local.php
 gds/uploads/
+
+# Resultados dos testes automatizados (regenerados a cada rodada)
+tests/resultados/

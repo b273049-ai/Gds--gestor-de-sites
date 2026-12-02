@@ -1,0 +1,21 @@
+# Histórico de correções de segurança
+
+O formato segue o procedimento da Fase 8. Antes e depois: `tests/resultados/seguranca_ANTES.json` (código do commit
+`cbb4f49`) × `tests/resultados/seguranca.json` (código corrigido). Os dois ficam fora do Git e são regenerados pela suíte.
+
+| Data | ID | Correção | Arquivos | Teste de reprodução | Antes | Depois |
+|---|---|---|---|---|---|---|
+| 2026-12-02 | V-01 | RLS em todas as tabelas do `public` (migração 49), aplicada em produção com autorização | `gds/sql/adicional_49_rls_todas.sql`, `gds/includes/migracoes.php` | Alertas do Supabase + `pg_class.relrowsecurity` | 61 tabelas sem RLS, `anon` lê e apaga | 87 de 87 com RLS; site no ar (login, `teste00`, sitemap, horários) |
+| 2026-12-02 | V-02 | CSP `connect-src` por caminho nos sites; `frame-ancestors 'none'`, COOP e `no-store` no painel; prévia em sandbox; seletor do Estúdio por `postMessage` | `gds/includes/cache_pagina.php`, `gds/includes/auth.php`, `gds/site/index.php`, `gds/site/previa.php`, `gds/site/preview.php`, `gds/includes/estudio_ui.php`, `gds/admin/site_editor.php`, `gds/admin/site_hub.php`, `gds/admin/site_layout.php`, `gds/login.php` | `isolamento: admin abre o site…`, `isolamento: prévia…`, `cabecalhos: …` | fetch=VAZOU, iframe=VAZOU, parent=VAZOU | bloqueado / bloqueado / bloqueado |
+| 2026-12-02 | V-03 | `gds_sessao_ainda_valida()` em toda tela do painel | `gds/includes/auth.php` | `auth: usuário desativado…`, `auth: empresa suspensa…` | reprovado (2) | aprovado (2) |
+| 2026-12-02 | V-04 | Bloqueio por IP após 20 erros de login | `gds/login.php` | `auth: 20 senhas erradas em contas diferentes…` | reprovado | aprovado |
+| 2026-12-02 | V-05 | Migração 47 reconstruída a partir da estrutura de produção | `gds/sql/adicional_47_atendimento.sql` | `tests/ambiente/subir.sh` chega à versão 49 | parava na 47 | versão 49, `schema_erro` vazio |
+| 2026-12-02 | V-06 | Link de redefinição usa `SERVER_NAME`, não o `Host` | `gds/esqueci_senha.php` | revisão de código (depende do roteamento da hospedagem) | — | — |
+| 2026-12-02 | V-08 | Menus respondem 404 se abertos direto | `gds/admin/_sidebar.php`, `gds/empresa/_sidebar.php` | GET direto | 500 com HTML parcial (produção) | 404 (local) |
+| 2026-12-02 | (UI) | Rolagem lateral no painel em celulares: o texto `sr-only` escapava do `.tabela-wrap` | `gds/assets/css/style.css` (+ `?v=7` em `gds/includes/ui.php`) | `responsivo: painel da empresa…` | `/empresa/agenda.php` com rolagem lateral em 390px | sem rolagem lateral |
+
+## Observação sobre um falso alarme do teste
+Uma rodada da varredura multi-tenant acusou "dados da Empresa B mudaram". A investigação mostrou que, **tabela por
+tabela, nada mudou**: a diferença vinha do método de comparação agregado (uma única concatenação SQL), não do app.
+O teste passou a comparar tabela por tabela e a mostrar o que mudou. Rodado de novo duas vezes seguidas: aprovado.
+Isto fica registrado para transparência; o teste não foi afrouxado.
