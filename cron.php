@@ -49,4 +49,6 @@ try { require_once __DIR__ . '/includes/site_eventos.php'; $res['site_eventos'] 
 try { $res['previa_visitas'] = prosp_previa_descarregar_visitas(); } catch (Throwable $e) { $res['previa_visitas'] = 'erro'; }
 // Jarvis: radar de tendências e resumo da manhã (uma vez por dia, no horário escolhido em Jarvis → Ajustes)
 try { require_once __DIR__ . '/includes/jarvis_radar.php'; $res += jarvis_radar_rotina(); } catch (Throwable $e) { $res['jarvis_radar'] = 'erro'; }
+// Jarvis: sugestões de ações (a cada hora) e alertas ao dono
+try { require_once __DIR__ . '/includes/jarvis_acoes.php'; $res += jarvis_acoes_rotina(); } catch (Throwable $e) { $res['jarvis_acoes'] = 'erro'; }
 echo json_encode($res);

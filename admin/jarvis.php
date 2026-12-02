@@ -7,6 +7,7 @@ require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/jarvis.php';
 require_once __DIR__ . '/../includes/jarvis_radar.php';
 require_once __DIR__ . '/../includes/jarvis_roteiros.php';
+require_once __DIR__ . '/../includes/jarvis_acoes.php';
 exigir_login('admin');
 gds_garantir_schema();
 $pronto = (bool)$pdo->query("SELECT to_regclass('public.jarvis_mensagens') IS NOT NULL")->fetchColumn();
@@ -48,6 +49,18 @@ if ($pronto && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ac
                 if (session_status() !== PHP_SESSION_ACTIVE) session_start();
                 flash($r['ok'] ? 'sucesso' : 'erro', $r['ok'] ? 'Roteiro melhorado com IA.' : $r['erro']);
                 header('Location: jarvis.php?aba=roteiros#r' . (int)($_POST['id'] ?? 0)); exit;
+            case 'acoes_gerar':
+                $n = jarvis_acoes_gerar();
+                flash('sucesso', $n ? "$n nova(s) sugestão(ões)." : 'Nenhuma sugestão nova agora.');
+                header('Location: jarvis.php?aba=aprovacoes'); exit;
+            case 'acao_aprovar':
+                $r = jarvis_acao_aprovar((int)($_POST['id'] ?? 0), isset($_POST['mensagem']) ? (string)$_POST['mensagem'] : null);
+                flash($r['ok'] ? 'sucesso' : 'erro', $r['ok'] ? ($r['status'] === 'executada' ? 'Enviado no WhatsApp.' : 'Pronto! O WhatsApp da plataforma não está configurado: toque em "Abrir no WhatsApp" na lista de feitas.') : $r['erro']);
+                header('Location: jarvis.php?aba=aprovacoes'); exit;
+            case 'acao_recusar':
+                jarvis_acao_recusar((int)($_POST['id'] ?? 0));
+                flash('sucesso', 'Sugestão recusada.');
+                header('Location: jarvis.php?aba=aprovacoes'); exit;
             case 'ajustes':
                 jarvis_perfil_salvar($_POST);
                 $yt = trim((string)($_POST['jarvis_youtube_key'] ?? ''));
@@ -74,7 +87,7 @@ if ($pronto && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ac
     }
 }
 
-$aba = in_array($_GET['aba'] ?? '', ['conversa', 'radar', 'roteiros', 'memoria', 'ajustes'], true) ? $_GET['aba'] : 'conversa';
+$aba = in_array($_GET['aba'] ?? '', ['conversa', 'aprovacoes', 'radar', 'roteiros', 'memoria', 'ajustes'], true) ? $_GET['aba'] : 'conversa';
 $p = jarvis_perfil();
 $n = $pronto ? jarvis_numeros() : [];
 $conversa = $pronto ? jarvis_conversa(40) : [];
@@ -168,7 +181,7 @@ $hud = $n ? [
         <p class="subtitulo">Seu assistente: responde na hora pelos dados da plataforma e só usa IA quando precisa.</p></div></div>
     <?= flash_render() ?>
     <nav class="jv-abas" aria-label="Seções do assistente">
-        <?php foreach (['conversa' => 'Conversa', 'radar' => 'Radar de tendências', 'roteiros' => 'Roteiros', 'memoria' => 'Memória e histórico', 'ajustes' => 'Ajustes'] as $k => $rot): ?><a href="jarvis.php?aba=<?= $k ?>"<?= $k === $aba ? ' aria-current="page"' : '' ?>><?= e($rot) ?></a><?php endforeach; ?>
+        <?php $nPend = $pronto ? count(jarvis_acoes_pendentes(100)) : 0; foreach (['conversa' => 'Conversa', 'aprovacoes' => 'Aprovações' . ($nPend ? " ($nPend)" : ''), 'radar' => 'Radar de tendências', 'roteiros' => 'Roteiros', 'memoria' => 'Memória e histórico', 'ajustes' => 'Ajustes'] as $k => $rot): ?><a href="jarvis.php?aba=<?= $k ?>"<?= $k === $aba ? ' aria-current="page"' : '' ?>><?= e($rot) ?></a><?php endforeach; ?>
     </nav>
 <?php if (!$pronto): ?>
     <div class="vazio-box"><h2>Preparando…</h2><p>O banco está sendo atualizado. Recarregue em alguns segundos.</p></div>
@@ -185,7 +198,7 @@ $hud = $n ? [
             <div class="jv-msgs" id="jvMsgs" aria-live="polite"></div>
             <form class="jv-entrada" id="jvForm" autocomplete="off">
                 <div class="jv-chips" aria-label="Pedidos rápidos">
-                    <?php foreach (['Como estamos?', 'Radar de hoje', 'Leads quentes', 'Quem cobrar?', 'Quanto entrou este mês?', 'Clientes em risco', 'Ajuda'] as $c): ?><button type="button" data-cmd="<?= e($c) ?>"><?= e($c) ?></button><?php endforeach; ?>
+                    <?php foreach (['Como estamos?', 'O que tem para aprovar?', 'Radar de hoje', 'Leads quentes', 'Quem cobrar?', 'Quanto entrou este mês?', 'Clientes em risco', 'Ajuda'] as $c): ?><button type="button" data-cmd="<?= e($c) ?>"><?= e($c) ?></button><?php endforeach; ?>
                 </div>
                 <div class="jv-linha">
                     <label class="sr-only" for="jvTexto">Fale com <?= e($p['nome']) ?></label>
@@ -195,6 +208,36 @@ $hud = $n ? [
                 </div>
             </form>
         </section>
+    </div>
+<?php elseif ($aba === 'aprovacoes'): $pend = jarvis_acoes_pendentes(50); $feitas = jarvis_acoes_feitas(20); $stRot = ['executada' => 'Enviada', 'manual' => 'Link pronto', 'recusada' => 'Recusada', 'erro' => 'Falhou', 'executando' => 'Enviando…']; ?>
+    <div class="jv-dois">
+    <section class="jv-bloco">
+        <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">
+            <div><h2>Esperando o seu ok</h2><p>O <?= e($p['nome']) ?> prepara; nada é enviado sem você aprovar. Dá para editar a mensagem antes. Hoje: <?= jarvis_envios_hoje() ?>/<?= JARVIS_ENVIOS_DIA ?> envios.</p></div>
+            <form method="post"><?= csrf_campo() ?><input type="hidden" name="acao" value="acoes_gerar"><button class="btn btn-sm btn-ghost" type="submit">Procurar agora</button></form>
+        </div>
+        <?php if (!$pend): ?><p>Nada esperando agora. 👌</p><?php else: ?>
+        <div style="display:grid;gap:10px">
+        <?php foreach ($pend as $a): ?>
+            <article id="a<?= (int)$a['id'] ?>" style="border:1px solid var(--jv-linha);border-radius:12px;padding:12px;display:grid;gap:8px">
+                <div style="color:#e7fbff;font-weight:600"><?= e(JARVIS_ACOES_TIPOS[$a['tipo']] ?? $a['tipo']) ?> · <?= e($a['titulo']) ?>
+                    <small style="display:block;color:#8fb3c4;font-weight:400">Para: <?= e($a['alvo_nome']) ?><?= $a['telefone'] ? ' · WhatsApp ' . e(substr($a['telefone'], 0, 4) . '…' . substr($a['telefone'], -4)) : '' ?><?= $a['link'] ? ' · <a style="color:#bfeeff" href="' . e(jarvis_link_seguro($a['link'])) . '">ver no painel</a>' : '' ?></small></div>
+                <form method="post" style="display:grid;gap:8px"><?= csrf_campo() ?><input type="hidden" name="acao" value="acao_aprovar"><input type="hidden" name="id" value="<?= (int)$a['id'] ?>">
+                    <label class="sr-only" for="msg<?= (int)$a['id'] ?>">Mensagem</label>
+                    <textarea id="msg<?= (int)$a['id'] ?>" name="mensagem" rows="4" maxlength="1500" style="background:#0b1226;color:#eef4ff;border:1px solid var(--jv-linha);border-radius:10px;padding:10px;font:inherit;font-size:14px"><?= e($a['mensagem']) ?></textarea>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-sm" type="submit">Aprovar e enviar</button>
+                        <button class="btn btn-sm btn-perigo" type="submit" formaction="jarvis.php" name="acao" value="acao_recusar" formnovalidate>Recusar</button></div>
+                </form>
+            </article>
+        <?php endforeach; ?>
+        </div><?php endif; ?>
+    </section>
+    <section class="jv-bloco"><h2>Decididas</h2><p>As últimas ações aprovadas ou recusadas.</p>
+        <?php if (!$feitas): ?><p>Nenhuma ainda.</p><?php else: ?><ul class="jv-lista"><?php foreach ($feitas as $a): $wa = (string)$a['resultado']; ?>
+            <li><div><?= e($a['titulo']) ?><small><?= e($stRot[$a['status']] ?? $a['status']) ?> · <?= $a['decidido_em'] ? e(date('d/m H:i', strtotime($a['decidido_em']))) : '' ?><?= $a['status'] === 'erro' ? ' · ' . e($wa) : '' ?></small></div>
+            <?php if ($a['status'] === 'manual' && str_starts_with($wa, 'https://wa.me/')): ?><a class="btn btn-sm" href="<?= e($wa) ?>" target="_blank" rel="noopener noreferrer">Abrir no WhatsApp</a><?php endif; ?></li>
+        <?php endforeach; ?></ul><?php endif; ?>
+    </section>
     </div>
 <?php elseif ($aba === 'radar'): $filtro = (string)($_GET['nicho'] ?? ''); $tr = jarvis_radar_hoje(80, $filtro); $nomesNichos = array_column(jarvis_nichos(), 'nome'); $fonteRot = ['trends' => 'Google Trends', 'noticias' => 'Google Notícias', 'hn' => 'Hacker News', 'youtube' => 'YouTube']; ?>
     <section class="jv-bloco">

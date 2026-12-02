@@ -397,6 +397,19 @@ falada, sem custo; funciona no Chrome e no Android). Princípio: **sem IA primei
   - **Aprovar** coloca o roteiro **pronto** no plano de marketing "Roteiros do Jarvis" (próximo dia livre, 19h),
     sem gastar IA de novo. Recusar fica registrado para o aprendizado.
   - Público dos roteiros: Ajustes.
+- **Ações com aprovação (etapa 4, migração 53):**
+  - A cada hora (cron) o Jarvis prepara, pelos dados reais e sem IA:
+    - cobrança de mensalidade atrasada (com o link de pagamento, quando existe);
+    - chamar o lead quente (pediu o site ou abriu a prévia);
+    - ajuda ao cliente em risco alto (a mensagem da Central de inteligência);
+    - lembrete para quem paga e está com o site em rascunho.
+  - Aba **Aprovações (N)**: você edita a mensagem e toca em "Aprovar e enviar" (WhatsApp da plataforma). Sem
+    WhatsApp configurado, ele deixa o link pronto ("Abrir no WhatsApp").
+  - Nada sai sem aprovação, no máximo 30 envios por dia, sem envio duplo.
+  - Lead aprovado é marcado como contatado.
+  - Na conversa: "o que tem para aprovar?". No resumo da manhã: quantas ações esperam você.
+  - **Alertas automáticos** no seu WhatsApp (no máximo a cada 6 h): conector de WhatsApp desligado e erro de
+    atualização do banco. Pagamento recebido e lead quente a plataforma já avisa.
 - Próximas etapas ( ações com aprovação, aprendizado, áudio no WhatsApp,
   concorrentes): `docs/jarvis/BRIEFING.md`.
 
