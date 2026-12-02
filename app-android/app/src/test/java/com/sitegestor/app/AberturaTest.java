@@ -150,4 +150,18 @@ public class AberturaTest {
         java.io.File f = new java.io.File(ctx.getFilesDir(), GdsApp.ARQUIVO_ERRO);
         if (!f.exists()) throw new AssertionError("não guardou o erro");
     }
+
+    // A abertura liga o atalho "Configurações do site" (ManageDataLauncherActivity). No celular, ligar um componente que
+    // não está no manifesto derruba o app (erro da 1.0.2 no Android 17); o simulador não confere, então o teste confere.
+    @Test public void componentesQueAAberturaLigaEstaoNoManifesto() throws Exception {
+        instalarNavegador("com.android.chrome"); conectar("com.android.chrome");
+        android.content.Context ctx = ApplicationProvider.getApplicationContext();
+        Robolectric.buildActivity(AbrirActivity.class, icone()).setup();
+        org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        ComponentName cn = new ComponentName(ctx, com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity.class);
+        try { ctx.getPackageManager().getActivityInfo(cn, PackageManager.GET_META_DATA | PackageManager.MATCH_DISABLED_COMPONENTS); }
+        catch (PackageManager.NameNotFoundException e) { throw new AssertionError("ManageDataLauncherActivity não está no manifesto"); }
+        android.content.pm.ApplicationInfo ai = ctx.getApplicationInfo();
+        if (!cn.getClassName().equals(ai.manageSpaceActivityName)) throw new AssertionError("manageSpaceActivity não aponta para ManageDataLauncherActivity");
+    }
 }
