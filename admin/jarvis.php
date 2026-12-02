@@ -6,6 +6,7 @@
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/jarvis.php';
 require_once __DIR__ . '/../includes/jarvis_radar.php';
+require_once __DIR__ . '/../includes/jarvis_roteiros.php';
 exigir_login('admin');
 gds_garantir_schema();
 $pronto = (bool)$pdo->query("SELECT to_regclass('public.jarvis_mensagens') IS NOT NULL")->fetchColumn();
@@ -27,6 +28,26 @@ if ($pronto && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ac
                 session_write_close(); @set_time_limit(90);
                 $c = jarvis_radar_coletar();
                 responder_json($c + ['resumo' => jarvis_radar_resumo()]);
+            case 'roteiro_criar':
+                session_write_close(); @set_time_limit(120);
+                $r = jarvis_roteiro_criar((string)($_POST['tema'] ?? ''), (string)($_POST['formato'] ?? 'reels'), (string)($_POST['duracao'] ?? '30-60'), !empty($_POST['usar_ia']), (int)($_POST['trend_id'] ?? 0) ?: null);
+                if (session_status() !== PHP_SESSION_ACTIVE) session_start();
+                flash($r['ok'] ? 'sucesso' : 'erro', $r['ok'] ? 'Roteiro #' . $r['id'] . ' criado ' . ($r['fonte'] === 'ia' ? 'com IA' : 'por modelo (sem IA)') . '.' : $r['erro']);
+                header('Location: jarvis.php?aba=roteiros' . ($r['ok'] ? '#r' . $r['id'] : '')); exit;
+            case 'roteiro_aprovar':
+                $r = jarvis_roteiro_aprovar((int)($_POST['id'] ?? 0));
+                flash($r['ok'] ? 'sucesso' : 'erro', $r['ok'] ? 'Aprovado! Entrou pronto no plano de marketing "Roteiros do Jarvis" para ' . date('d/m', strtotime($r['data'])) . ' às 19h.' : $r['erro']);
+                header('Location: jarvis.php?aba=roteiros'); exit;
+            case 'roteiro_recusar':
+                jarvis_roteiro_recusar((int)($_POST['id'] ?? 0));
+                flash('sucesso', 'Roteiro recusado. Vou levar isso em conta.');
+                header('Location: jarvis.php?aba=roteiros'); exit;
+            case 'roteiro_melhorar':
+                session_write_close(); @set_time_limit(120);
+                $r = jarvis_roteiro_melhorar((int)($_POST['id'] ?? 0));
+                if (session_status() !== PHP_SESSION_ACTIVE) session_start();
+                flash($r['ok'] ? 'sucesso' : 'erro', $r['ok'] ? 'Roteiro melhorado com IA.' : $r['erro']);
+                header('Location: jarvis.php?aba=roteiros#r' . (int)($_POST['id'] ?? 0)); exit;
             case 'ajustes':
                 jarvis_perfil_salvar($_POST);
                 $yt = trim((string)($_POST['jarvis_youtube_key'] ?? ''));
@@ -53,7 +74,7 @@ if ($pronto && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ac
     }
 }
 
-$aba = in_array($_GET['aba'] ?? '', ['conversa', 'radar', 'memoria', 'ajustes'], true) ? $_GET['aba'] : 'conversa';
+$aba = in_array($_GET['aba'] ?? '', ['conversa', 'radar', 'roteiros', 'memoria', 'ajustes'], true) ? $_GET['aba'] : 'conversa';
 $p = jarvis_perfil();
 $n = $pronto ? jarvis_numeros() : [];
 $conversa = $pronto ? jarvis_conversa(40) : [];
@@ -147,7 +168,7 @@ $hud = $n ? [
         <p class="subtitulo">Seu assistente: responde na hora pelos dados da plataforma e só usa IA quando precisa.</p></div></div>
     <?= flash_render() ?>
     <nav class="jv-abas" aria-label="Seções do assistente">
-        <?php foreach (['conversa' => 'Conversa', 'radar' => 'Radar de tendências', 'memoria' => 'Memória e histórico', 'ajustes' => 'Ajustes'] as $k => $rot): ?><a href="jarvis.php?aba=<?= $k ?>"<?= $k === $aba ? ' aria-current="page"' : '' ?>><?= e($rot) ?></a><?php endforeach; ?>
+        <?php foreach (['conversa' => 'Conversa', 'radar' => 'Radar de tendências', 'roteiros' => 'Roteiros', 'memoria' => 'Memória e histórico', 'ajustes' => 'Ajustes'] as $k => $rot): ?><a href="jarvis.php?aba=<?= $k ?>"<?= $k === $aba ? ' aria-current="page"' : '' ?>><?= e($rot) ?></a><?php endforeach; ?>
     </nav>
 <?php if (!$pronto): ?>
     <div class="vazio-box"><h2>Preparando…</h2><p>O banco está sendo atualizado. Recarregue em alguns segundos.</p></div>
@@ -191,11 +212,46 @@ $hud = $n ? [
         <?php foreach ($tr as $t): ?>
             <li><div><strong><?= $t['link'] ? '<a href="' . e($t['link']) . '" target="_blank" rel="noopener noreferrer" style="color:#e7fbff">' . e($t['titulo']) . '</a>' : e($t['titulo']) ?></strong>
                 <small><?= e($fonteRot[$t['fonte']] ?? $t['fonte']) ?> · <?= e($t['regiao'] === 'BR' ? 'Brasil' : 'Mundo') ?><?= $t['nicho'] ? ' · ' . e($t['nicho']) : '' ?><?= $t['volume'] ? ' · volume ' . e(number_format((int)$t['volume'], 0, ',', '.')) : '' ?></small>
-                <?php if ($t['ideia']): ?><small style="color:#bfeeff;margin-top:4px">💡 <?= e($t['ideia']) ?></small><?php endif; ?></div>
+                <?php if ($t['ideia']): ?><small style="color:#bfeeff;margin-top:4px">💡 <?= e($t['ideia']) ?></small><?php endif; ?>
+                <a class="btn btn-sm btn-ghost" style="margin-top:8px;display:inline-flex" href="jarvis.php?aba=roteiros&amp;trend=<?= (int)$t['id'] ?>&amp;tema=<?= e(rawurlencode(mb_substr($t['titulo'], 0, 160))) ?>#novo">Criar roteiro</a></div>
                 <span class="jv-pontos" title="Pontos do ranking" style="font:700 14px ui-monospace,monospace;color:var(--jv-c);white-space:nowrap"><?= (int)$t['pontos'] ?></span></li>
         <?php endforeach; ?>
         </ul><?php endif; ?>
     </section>
+<?php elseif ($aba === 'roteiros'): $lista = jarvis_roteiros(30); $temaPre = mb_substr(trim((string)($_GET['tema'] ?? '')), 0, 160); $trendPre = (int)($_GET['trend'] ?? 0); $statusRot = ['rascunho' => 'Aguardando você', 'aprovado' => 'Aprovado · no plano', 'recusado' => 'Recusado']; ?>
+    <div class="jv-dois">
+    <section class="jv-bloco" id="novo"><h2>Novo roteiro</h2><p>Por modelo (sem IA, na hora) ou com IA se estiver disponível. Você aprova e ele entra pronto no plano de marketing.</p>
+        <form method="post" class="jv-form"><?= csrf_campo() ?><input type="hidden" name="acao" value="roteiro_criar"><input type="hidden" name="trend_id" value="<?= $trendPre ?>">
+            <label>Tema<input type="text" name="tema" maxlength="160" required value="<?= e($temaPre) ?>" placeholder="Ex.: agendamento online para barbearias"></label>
+            <span style="font-size:13px;color:#a9c7d6">Formato</span>
+            <div class="jv-opcoes"><?php foreach (JARVIS_FORMATOS as $k => $r): ?><label><span><input type="radio" name="formato" value="<?= $k ?>"<?= $k === 'reels' ? ' checked' : '' ?>> <?= e($r) ?></span></label><?php endforeach; ?></div>
+            <span style="font-size:13px;color:#a9c7d6">Duração (Reels/TikTok)</span>
+            <div class="jv-opcoes"><?php foreach (JARVIS_DURACOES as $k => $r): ?><label><span><input type="radio" name="duracao" value="<?= $k ?>"<?= $k === '30-60' ? ' checked' : '' ?>> <?= e($r) ?></span></label><?php endforeach; ?></div>
+            <label class="jv-check"><input type="checkbox" name="usar_ia" value="1"<?= jarvis_ia_disponivel() ? ' checked' : ' disabled' ?>> Usar IA <?= jarvis_ia_disponivel() ? '(gasta 1 do limite de hoje)' : '(desligada ou limite de hoje acabou — vai por modelo)' ?></label>
+            <button class="btn" type="submit">Criar roteiro</button>
+        </form>
+    </section>
+    <section class="jv-bloco"><h2>Roteiros</h2><p>Os mais recentes primeiro.</p>
+        <?php if (!$lista): ?><p>Nenhum roteiro ainda. Crie um aqui ou peça na conversa: "roteiro de reels sobre …".</p><?php else: ?>
+        <div style="display:grid;gap:10px">
+        <?php foreach ($lista as $r): $txt = jarvis_roteiro_texto($r); ?>
+            <details class="jv-rot" id="r<?= (int)$r['id'] ?>" style="border:1px solid var(--jv-linha);border-radius:12px;padding:12px"<?= $r['status'] === 'rascunho' && $r === $lista[0] ? ' open' : '' ?>>
+                <summary style="cursor:pointer;color:#e7fbff;font-weight:600">#<?= (int)$r['id'] ?> · <?= e(JARVIS_FORMATOS[$r['formato']] ?? $r['formato']) ?> · <?= e(mb_strimwidth($r['tema'], 0, 70, '…')) ?>
+                    <small style="display:block;color:#8fb3c4;font-weight:400"><?= e($statusRot[$r['status']] ?? $r['status']) ?> · <?= $r['fonte'] === 'ia' ? 'com IA' : 'por modelo' ?> · <?= e(date('d/m H:i', strtotime($r['criado_em']))) ?></small></summary>
+                <pre class="jv-rot-txt" style="white-space:pre-wrap;color:#e7fbff;font:14px/1.55 system-ui,sans-serif;margin:10px 0"><?= e($txt) ?></pre>
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                    <button class="btn btn-sm btn-ghost js-copiar-rot" type="button">Copiar</button>
+                    <?php if ($r['status'] === 'rascunho'): ?>
+                    <form method="post"><?= csrf_campo() ?><input type="hidden" name="acao" value="roteiro_aprovar"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>"><button class="btn btn-sm" type="submit">Aprovar e pôr no plano</button></form>
+                    <?php if (jarvis_ia_disponivel()): ?><form method="post"><?= csrf_campo() ?><input type="hidden" name="acao" value="roteiro_melhorar"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>"><button class="btn btn-sm btn-ghost" type="submit">Melhorar com IA</button></form><?php endif; ?>
+                    <form method="post"><?= csrf_campo() ?><input type="hidden" name="acao" value="roteiro_recusar"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>"><button class="btn btn-sm btn-perigo" type="submit">Recusar</button></form>
+                    <?php elseif ($r['status'] === 'aprovado'): ?><a class="btn btn-sm btn-ghost" href="marketing.php">Ver no Marketing</a><?php endif; ?>
+                </div>
+            </details>
+        <?php endforeach; ?>
+        </div><?php endif; ?>
+    </section>
+    </div>
 <?php elseif ($aba === 'memoria'): $mem = jarvis_memorias(100); $hist = $pdo->query("SELECT acao, detalhe, status, criado_em FROM jarvis_historico ORDER BY id DESC LIMIT 60")->fetchAll(); ?>
     <div class="jv-dois">
         <section class="jv-bloco"><h2>Memória</h2><p>O que <?= e($p['nome']) ?> sabe sobre você e o negócio. Também dá para dizer "lembre-se que …" na conversa.</p>
@@ -220,6 +276,7 @@ $hud = $n ? [
         <form method="post" class="jv-form"><?= csrf_campo() ?><input type="hidden" name="acao" value="ajustes">
             <label>Nome do assistente<input type="text" name="nome" maxlength="30" value="<?= e($p['nome']) ?>" required></label>
             <label>Como ele chama você<input type="text" name="tratamento" maxlength="40" value="<?= e($p['tratamento']) ?>" required placeholder="Ex.: senhor, chefe, seu nome"></label>
+            <label>Para quem é o seu conteúdo (público dos roteiros)<input type="text" name="publico" maxlength="80" value="<?= e($p['publico']) ?>" placeholder="Ex.: donos de barbearia e salão"></label>
             <span style="font-size:13px;color:#a9c7d6">Jeito de falar</span>
             <div class="jv-opcoes"><?php foreach (JARVIS_PERSONALIDADES as $k => $x): ?><label><span><input type="radio" name="personalidade" value="<?= $k ?>"<?= $k === $p['personalidade'] ? ' checked' : '' ?>> <?= e($x['rotulo']) ?></span><small><?= e($x['desc']) ?></small></label><?php endforeach; ?></div>
             <label class="jv-check"><input type="checkbox" name="voz" value="1"<?= $p['voz'] ? ' checked' : '' ?>> Responder em voz quando eu falar com ele</label>
@@ -252,6 +309,16 @@ $hud = $n ? [
 <?php endif; ?>
 </main>
 </div>
+<?php if ($pronto && $aba === 'roteiros'): ?>
+<script>
+[].forEach.call(document.querySelectorAll('.js-copiar-rot'), function (b) {
+  b.addEventListener('click', function () {
+    var t = b.closest('details').querySelector('.jv-rot-txt').textContent;
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { b.textContent = 'Copiado ✓'; setTimeout(function () { b.textContent = 'Copiar'; }, 1500); }, function () { prompt('Copie:', t); });
+  });
+});
+</script>
+<?php endif; ?>
 <?php if ($pronto && $aba === 'radar'): ?>
 <script>
 document.getElementById('jvRadarAtualizar').addEventListener('click', function () {

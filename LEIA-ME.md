@@ -382,7 +382,22 @@ falada, sem custo; funciona no Chrome e no Android). Princípio: **sem IA primei
   - **Resumo da manhã:** todo dia no horário escolhido (padrão 7h30), pelo `cron.php`. Vai para a conversa e para
     o WhatsApp de alertas.
   - Os nichos são editáveis em Ajustes (nome + palavras em botões, até 6).
-- Próximas etapas (roteiros, ações com aprovação, aprendizado, áudio no WhatsApp,
+- **Roteiros (etapa 3, migração 52):**
+  - Pacote completo por formato:
+    - Reels/TikTok (15–30, 30–60 ou 60–90 s), com 3 ganchos e cenas com tempo, fala, texto na tela e o que mostrar;
+    - Carrossel (7 slides);
+    - Stories (5, com enquete, quiz e pergunta);
+    - YouTube longo (capítulos).
+    Todos vêm com legenda, hashtags, capa, áudio sugerido e chamada ("Comenta QUERO…").
+  - **Sem IA:** modelo testado, preenchido com o tema; os trechos entre [colchetes] são para a sua opinião ou exemplo.
+  - **Com IA** (se permitida e dentro do limite): mesmo formato, no seu estilo (usa a memória).
+  - Também há "Melhorar com IA".
+  - Pedido pela aba **Roteiros**, pelo botão "Criar roteiro" de cada tendência do radar, ou na conversa:
+    "roteiro de reels/carrossel/stories/youtube sobre …".
+  - **Aprovar** coloca o roteiro **pronto** no plano de marketing "Roteiros do Jarvis" (próximo dia livre, 19h),
+    sem gastar IA de novo. Recusar fica registrado para o aprendizado.
+  - Público dos roteiros: Ajustes.
+- Próximas etapas ( ações com aprovação, aprendizado, áudio no WhatsApp,
   concorrentes): `docs/jarvis/BRIEFING.md`.
 
 ## Inteligência Comercial (Admin → Inteligência Comercial, migração 48)
