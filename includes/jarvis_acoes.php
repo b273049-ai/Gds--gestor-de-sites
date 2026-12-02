@@ -14,7 +14,8 @@ require_once __DIR__ . '/jarvis.php';
 require_once __DIR__ . '/inteligencia.php';
 
 const JARVIS_ACOES_TIPOS = ['cobranca' => '💸 Cobrança', 'lead' => '🔥 Lead quente', 'risco' => '🚨 Cliente em risco', 'rascunho' => '🧱 Site em rascunho',
-    'contato' => '👋 Primeiro contato', 'followup' => '🔁 Follow-up', 'reativar' => '♻️ Reativar lead', 'fechar' => '💰 Fechar venda'];
+    'contato' => '👋 Primeiro contato', 'followup' => '🔁 Follow-up', 'reativar' => '♻️ Reativar lead', 'fechar' => '💰 Fechar venda',
+    'lembrete' => '🔔 Lembrete de vencimento', 'negociar' => '🤝 Negociar atraso', 'segunda_via' => '🧾 Segunda via'];
 const JARVIS_ENVIOS_DIA = 30;
 
 function ja_semana() { return date('o-\WW'); }   // uma sugestão do mesmo assunto por semana
@@ -33,13 +34,9 @@ function jarvis_acoes_gerar() {
     global $pdo;
     $novas = 0; $sem = ja_semana(); $marca = jr_marca_acoes();
     $q = function ($sql) use ($pdo) { try { return $pdo->query($sql)->fetchAll(); } catch (PDOException $e) { return []; } };
-    // 1) Cobranças atrasadas
-    foreach ($q("SELECT pa.id, pa.valor, pa.vencimento, pa.link_pagamento, e.id empresa_id, e.nome, e.whatsapp FROM pagamentos_assinaturas pa JOIN empresas e ON e.id = pa.empresa_id
-                 WHERE pa.status IN ('pendente','atrasado') AND pa.vencimento < CURRENT_DATE AND COALESCE(e.whatsapp,'') <> '' ORDER BY pa.vencimento LIMIT 20") as $r) {
-        $msg = "Oi, {$r['nome']}! Tudo bem? A mensalidade do seu site (" . intel_dinheiro($r['valor']) . ") venceu em " . date('d/m', strtotime($r['vencimento'])) . '.'
-            . (!empty($r['link_pagamento']) ? " Para pagar é só tocar aqui: {$r['link_pagamento']}" : ' Me avisa por aqui como prefere pagar (Pix ou cartão).') . " Qualquer dúvida, estou à disposição. — $marca";
-        $novas += ja_sugerir("cobranca:{$r['id']}:$sem", 'cobranca', 'Cobrar ' . $r['nome'] . ' — ' . intel_dinheiro($r['valor']) . ' vencidos em ' . date('d/m', strtotime($r['vencimento'])), $r['nome'], $r['whatsapp'], $msg, 'financeiro.php', $r['id']);
-    }
+    // 1) Régua de cobrança (etapa 8): 3 dias antes, no dia, 3 e 7 dias depois e negociação — cada degrau uma vez
+    require_once __DIR__ . '/jarvis_dinheiro.php';
+    $novas += jd_regua_gerar();
     // 2) Leads quentes ainda não chamados depois do sinal
     foreach ($q("SELECT id, nome, whatsapp, quer_site_em, previa_aberta_em FROM prospects
                  WHERE COALESCE(status,'novo') NOT IN ('fechado','descartado','cliente') AND COALESCE(whatsapp,'') <> ''
@@ -144,9 +141,14 @@ function jarvis_alertas_rotina() {
         $avisos['conector'] = '🔌 ' . jarvis_perfil()['nome'] . ': o conector de WhatsApp está DESLIGADO. As mensagens ficam na fila até ele voltar.';
     if (($erro = (string)get_config('schema_erro', '')) !== '')
         $avisos['banco'] = '⚠️ ' . jarvis_perfil()['nome'] . ': o banco não terminou de atualizar. Abra Admin → Diagnóstico. Detalhe: ' . mb_strimwidth($erro, 0, 200, '…');
+    // Queda de receita (etapa 8): no máximo 1 aviso por semana
+    require_once __DIR__ . '/jarvis_dinheiro.php';
+    $rd = jd_resumo();
+    if ($rd['queda']) $avisos['receita_' . date('o\WW')] = '📉 ' . jarvis_perfil()['nome'] . ': a receita do mês está ' . str_replace('.', ',', (string)abs($rd['variacao'])) . '% abaixo do mesmo período do mês passado ('
+        . jd_real($rd['mes']) . ' contra ' . jd_real($rd['mes_passado_ate_hoje']) . '). Atrasados: ' . jd_real($rd['atrasado']) . '. Veja em Jarvis → Dinheiro.';
     $feitos = [];
     foreach ($avisos as $k => $txt) {
-        if (time() - (int)($enviados[$k] ?? 0) < 6 * 3600) continue;
+        if (time() - (int)($enviados[$k] ?? 0) < (str_starts_with($k, 'receita_') ? 8 * 86400 : 6 * 3600)) continue;
         if (!function_exists('prosp_alertar')) require_once __DIR__ . '/prospeccao.php';
         prosp_alertar($txt);
         $enviados[$k] = time(); $feitos[] = $k;

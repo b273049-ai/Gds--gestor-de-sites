@@ -11,6 +11,7 @@ require_once __DIR__ . '/../includes/jarvis_acoes.php';
 require_once __DIR__ . '/../includes/jarvis_resultados.php';
 require_once __DIR__ . '/../includes/jarvis_concorrentes.php';
 require_once __DIR__ . '/../includes/jarvis_vendas.php';
+require_once __DIR__ . '/../includes/jarvis_dinheiro.php';
 exigir_login('admin');
 gds_garantir_schema();
 $pronto = (bool)$pdo->query("SELECT to_regclass('public.jarvis_mensagens') IS NOT NULL")->fetchColumn();
@@ -78,6 +79,20 @@ if ($pronto && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ac
                 jarvis_registrar('vendas', 'Ajustou meta (' . $meta . '), preço mínimo e termos do serviço.');
                 flash('sucesso', 'Metas, preço mínimo e termos salvos.');
                 header('Location: jarvis.php?aba=vendas'); exit;
+            case 'despesa_adicionar':
+                $r = jd_despesa_adicionar($_POST['descricao'] ?? '', $_POST['valor'] ?? '0', (string)($_POST['categoria'] ?? ''), (string)($_POST['data'] ?? ''), !empty($_POST['fixa']));
+                flash($r['ok'] ? 'sucesso' : 'erro', $r['ok'] ? ($r['fixa'] ? 'Custo fixo cadastrado: conta todo mês.' : 'Despesa anotada.') : $r['erro']);
+                header('Location: jarvis.php?aba=dinheiro#despesas'); exit;
+            case 'despesa_remover':
+                $ok = jd_despesa_remover((int)($_POST['id'] ?? 0));
+                flash($ok ? 'sucesso' : 'erro', $ok ? 'Pronto.' : 'Despesa não encontrada.');
+                header('Location: jarvis.php?aba=dinheiro#despesas'); exit;
+            case 'dinheiro_config':
+                set_config('jarvis_queda_pct', (string)max(5, min(90, (int)($_POST['queda_pct'] ?? 15))));
+                set_config('jarvis_dias_negociar', (string)max(8, min(90, (int)($_POST['dias_negociar'] ?? 15))));
+                jarvis_registrar('dinheiro', 'Ajustou o alerta de queda e o prazo de negociação.');
+                flash('sucesso', 'Ajustes do dinheiro salvos.');
+                header('Location: jarvis.php?aba=dinheiro#dcfg'); exit;
             case 'conc_adicionar':
                 $r = jc_adicionar($_POST['nome'] ?? '', $_POST['site'] ?? '', $_POST['instagram'] ?? '');
                 flash($r['ok'] ? 'sucesso' : 'erro', $r['ok'] ? 'Concorrente cadastrado. Faço a primeira leitura agora.' : $r['erro']);
@@ -119,7 +134,7 @@ if ($pronto && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ac
     }
 }
 
-$aba = in_array($_GET['aba'] ?? '', ['conversa', 'aprovacoes', 'vendas', 'radar', 'roteiros', 'resultados', 'concorrentes', 'memoria', 'ajustes'], true) ? $_GET['aba'] : 'conversa';
+$aba = in_array($_GET['aba'] ?? '', ['conversa', 'aprovacoes', 'vendas', 'dinheiro', 'radar', 'roteiros', 'resultados', 'concorrentes', 'memoria', 'ajustes'], true) ? $_GET['aba'] : 'conversa';
 $p = jarvis_perfil();
 $n = $pronto ? jarvis_numeros() : [];
 $conversa = $pronto ? jarvis_conversa(40) : [];
@@ -187,8 +202,22 @@ $hud = $n ? [
 .jv-form { display: grid; gap: 12px; max-width: 640px; } .jv-form label { display: grid; gap: 4px; font-size: 13px; color: #a9c7d6; }
 .jv-funil { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; } .jv-funil-rot { display: flex; justify-content: space-between; gap: 8px; color: #e7fbff; font-size: 14px; }
 .jv-funil-barra { height: 10px; border-radius: 99px; background: rgba(127,231,255,.08); overflow: hidden; margin: 4px 0 2px; } .jv-funil-barra i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #22d3ee, #8b5cf6); }
+.jv-hud4 { grid-template-columns: repeat(2, minmax(0,1fr)); } @media (min-width: 900px) { .jv-hud4 { grid-template-columns: repeat(4, minmax(0,1fr)); } }
+.jv-alerta { border: 1px solid rgba(252,165,165,.5); background: rgba(127,29,29,.35); color: #fee2e2; border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; }
+.jd-graf { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; align-items: end; height: 160px; padding: 6px 0; }
+.jd-col { display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; min-width: 0; } .jd-col small { color: #8fb3c4; font-size: 11px; }
+.jd-barras { flex: 1; width: 100%; display: flex; gap: 3px; align-items: flex-end; justify-content: center; }
+.jd-barras i, .jd-leg i { display: block; width: 40%; max-width: 18px; min-height: 2px; border-radius: 4px 4px 0 0; }
+.jd-r { background: linear-gradient(180deg, #22d3ee, #0891b2); } .jd-d { background: linear-gradient(180deg, #f472b6, #9d174d); }
+.jd-leg { display: flex; gap: 16px; font-size: 13px; margin: 4px 0 10px !important; } .jd-leg span { display: inline-flex; align-items: center; gap: 6px; } .jd-leg i { width: 12px; height: 12px; border-radius: 3px; }
+.jd-tab { overflow-x: auto; position: relative; } .jd-tab table { width: 100%; border-collapse: collapse; font-size: 14px; color: #e7fbff; } .jd-neg { color: #fca5a5; }
+.jd-h3 { font-size: 15px; color: #e7fbff; margin: 16px 0 8px; }
+.jd-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.jd-check { display: flex !important; flex-direction: row !important; align-items: center; gap: 10px; min-height: 44px; } .jd-check input { width: 22px; height: 22px; }
+@media (prefers-reduced-motion: no-preference) { .jd-barras i { animation: jd-sobe .6s ease-out both; } @keyframes jd-sobe { from { transform: scaleY(0); transform-origin: bottom; } } }
 .jv-funil small { color: #8fb3c4; font-size: 12px; }
-.jv-form input[type=text], .jv-form input[type=number], .jv-form input[type=url], .jv-form textarea { background: #0b1226; color: #eef4ff; border: 1px solid var(--jv-linha); border-radius: 10px; padding: 10px 12px; font: inherit; min-height: 44px; }
+.jv-form input[type=text], .jv-form input[type=number], .jv-form input[type=url], .jv-form input[type=date], .jv-form select, .jv-form textarea { background: #0b1226; color: #eef4ff; border: 1px solid var(--jv-linha); border-radius: 10px; padding: 10px 12px; font: inherit; min-height: 44px; }
+.jv-form input[type=date] { color-scheme: dark; } .jd-tab td, .jv-lista strong { white-space: nowrap; }
 .jv-opcoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
 .jv-opcoes label { border: 1px solid var(--jv-linha); border-radius: 12px; padding: 10px 12px; cursor: pointer; color: #e7fbff; display: grid; gap: 2px; }
 .jv-opcoes label:has(input:checked) { border-color: var(--jv-c); box-shadow: 0 0 0 1px var(--jv-c) inset; background: rgba(94,231,255,.08); }
@@ -216,7 +245,7 @@ $hud = $n ? [
         <p class="subtitulo">Seu assistente: responde na hora pelos dados da plataforma e só usa IA quando precisa.</p></div></div>
     <?= flash_render() ?>
     <nav class="jv-abas" aria-label="Seções do assistente">
-        <?php $nPend = $pronto ? count(jarvis_acoes_pendentes(100)) : 0; foreach (['conversa' => 'Conversa', 'aprovacoes' => 'Aprovações' . ($nPend ? " ($nPend)" : ''), 'vendas' => 'Vendas', 'radar' => 'Radar de tendências', 'roteiros' => 'Roteiros', 'resultados' => 'Resultados', 'concorrentes' => 'Concorrentes', 'memoria' => 'Memória e histórico', 'ajustes' => 'Ajustes'] as $k => $rot): ?><a href="jarvis.php?aba=<?= $k ?>"<?= $k === $aba ? ' aria-current="page"' : '' ?>><?= e($rot) ?></a><?php endforeach; ?>
+        <?php $nPend = $pronto ? count(jarvis_acoes_pendentes(100)) : 0; foreach (['conversa' => 'Conversa', 'aprovacoes' => 'Aprovações' . ($nPend ? " ($nPend)" : ''), 'vendas' => 'Vendas', 'dinheiro' => 'Dinheiro', 'radar' => 'Radar de tendências', 'roteiros' => 'Roteiros', 'resultados' => 'Resultados', 'concorrentes' => 'Concorrentes', 'memoria' => 'Memória e histórico', 'ajustes' => 'Ajustes'] as $k => $rot): ?><a href="jarvis.php?aba=<?= $k ?>"<?= $k === $aba ? ' aria-current="page"' : '' ?>><?= e($rot) ?></a><?php endforeach; ?>
     </nav>
 <?php if (!$pronto): ?>
     <div class="vazio-box"><h2>Preparando…</h2><p>O banco está sendo atualizado. Recarregue em alguns segundos.</p></div>
@@ -408,6 +437,74 @@ $hud = $n ? [
             <label>Meta de vendas do mês<input type="number" name="meta" min="0" max="10000" value="<?= (int)get_config('jarvis_meta_vendas', '0') ?>"></label>
             <label>Preço mínimo por mês (R$)<input type="number" name="preco_minimo" min="0" step="0.01" value="<?= e((float)get_config('jarvis_preco_minimo', '0') ?: '') ?>"></label></div>
             <label>Termos do serviço<textarea name="termos" rows="8" maxlength="6000"><?= e(trim((string)get_config('com_termos', '')) ?: com_termos_padrao()) ?></textarea></label>
+            <button class="btn" type="submit">Salvar</button></form></section>
+<?php elseif ($aba === 'dinheiro'): $rd = jd_resumo(); $se = jd_serie(6); $p3 = jd_previsao_3m(); $lc = jd_lucro_clientes(); $pl = jd_planos_lucro();
+    $pnN = jd_preco_por('nicho', 8); $pnC = jd_preco_por('cidade', 8); $ab = jd_abaixo_tabela(15); $dm = jd_despesas_mes(30); $cf = jd_custos_fixos();
+    $rj = isset($_GET['reajuste']) && $_GET['reajuste'] !== '' ? jd_simular_reajuste($_GET['reajuste']) : null;
+    $maxS = max(1, ...array_map(fn($x) => max($x['receita'], $x['despesa']), $se ?: [['receita' => 1, 'despesa' => 0]]));
+    $pctTxt = fn($v) => ($v >= 0 ? '+' : '') . str_replace('.', ',', (string)$v) . '%';
+    $th = 'style="text-align:left;padding:6px;color:#a9c7d6"'; $thr = 'style="text-align:right;padding:6px;color:#a9c7d6"'; $tr = 'style="border-top:1px solid var(--jv-linha)"'; $td = 'style="padding:6px"'; $tdr = 'style="padding:6px;text-align:right;font-variant-numeric:tabular-nums"'; ?>
+    <?php if ($rd['queda']): ?><div class="jv-alerta" role="status">📉 A receita do mês está <?= e(str_replace('.', ',', (string)abs($rd['variacao']))) ?>% abaixo do mesmo período do mês passado. Confira os atrasados na aba Aprovações.</div><?php endif; ?>
+    <div class="jv-hud jv-hud4" style="margin-bottom:16px">
+        <div><small>Entrou na semana</small><strong><?= e(jd_real($rd['semana'])) ?></strong><span>a receber em 7 dias: <?= e(jd_real($rd['receber_semana'])) ?></span></div>
+        <div><small>Entrou no mês</small><strong><?= e(jd_real($rd['mes'])) ?></strong><span><?= $rd['variacao'] === null ? 'mês passado: ' . e(jd_real($rd['mes_passado'])) : e($pctTxt($rd['variacao'])) . ' vs. mesmo período' ?></span></div>
+        <div><small>Despesas do mês</small><strong><?= e(jd_real($rd['despesa_mes'])) ?></strong><span>a receber no mês: <?= e(jd_real($rd['receber_mes'])) ?></span></div>
+        <div><small>Lucro do mês</small><strong<?= $rd['lucro_mes'] < 0 ? ' style="color:#fca5a5"' : '' ?>><?= e(jd_real($rd['lucro_mes'])) ?></strong><span>atrasado: <?= e(jd_real($rd['atrasado'])) ?> (<?= (int)$rd['atrasadas'] ?>)</span></div>
+    </div>
+    <div class="jv-dois">
+    <section class="jv-bloco" aria-labelledby="t-graf"><h2 id="t-graf">Receita, despesa e lucro</h2><p>Últimos 6 meses. Receita = mensalidades pagas; despesas = avulsas + custos fixos.</p>
+        <div class="jd-graf" aria-hidden="true"><?php foreach ($se as $x): ?><div class="jd-col"><div class="jd-barras"><i class="jd-r" style="height:<?= round($x['receita'] / $maxS * 100, 1) ?>%"></i><i class="jd-d" style="height:<?= round($x['despesa'] / $maxS * 100, 1) ?>%"></i></div><small><?= e($x['rotulo']) ?></small></div><?php endforeach; ?></div>
+        <p class="jd-leg"><span><i class="jd-r"></i>Receita</span><span><i class="jd-d"></i>Despesa</span></p>
+        <div class="jd-tab"><table><caption class="sr-only">Receita, despesa e lucro por mês</caption><thead><tr><th scope="col" <?= $th ?>>Mês</th><th scope="col" <?= $thr ?>>Receita</th><th scope="col" <?= $thr ?>>Despesa</th><th scope="col" <?= $thr ?>>Lucro</th></tr></thead><tbody>
+        <?php foreach (array_reverse($se) as $x): ?><tr <?= $tr ?>><td <?= $td ?>><?= e($x['rotulo']) ?></td><td <?= $tdr ?>><?= e(jd_real($x['receita'])) ?></td><td <?= $tdr ?>><?= e(jd_real($x['despesa'])) ?></td><td <?= $tdr ?>><?= e(jd_real($x['lucro'])) ?></td></tr><?php endforeach; ?></tbody></table></div></section>
+    <section class="jv-bloco" aria-labelledby="t-prev3"><h2 id="t-prev3">Previsão de caixa</h2><p>Pela saúde de cada cliente, pelos leads em negociação e pelo custo mensal (<?= e(jd_real(jd_custo_mensal()['total'])) ?>).</p>
+        <ul class="jv-lista"><?php foreach ($p3 as $x): ?><li><div><?= e($x['rotulo']) ?><small>entra ≈ <?= e(jd_real($x['receita'])) ?> · custos <?= e(jd_real($x['custo'])) ?></small></div><strong<?= $x['saldo'] < 0 ? ' style="color:#fca5a5"' : '' ?>><?= e(jd_real($x['saldo'])) ?></strong></li><?php endforeach; ?></ul>
+        <?php if ($rd['por_categoria']): ?><h3 class="jd-h3">Despesas do mês por categoria</h3><ul class="jv-lista"><?php foreach ($rd['por_categoria'] as $c => $v): ?><li><div><?= e(JD_CATEGORIAS[$c] ?? $c) ?></div><strong><?= e(jd_real($v)) ?></strong></li><?php endforeach; ?></ul><?php endif; ?></section>
+    </div>
+    <div class="jv-dois" style="margin-top:16px">
+    <section class="jv-bloco" id="despesas" aria-labelledby="t-desp"><h2 id="t-desp">Despesas</h2><p>Também pela conversa: "gastei 50 de anúncio" ou "paguei 29,90 da Hostinger por mês".</p>
+        <form method="post" class="jv-form" style="max-width:none"><?= csrf_campo() ?><input type="hidden" name="acao" value="despesa_adicionar">
+            <div class="jd-campos"><label>Com o quê<input type="text" name="descricao" maxlength="160" required placeholder="Ex.: anúncio no Instagram"></label>
+            <label>Valor (R$)<input type="number" name="valor" min="0.01" step="0.01" max="1000000" required inputmode="decimal"></label>
+            <label>Categoria<select name="categoria"><option value="">Descobrir sozinho</option><?php foreach (JD_CATEGORIAS as $k => $rot): ?><option value="<?= e($k) ?>"><?= e($rot) ?></option><?php endforeach; ?></select></label>
+            <label>Data<input type="date" name="data" value="<?= e(date('Y-m-d')) ?>"></label></div>
+            <label class="jd-check"><input type="checkbox" name="fixa" value="1"> Custo fixo (conta todo mês: hospedagem, banco de dados, domínio…)</label>
+            <button class="btn" type="submit">Anotar</button></form>
+        <?php if ($cf): ?><h3 class="jd-h3">Custos fixos (todo mês)</h3><ul class="jv-lista"><?php foreach ($cf as $d): ?><li><div><?= e($d['descricao']) ?><small><?= e(JD_CATEGORIAS[$d['categoria']] ?? $d['categoria']) ?> · desde <?= e(date('d/m/Y', strtotime($d['data']))) ?></small></div><strong><?= e(jd_real($d['valor'])) ?></strong>
+            <form method="post"><?= csrf_campo() ?><input type="hidden" name="acao" value="despesa_remover"><input type="hidden" name="id" value="<?= (int)$d['id'] ?>"><button class="btn btn-sm btn-ghost" type="submit" aria-label="Desligar o custo fixo <?= e($d['descricao']) ?>">Desligar</button></form></li><?php endforeach; ?></ul><?php endif; ?>
+        <h3 class="jd-h3">Avulsas deste mês</h3><?php if (!$dm): ?><p>Nenhuma despesa avulsa neste mês.</p><?php else: ?><ul class="jv-lista"><?php foreach ($dm as $d): ?><li><div><?= e($d['descricao']) ?><small><?= e(JD_CATEGORIAS[$d['categoria']] ?? $d['categoria']) ?> · <?= e(date('d/m', strtotime($d['data']))) ?><?= $d['origem'] !== 'painel' ? ' · pela conversa' : '' ?></small></div><strong><?= e(jd_real($d['valor'])) ?></strong>
+            <form method="post"><?= csrf_campo() ?><input type="hidden" name="acao" value="despesa_remover"><input type="hidden" name="id" value="<?= (int)$d['id'] ?>"><button class="btn btn-sm btn-ghost" type="submit" aria-label="Apagar a despesa <?= e($d['descricao']) ?>">Apagar</button></form></li><?php endforeach; ?></ul><?php endif; ?></section>
+    <section class="jv-bloco" id="reajuste" aria-labelledby="t-reaj"><h2 id="t-reaj">E se eu subir o preço?</h2><p>Quanto entra a mais e quem pode cancelar, pela saúde de cada cliente.</p>
+        <form method="get" class="jv-form" style="grid-template-columns:1fr auto;align-items:end"><input type="hidden" name="aba" value="dinheiro">
+            <label>Reajuste (%)<input type="number" name="reajuste" min="-50" max="100" step="0.5" required value="<?= e($_GET['reajuste'] ?? '10') ?>"></label><button class="btn" type="submit">Simular</button></form>
+        <?php if ($rj): ?><ul class="jv-lista" style="margin-top:12px" aria-live="polite">
+            <li><div>Recorrente hoje<small><?= (int)$rj['clientes'] ?> cliente(s) pagando</small></div><strong><?= e(jd_real($rj['atual'])) ?></strong></li>
+            <li><div>Com o reajuste<small>+<?= e(jd_real($rj['ganho'])) ?> por mês se ninguém sair</small></div><strong><?= e(jd_real($rj['novo'])) ?></strong></li>
+            <li><div>Perda estimada<small>cancelamentos prováveis</small></div><strong><?= e(jd_real($rj['perda_estimada'])) ?></strong></li>
+            <li><div>Saldo por mês<small>comparado a hoje</small></div><strong<?= $rj['saldo'] < 0 ? ' style="color:#fca5a5"' : '' ?>><?= e(($rj['saldo'] >= 0 ? '+' : '') . jd_real($rj['saldo'])) ?></strong></li></ul>
+            <?php if ($rj['quem_pode_sair']): ?><h3 class="jd-h3">Quem pode sair</h3><ul class="jv-lista"><?php foreach ($rj['quem_pode_sair'] as $q): ?><li><div><?= e($q['nome']) ?><small>risco <?= e($q['risco']) ?></small></div><strong><?= e(jd_real($q['mensal'])) ?> → <?= e(jd_real($q['novo'])) ?></strong></li><?php endforeach; ?></ul><?php endif; ?><?php endif; ?>
+        <h3 class="jd-h3">Pagando abaixo da tabela</h3><?php if (!$ab): ?><p>Todos pagam o valor do plano.</p><?php else: ?><ul class="jv-lista"><?php foreach ($ab as $x): ?><li><div><?= e($x['nome']) ?><small><?= e($x['plano']) ?>: tabela <?= e(jd_real($x['tabela'])) ?></small></div><strong><?= e(jd_real($x['pago'])) ?> <small style="display:inline">(−<?= e(jd_real($x['diferenca'])) ?>)</small></strong></li><?php endforeach; ?></ul><?php endif; ?></section>
+    </div>
+    <div class="jv-dois" style="margin-top:16px">
+    <section class="jv-bloco" aria-labelledby="t-lcli"><h2 id="t-lcli">Lucro por cliente</h2><p>Mensalidade menos o custo dividido entre os <?= count($lc['clientes']) ?> cliente(s) ativos (<?= e(jd_real($lc['rateio'])) ?> cada).</p>
+        <?php if (!$lc['clientes']): ?><p>Ainda sem clientes ativos.</p><?php else: ?><div class="jd-tab"><table><caption class="sr-only">Lucro por cliente</caption><thead><tr><th scope="col" <?= $th ?>>Cliente</th><th scope="col" <?= $thr ?>>Paga</th><th scope="col" <?= $thr ?>>Lucro</th></tr></thead><tbody>
+        <?php foreach (array_slice($lc['clientes'], 0, 15) as $x): ?><tr <?= $tr ?>><td <?= $td ?>><?= e(mb_strimwidth($x['nome'], 0, 36, '…')) ?><?= $x['risco'] === 'alto' ? ' <small style="color:#fca5a5">· risco</small>' : '' ?></td><td <?= $tdr ?>><?= e(jd_real($x['mensal'])) ?></td><td <?= $tdr ?><?= $x['lucro'] < 0 ? ' class="jd-neg"' : '' ?>><?= e(jd_real($x['lucro'])) ?></td></tr><?php endforeach; ?></tbody></table></div><?php endif; ?></section>
+    <section class="jv-bloco" aria-labelledby="t-plan"><h2 id="t-plan">Planos que dão mais lucro</h2>
+        <?php if (!$pl): ?><p>Nenhum plano ativo.</p><?php else: ?><div class="jd-tab"><table><caption class="sr-only">Lucro por plano</caption><thead><tr><th scope="col" <?= $th ?>>Plano</th><th scope="col" <?= $thr ?>>Clientes</th><th scope="col" <?= $thr ?>>Por mês</th><th scope="col" <?= $thr ?>>Lucro</th></tr></thead><tbody>
+        <?php foreach ($pl as $x): ?><tr <?= $tr ?>><td <?= $td ?>><?= e($x['nome']) ?> <small style="color:#8fb3c4"><?= e(jd_real($x['valor'])) ?>/<?= $x['ciclo'] === 'anual' ? 'ano' : 'mês' ?></small></td><td <?= $tdr ?>><?= (int)$x['clientes'] ?></td><td <?= $tdr ?>><?= e(jd_real($x['receita'])) ?></td><td <?= $tdr ?>><?= e(jd_real($x['lucro'])) ?></td></tr><?php endforeach; ?></tbody></table></div><?php endif; ?></section>
+    </div>
+    <div class="jv-dois" style="margin-top:16px">
+    <?php foreach (['Preço sugerido por nicho' => $pnN, 'Preço sugerido por cidade' => $pnC] as $tit => $pn): ?>
+    <section class="jv-bloco"><h2><?= e($tit) ?></h2><p>Pela média que seus clientes pagam hoje (arredondada, nunca abaixo do seu preço mínimo).</p><?php if (!$pn): ?><p>Ainda sem clientes ativos com plano.</p><?php else: ?>
+        <div class="jd-tab"><table><caption class="sr-only"><?= e($tit) ?></caption><thead><tr><th scope="col" <?= $th ?>>Grupo</th><th scope="col" <?= $thr ?>>Clientes</th><th scope="col" <?= $thr ?>>Média</th><th scope="col" <?= $thr ?>>Sugerido</th></tr></thead><tbody>
+        <?php foreach ($pn as $x): ?><tr <?= $tr ?>><td <?= $td ?>><?= e(mb_strimwidth($x['grupo'], 0, 36, '…')) ?></td><td <?= $tdr ?>><?= (int)$x['clientes'] ?></td><td <?= $tdr ?>><?= e(jd_real($x['media'])) ?></td><td <?= $tdr ?>><strong><?= e(jd_real($x['sugerido'])) ?></strong></td></tr><?php endforeach; ?></tbody></table></div><?php endif; ?></section>
+    <?php endforeach; ?>
+    </div>
+    <section class="jv-bloco" id="dcfg" style="margin-top:16px" aria-labelledby="t-dcfg"><h2 id="t-dcfg">Régua de cobrança e alertas</h2>
+        <p>Toda mensalidade em aberto ganha, na aba Aprovações: lembrete 3 dias antes, no dia, cobrança 3 e 7 dias depois e, passado o prazo abaixo, uma proposta de negociação (com o atalho para suspender). Com o Mercado Pago configurado, o link de pagamento vai junto. Nada sai sem você aprovar.</p>
+        <form method="post" class="jv-form" style="max-width:none"><?= csrf_campo() ?><input type="hidden" name="acao" value="dinheiro_config">
+            <div class="jd-campos"><label>Negociar depois de (dias de atraso)<input type="number" name="dias_negociar" min="8" max="90" value="<?= (int)get_config('jarvis_dias_negociar', '15') ?>"></label>
+            <label>Avisar queda de receita acima de (%)<input type="number" name="queda_pct" min="5" max="90" value="<?= (int)get_config('jarvis_queda_pct', '15') ?>"></label></div>
             <button class="btn" type="submit">Salvar</button></form></section>
 <?php elseif ($aba === 'concorrentes'): $cl = jc_lista(); ?>
     <div class="jv-dois">

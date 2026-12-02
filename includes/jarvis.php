@@ -188,6 +188,10 @@ function jarvis_numeros() {
 // Cada comando: [nome, regex sobre o texto normalizado, função]. Ordem importa (mais específico primeiro).
 function jarvis_comandos() {
     return [
+        // dinheiro (etapa 8, jarvis_dinheiro.php — carregado só quando usado). "anota um gasto" vem antes de "anota" (memória).
+        ['despesa', '/^(eu )?(gastei|paguei|comprei|investi|lanca(r)? (uma )?despesa|despesa de|anota(r)? (um |uma )?(gasto|despesa))\b.*\d/u', 'jarvis_cmd_despesa'],
+        ['segunda_via', '/segunda via( (de|do|da|pro|pra|para))?\s+(.{2,80})$/u', 'jarvis_cmd_segunda_via'],
+        ['reajuste', '/(e se (eu )?(subir|aumentar|reajustar)|reajust\w*|aumentar (o |os )?(preco|precos|plano|planos)).*?\d+([.,]\d+)?\s*%/u', 'jarvis_cmd_reajuste'],
         ['ajustar_nome', '/^(me|pode me) cham(e|ar) de (.{2,40})$/u', 'jarvis_cmd_ajustar_tratamento'],
         ['lembrar', '/^(lembre(-| )se|lembra|anota|anote|guarda|guarde|memoriza|memorize)( que| isso:?|:)? (.{3,500})$/u', 'jarvis_cmd_lembrar'],
         ['memorias', '/(o que (voce )?sabe (sobre mim|de mim)|suas memorias|minhas preferencias|o que voce lembra)/u', 'jarvis_cmd_memorias'],
@@ -207,7 +211,7 @@ function jarvis_comandos() {
         ['cobrar', '/(cobrar|cobranca|atrasad|inadimpl|devendo|quem (nao )?pagou|mensalidade)/u', 'jarvis_cmd_cobrar'],
         ['leads', '/(lead|quente|quem (eu )?(devo )?chamar|prospec|vender hoje|oportunidade)/u', 'jarvis_cmd_leads'],
         ['risco', '/(risco|cancelar|cancelamento|churn|sumid|clientes? (em|com) problema)/u', 'jarvis_cmd_risco'],
-        ['dinheiro', '/(receita|faturamento|faturei|ganhei|recebi|quanto (eu )?(entrou|ganho|fatur)|mrr|previsao|dinheiro)/u', 'jarvis_cmd_dinheiro'],
+        ['dinheiro', '/(receita|faturamento|faturei|ganhei|recebi|quanto (eu )?(entrou|ganho|fatur|gastei)|mrr|previsao|dinheiro|lucro|despesas?|gastos|caixa)/u', 'jarvis_cmd_dinheiro_completo'],
         ['sites', '/(site|sites)( em)? (rascunho|sem publicar|parado|nao publicad)|rascunho/u', 'jarvis_cmd_sites'],
         ['whatsapp', '/(whats|zap|conector)/u', 'jarvis_cmd_whatsapp'],
         ['resumo', '/(como (estamos|esta|ta|vai)|resumo|briefing|status|panorama|novidades|o que (tem|temos) (pra|para) hoje|bom dia|boa tarde|boa noite)/u', 'jarvis_cmd_resumo'],
@@ -226,6 +230,7 @@ function jarvis_responder($entrada, $porVoz = false) {
     foreach (jarvis_comandos() as [$nome, $regex, $fn]) {
         if (preg_match($regex, $norm, $m)) {
             if (!function_exists($fn)) require_once __DIR__ . '/jarvis_vendas.php';
+            if (!function_exists($fn)) require_once __DIR__ . '/jarvis_dinheiro.php';
             $intencao = $nome; $resp = $fn($m, $entrada); break;
         }
     }
@@ -248,7 +253,7 @@ function jarvis_cmd_saudacao($m, $orig) {
 
 function jarvis_cmd_ajuda($m, $orig) {
     $p = jarvis_perfil();
-    $linhas = ['"Como estamos?" — resumo do dia com o que fazer primeiro', '"Quanto entrou este mês?" — receita, recorrente e previsão',
+    $linhas = ['"Como estamos?" — resumo do dia com o que fazer primeiro', '"Como está o dinheiro?" — entradas, despesas, lucro e previsão de 3 meses', '"Gastei 50 de anúncio" / "paguei 29,90 da Hostinger por mês" — anota a despesa', '"Segunda via da Barbearia X" — prepara a cobrança com link', '"E se eu subir 10%?" — simula o reajuste',
         '"Quem eu preciso cobrar?" — mensalidades atrasadas', '"Leads quentes" — quem chamar agora', '"Clientes em risco" — quem pode cancelar',
         '"Sites em rascunho" — clientes pagando sem site no ar', '"Radar" / "o que está em alta?" — tendências do dia com ideia de conteúdo', '"Roteiro de reels sobre …" (ou carrossel, stories, youtube) — pacote completo', '"O que tem para aprovar?" — cobranças, leads e clientes preparados para você enviar', '"Como estão as vendas?" — funil, previsão do mês e melhor horário', '"Lista do dia" — os melhores leads para chamar hoje', '"Quem sumiu?" — chamados sem resposta há 7 dias', '"Caçar barbearias em Jundiaí" — nova caçada de leads', '"O cliente disse que tá caro" — resposta pronta para a objeção', '"Roteiro de ligação para …"', '"Simular preço 89,90 com 10%"', '"Resultados" / "o que funcionou?" — relatório da semana, vendas geradas e o que aprendi', '"Concorrentes" — o que mudou nos sites e nas notícias deles', '"Como está o WhatsApp?"', '"Lembre-se que …" — eu guardo na memória',
         '"O que você sabe sobre mim?"', '"Me chame de …" — muda como eu te chamo'];
