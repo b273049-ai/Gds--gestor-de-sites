@@ -72,7 +72,7 @@ $feitos = count(array_filter($checklist, fn($c) => $c[1]));
     </div>
 
     <h2>Pré-visualização atual</h2>
-    <iframe class="preview-iframe" src="/site/preview.php?empresa_id=<?= $empresaId ?>&modo=<?= $modoIa ? 'ia' : 'template' ?>" title="Pré-visualização"></iframe>
+    <iframe class="preview-iframe" src="/site/preview.php?empresa_id=<?= $empresaId ?>&modo=<?= $modoIa ? 'ia' : 'template' ?>" title="Pré-visualização" sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals"></iframe>
 </main>
 </div>
 </body>

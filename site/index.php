@@ -2,6 +2,7 @@
 // Site público de cada empresa: /slug-da-empresa  (ou o domínio próprio dela)
 // Página pronta em cache: sai daqui mesmo, sem sessão e sem banco (veja includes/cache_pagina.php)
 require_once __DIR__ . '/../includes/cache_pagina.php';
+gds_csp_site(); // isolamento: o script do site não lê o painel (veja cache_pagina.php)
 $gdsCache = gds_cache_abrir(gds_cache_partes_site());
 if ($gdsCache && $gdsCache['estado'] === 'SERVIDO') exit;
 // A sessão só é necessária para quem enviou um formulário (o resultado fica nela até a página seguinte)

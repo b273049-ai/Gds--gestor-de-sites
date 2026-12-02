@@ -31,6 +31,8 @@ function exigir_login($role = null) {
         exit;
     }
 
+    gds_cabecalhos_painel();
+    gds_sessao_ainda_valida();
     gds_tratar_erros_painel();
     gds_config_precarregar();
     gds_garantir_schema();
@@ -47,6 +49,36 @@ function exigir_login($role = null) {
     // Alguém mudou alguma coisa no painel: o site em cache é refeito na próxima visita
     // (a empresa refaz só o dela; o admin, que mexe em qualquer empresa, refaz todos)
     if ($ehPost || $temAcaoGet) gds_cache_invalidar(($_SESSION['role'] ?? '') === 'admin' ? 0 : (int)empresa_id_atual());
+}
+
+// Telas do painel não abrem dentro de iframe de ninguém (nem de um site da própria plataforma, que é
+// a mesma origem) e uma janela aberta por um site não consegue ler a tela (COOP). O .htaccess manda
+// X-Frame-Options SAMEORIGIN para tudo; frame-ancestors 'none' tem prioridade nos navegadores atuais.
+function gds_cabecalhos_painel() {
+    if (headers_sent()) return;
+    header("Content-Security-Policy: frame-ancestors 'none'");
+    header('Cross-Origin-Opener-Policy: same-origin');
+    header('Cache-Control: no-store, private');
+}
+
+// A sessão aberta continua valendo só enquanto o usuário existir, estiver ativo e com o mesmo papel/empresa.
+// (Antes: suspender a empresa ou desativar o usuário só barrava o PRÓXIMO login.) Uma consulta por tela, pela chave primária.
+function gds_sessao_ainda_valida() {
+    global $pdo;
+    try {
+        $st = $pdo->prepare("SELECT u.ativo, u.role, u.empresa_id, e.status AS empresa_status FROM usuarios u LEFT JOIN empresas e ON e.id = u.empresa_id WHERE u.id = ?");
+        $st->execute([(int)$_SESSION['usuario_id']]);
+        $u = $st->fetch();
+    } catch (PDOException $e) { return; } // banco instável: não derruba quem está trabalhando
+    $valida = $u && pg_bool($u['ativo']) && $u['role'] === ($_SESSION['role'] ?? null)
+        && (int)$u['empresa_id'] === (int)($_SESSION['empresa_id'] ?? 0)
+        && ($u['role'] === 'admin' || !in_array($u['empresa_status'], ['suspenso', 'cancelado'], true));
+    if ($valida) return;
+    $_SESSION = [];
+    if (session_status() === PHP_SESSION_ACTIVE) { session_regenerate_id(true); }
+    if (eh_requisicao_ajax()) responder_json(['ok' => false, 'erro' => 'Seu acesso foi encerrado. Entre novamente.'], 401);
+    header('Location: /login.php?erro=acesso_negado');
+    exit;
 }
 
 // Erro inesperado numa tela do painel: em vez de página em branco, mostra o que houve

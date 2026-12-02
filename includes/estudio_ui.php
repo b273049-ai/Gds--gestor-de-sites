@@ -175,9 +175,9 @@ $sugestoes = [
         <div class="preview-moldura" id="moldura" data-device="desktop">
             <div class="preview-barra"><span></span><span></span><span></span><div class="preview-url"><?= e($_SERVER['HTTP_HOST'] ?? '') . e($urlPublica) ?></div></div>
             <?php if ($temSite): ?>
-            <iframe id="previewFrame" src="<?= e($previewUrl) ?>" title="Pré-visualização do site"></iframe>
+            <iframe id="previewFrame" src="<?= e($previewUrl) ?>" title="Pré-visualização do site" sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals"></iframe>
             <?php else: ?>
-            <iframe id="previewFrame" title="Pré-visualização do site" style="display:none"></iframe>
+            <iframe id="previewFrame" title="Pré-visualização do site" style="display:none" sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals"></iframe>
             <div class="preview-vazio" id="previewVazio"><?= icone('layout', 40) ?><p>A pré-visualização do site aparece aqui.</p></div>
             <?php endif; ?>
             <div class="preview-carregando" id="carregando" hidden>
@@ -394,39 +394,27 @@ const Estudio = (() => {
         lista.slice(0, 4).forEach(t => { const c = document.createElement('button'); c.type = 'button'; c.className = 'chip'; c.textContent = t;
             c.onclick = () => { const i = $('inputInstrucao'); i.value = t; i.focus(); }; box.appendChild(c); });
     }
-    // Modo "selecionar elemento": clique no preview para editar só aquele pedaço
-    function docPreview() { try { return $('previewFrame').contentDocument; } catch (e) { return null; } }
-    function marcarSelecionado(el) { const d = docPreview(); if (!d) return; d.querySelectorAll('[data-gds-sel]').forEach(x => x.removeAttribute('data-gds-sel')); if (el) el.setAttribute('data-gds-sel', '1'); }
-    function prepararSelecao() {
-        const d = docPreview(); if (!d || !d.body || d.__gdsSel) return;
-        d.__gdsSel = true;
-        const st = d.createElement('style');
-        st.textContent = 'html.gds-selecionando *{cursor:crosshair!important}html.gds-selecionando [data-gds-hover]{outline:2px dashed #8b5cf6!important;outline-offset:2px}[data-gds-sel]{outline:3px solid #8b5cf6!important;outline-offset:2px}';
-        d.head.appendChild(st);
-        d.addEventListener('mouseover', e => { if (!selecionando) return; d.querySelectorAll('[data-gds-hover]').forEach(x => x.removeAttribute('data-gds-hover')); e.target.setAttribute('data-gds-hover', '1'); }, true);
-        d.addEventListener('click', e => {
-            if (!selecionando) return;
-            e.preventDefault(); e.stopPropagation();
-            const el = e.target; el.removeAttribute('data-gds-hover');
-            const sec = el.closest('section,header,footer,[data-page]');
-            const comp = el.closest('.gds-c');
-            const h = sec && sec.querySelector('h1,h2,h3');
-            elemento = { tag: el.tagName.toLowerCase(), id: el.id || '', classes: (el.getAttribute('class') || '').replace('gds-selecionando', ''), texto: (el.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 200),
-                html: el.outerHTML.replace(/ data-gds-(hover|sel)="1"/g, '').slice(0, 1500), secao: sec ? ((sec.id || sec.dataset.page || '') + (h ? ' "' + h.innerText.trim().slice(0, 60) + '"' : '')) : '',
-                componente: comp ? (comp.id || comp.className).slice(0, 60) : '' };
-            marcarSelecionado(el); modoSelecao(false); mostrarAnexos();
-            $('inputInstrucao').placeholder = 'O que mudar neste elemento? Ex: deixe maior e em negrito';
-            $('inputInstrucao').focus();
-        }, true);
-    }
+    // Modo "selecionar elemento": clique no preview para editar só aquele pedaço.
+    // A prévia roda em sandbox (origem opaca — segurança): a conversa é só por postMessage
+    // (o script que responde fica em site/preview.php). O que chega é tratado como DADO.
+    function frameJanela() { const f = $('previewFrame'); return f && f.contentWindow; }
+    function avisarPreview(msg) { const w = frameJanela(); if (w) w.postMessage(Object.assign({ gds: 'selecao' }, msg), '*'); }
+    function marcarSelecionado(el) { if (!el) avisarPreview({ ligar: false, limpar: true }); }
+    window.addEventListener('message', e => {
+        if (e.source !== frameJanela() || !e.data || e.data.gds !== 'elemento' || typeof e.data.elemento !== 'object') return;
+        const x = e.data.elemento, txt = (v, n) => String(v == null ? '' : v).slice(0, n);
+        elemento = { tag: txt(x.tag, 20), id: txt(x.id, 80), classes: txt(x.classes, 200), texto: txt(x.texto, 200), html: txt(x.html, 1500), secao: txt(x.secao, 120), componente: txt(x.componente, 60) };
+        modoSelecao(false); mostrarAnexos();
+        $('inputInstrucao').placeholder = 'O que mudar neste elemento? Ex: deixe maior e em negrito';
+        $('inputInstrucao').focus();
+    });
     function modoSelecao(ligar) {
         selecionando = ligar === undefined ? !selecionando : ligar;
-        prepararSelecao();
-        const d = docPreview(); if (d) d.documentElement.classList.toggle('gds-selecionando', selecionando);
+        avisarPreview({ ligar: selecionando });
         $('btnSelecionar').classList.toggle('ativo', selecionando);
         $('btnSelecionar').textContent = selecionando ? '🎯 Clique no elemento do site…' : '🎯 Selecionar elemento';
     }
-    $('previewFrame').addEventListener('load', () => { const d = docPreview(); if (d) d.__gdsSel = false; if (selecionando) modoSelecao(true); });
+    $('previewFrame').addEventListener('load', () => { if (selecionando) modoSelecao(true); });
 
     async function enviar(instrucao) {
         if (ocupado || !instrucao) return;

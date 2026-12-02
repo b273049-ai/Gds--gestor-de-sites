@@ -7,6 +7,7 @@
 // ============================================================
 // Página pronta em cache (includes/cache_pagina.php): a prévia sai na hora, sem banco.
 require_once __DIR__ . '/../includes/cache_pagina.php';
+gds_csp_site(); // isolamento: o script do site não lê o painel (veja cache_pagina.php)
 $token = preg_replace('/[^a-f0-9]/', '', (string)($_GET['t'] ?? ''));
 $robo = preg_match('/bot|crawl|spider|preview|facebookexternalhit|whatsapp|telegram|slack|discord|headless|lighthouse/i', (string)($_SERVER['HTTP_USER_AGENT'] ?? ''));
 // A sessão só serve para saber se quem abriu é o admin (a visita dele não conta)

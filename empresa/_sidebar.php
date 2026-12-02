@@ -1,4 +1,5 @@
 <?php
+if (!function_exists('menu_item')) { http_response_code(404); exit; } // só funciona incluído pelas telas do painel
 $estudioLiberado = empresa_pode_usar_estudio((int)empresa_id_atual());
 $mods = modulos_atuais();
 $soRastreio = ($mods['empresa']['segmento_slug'] ?? '') === 'rastreio-motoboy';

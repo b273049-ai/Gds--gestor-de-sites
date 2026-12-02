@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/includes/auth.php';
+gds_cabecalhos_painel(); // tela de login não abre em iframe (clickjacking)
 
 $erro = '';
 
@@ -23,7 +24,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $tent->execute([$idTentativa]);
         $tent = $tent->fetch();
 
-        if ($tent && $tent['bloqueado_ate'] && strtotime($tent['bloqueado_ate']) > time()) {
+        // Também por IP: muitas senhas erradas de um mesmo lugar (em contas diferentes) bloqueiam esse IP
+        $idIp = 'ip-login:' . substr(hash('sha256', (string)($_SERVER['REMOTE_ADDR'] ?? '')), 0, 40);
+        $tIp = $pdo->prepare("SELECT tentativas, bloqueado_ate FROM login_tentativas WHERE identificador=?");
+        $tIp->execute([$idIp]);
+        $tIp = $tIp->fetch();
+        if ($tIp && $tIp['bloqueado_ate'] && strtotime($tIp['bloqueado_ate']) > time()) {
+            $erro = 'Muitas tentativas erradas a partir desta rede. Tente novamente em alguns minutos.';
+        } elseif ($tent && $tent['bloqueado_ate'] && strtotime($tent['bloqueado_ate']) > time()) {
             $minutosRestantes = (int)ceil((strtotime($tent['bloqueado_ate']) - time()) / 60);
             $erro = "Muitas tentativas erradas. Tente novamente em $minutosRestantes minuto(s), ou use \"Esqueci minha senha\".";
         } else {
@@ -58,6 +66,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } else {
                     $pdo->prepare("INSERT INTO login_tentativas (identificador, tentativas) VALUES (?, 1)")->execute([$idTentativa]);
                 }
+                $nIp = ($tIp ? (int)$tIp['tentativas'] : 0) + 1;
+                $bloqIp = $nIp >= 20 ? date('Y-m-d H:i:s', strtotime('+15 minutes')) : null;
+                if ($tIp) $pdo->prepare("UPDATE login_tentativas SET tentativas=?, bloqueado_ate=?, atualizado_em=NOW() WHERE identificador=?")->execute([$bloqIp ? 0 : $nIp, $bloqIp, $idIp]);
+                else $pdo->prepare("INSERT INTO login_tentativas (identificador, tentativas) VALUES (?, 1)")->execute([$idIp]);
                 $erro = 'E-mail ou senha inválidos.';
             }
         }

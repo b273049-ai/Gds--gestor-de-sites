@@ -55,6 +55,6 @@ function painel_head($titulo) {
          . '<title>' . e($titulo) . '</title>'
          . '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
          . '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">'
-         . '<link rel="stylesheet" href="/assets/css/style.css?v=6"><script src="/assets/js/gds-painel-editores.js?v=2" defer></script>'
+         . '<link rel="stylesheet" href="/assets/css/style.css?v=7"><script src="/assets/js/gds-painel-editores.js?v=2" defer></script>'
          . '<meta name="csrf-token" content="' . csrf_token() . '">';
 }

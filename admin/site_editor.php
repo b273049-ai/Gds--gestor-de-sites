@@ -128,7 +128,7 @@ $modoIa = pg_bool($site['ia_modo_total'] ?? false) && !empty($site['html_gerado'
             <strong>Pré-visualização</strong>
             <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('previewFrame').src='/site/preview.php?empresa_id=<?= $empresaId ?>&modo=<?= $modoIa ? 'ia' : 'template' ?>&t='+Date.now()"><?= icone('atualizar', 14) ?> Atualizar</button>
         </div>
-        <iframe id="previewFrame" src="/site/preview.php?empresa_id=<?= $empresaId ?>&modo=<?= $modoIa ? 'ia' : 'template' ?>" title="Pré-visualização"></iframe>
+        <iframe id="previewFrame" src="/site/preview.php?empresa_id=<?= $empresaId ?>&modo=<?= $modoIa ? 'ia' : 'template' ?>" title="Pré-visualização" sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals"></iframe>
         <p class="dica">Salve para ver as mudanças na pré-visualização.</p>
     </div>
     </div>

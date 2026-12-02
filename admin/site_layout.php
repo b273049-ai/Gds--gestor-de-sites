@@ -107,7 +107,7 @@ $q = '?empresa_id=' . $empresaId . csrf_qs();
     <div class="col-preview">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><strong>Pré-visualização</strong>
             <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('previewFrame').src='/site/preview.php?empresa_id=<?= $empresaId ?>&t='+Date.now()"><?= icone('atualizar', 14) ?> Atualizar</button></div>
-        <iframe id="previewFrame" src="/site/preview.php?empresa_id=<?= $empresaId ?>" title="Pré-visualização"></iframe>
+        <iframe id="previewFrame" src="/site/preview.php?empresa_id=<?= $empresaId ?>" title="Pré-visualização" sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals"></iframe>
     </div>
     </div>
 </main>
