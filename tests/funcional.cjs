@@ -191,6 +191,8 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
   console.log('== Jarvis: ações com aprovação ==');
   await teste('jarvis', 'sugere cobrança, lead quente e site em rascunho pelos dados reais, sem duplicar', async () => {
     sql(`INSERT INTO pagamentos_assinaturas (empresa_id, valor, vencimento, status) VALUES (${B.empresa_id}, 49.90, CURRENT_DATE - 5, 'atrasado')`);
+    // pré-condições explícitas: a suíte de segurança (que roda antes no mesmo banco) mexe no cadastro da Empresa A
+    sql(`UPDATE empresas SET status='ativo', whatsapp='11999990001' WHERE id=${A.empresa_id}`);
     sql(`UPDATE sites SET publicado=false WHERE empresa_id=${A.empresa_id}`);
     sql("INSERT INTO prospects (nome, categoria, cidade, whatsapp, status, quer_site_em, origem_id) VALUES ('Padaria Lead Quente', 'Padaria', 'Jundiaí', '11955554444', 'novo', NOW(), 'g:lead-quente')");
     const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php?aba=aprovacoes');
@@ -206,7 +208,7 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
   });
   await teste('jarvis', 'aprovar (mensagem editada, sem WhatsApp → link pronto), lead marcado como contatado, sem envio duplo; recusar', async () => {
     const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php?aba=aprovacoes');
-    const id = sql("SELECT id FROM jarvis_acoes WHERE tipo='lead' AND status='aguardando' LIMIT 1");
+    const id = sql("SELECT id FROM jarvis_acoes WHERE tipo='lead' AND status='aguardando' AND alvo_nome='Padaria Lead Quente' LIMIT 1");
     await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'acao_aprovar', id, mensagem: 'Oi! Mensagem editada pelo dono.' } });
     const row = sql(`SELECT status || '|' || mensagem || '|' || resultado FROM jarvis_acoes WHERE id=${id}`);
     exigir(row.startsWith('manual|Oi! Mensagem editada pelo dono.|https://wa.me/5511955554444?text='), 'aprovação: ' + row);
@@ -255,6 +257,40 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     exigir(r.intencao === 'resultados' && /1 lead\(s\) viraram cliente \(Padaria Lead Quente\)/.test(r.texto) && /1 cobrança\(s\) paga\(s\).*R\$ 49,90/.test(r.texto), 'relatório: ' + r.texto.slice(0, 400));
     const h = await (await ad.get('/admin/jarvis.php?aba=resultados')).text();
     exigir(!ERRO_PHP.test(h) && /Placar das trends/.test(h) && /Ramos dos clientes/.test(h) && /R\$ 49,90/.test(h), 'aba Resultados');
+  });
+
+  console.log('== Jarvis: WhatsApp (texto e áudio do dono) e concorrentes ==');
+  await teste('jarvis', 'WhatsApp: mensagem do DONO vai para o Jarvis (não para a prospecção); de outro número não; áudio pedido ao conector', async () => {
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('wa_api_tipo','ponte'),('wa_api_chave','chave-ponte-teste'),('wa_plataforma_ativo','1'),('prosp_whatsapp_alerta','11988887777') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor");
+    const ctx = await L.request.newContext({ baseURL: BASE });
+    const antes = +sql("SELECT count(*) FROM jarvis_mensagens WHERE papel='dono'");
+    const r = await (await ctx.post('/api/whatsapp_ponte.php', { headers: { 'X-GDS-Chave': 'chave-ponte-teste', 'Content-Type': 'application/json' },
+      data: JSON.stringify({ chave: 'chave-ponte-teste', estados: {}, resultados: [], recebidas: [
+        { instancia: 'gds-plataforma', numero: '5511988887777', texto: 'Jarvis, quem eu preciso cobrar?', nome: 'Dono', id: 'm1', em: Math.floor(Date.now() / 1000) },
+        { instancia: 'gds-plataforma', numero: '5511900001111', texto: 'oi, quero saber o preço', nome: 'Outro', id: 'm2', em: Math.floor(Date.now() / 1000) },
+        { instancia: 'gds-plataforma', numero: '5511988887777', texto: '[áudio]', audio: 'AAAA', mime: 'audio/ogg; codecs=opus', nome: 'Dono', id: 'm3', em: Math.floor(Date.now() / 1000) }] }) })).json();
+    exigir(r.ok && r.ouvir.includes('gds-plataforma') && r.audio_de.includes('5511988887777'), 'resposta da ponte: ' + JSON.stringify(r).slice(0, 200));
+    await new Promise(s => setTimeout(s, 1500));
+    exigir(+sql("SELECT count(*) FROM jarvis_mensagens WHERE papel='dono'") === antes + 1, 'a mensagem do dono não chegou ao Jarvis (ou a de outro número chegou)');
+    exigir(sql("SELECT texto FROM jarvis_mensagens WHERE papel='dono' ORDER BY id DESC LIMIT 1") === 'Jarvis, quem eu preciso cobrar?', 'texto errado');
+    exigir(sql("SELECT intencao FROM jarvis_mensagens WHERE papel='jarvis' ORDER BY id DESC LIMIT 1") === 'cobrar', 'o Jarvis não respondeu com o comando certo');
+    exigir(+sql("SELECT count(*) FROM jarvis_historico WHERE detalhe LIKE 'Áudio não transcrito%'") >= 1, 'áudio sem IA deveria ser avisado (sem gastar e sem quebrar)');
+  });
+  await teste('jarvis', 'concorrentes: recusa endereço interno, lê notícias e acusa a notícia nova; comparação de site acusa preço e seção', async () => {
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php?aba=concorrentes');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'conc_adicionar', nome: 'Interno', site: 'http://127.0.0.1:8090/' } });
+    exigir(sql("SELECT count(*) FROM jarvis_concorrentes WHERE nome='Interno'") === '0', 'aceitou site interno (SSRF)');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'conc_adicionar', nome: 'Agência Rival', instagram: '@rival.oficial' } });
+    exigir(+sql("SELECT jsonb_array_length((retrato::jsonb)->'noticias') FROM jarvis_concorrentes WHERE nome='Agência Rival'") >= 1, 'primeira leitura sem notícias');
+    sql(`UPDATE jarvis_concorrentes SET retrato = jsonb_set(retrato::jsonb, '{noticias}', ((retrato::jsonb)->'noticias') - 0)::text WHERE nome='Agência Rival'`);
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'conc_verificar' } });
+    exigir(/Notícia nova/.test(sql("SELECT mudancas FROM jarvis_concorrentes WHERE nome='Agência Rival'")), 'não acusou a notícia nova');
+    const h = await (await ad.get('/admin/jarvis.php?aba=concorrentes')).text(); exigir(!ERRO_PHP.test(h) && /Agência Rival/.test(h) && /@rival\.oficial/.test(h), 'aba Concorrentes');
+    const out = require('child_process').execFileSync('php', ['-r', `require "config/db.php"; require "includes/migracoes.php"; require "includes/ia_helper.php"; require "includes/jarvis_concorrentes.php";
+      $a = ['site' => ['titulo' => 'A', 'descricao' => '', 'secoes' => ['Planos'], 'precos' => ['R$ 99,90'], 'hash' => 'x', 'tamanho' => 100], 'noticias' => []];
+      $b = ['site' => ['titulo' => 'A', 'descricao' => '', 'secoes' => ['Planos', 'Promoção de Natal'], 'precos' => ['R$ 79,90'], 'hash' => 'y', 'tamanho' => 120], 'noticias' => []];
+      echo json_encode(jc_comparar($a, $b), JSON_UNESCAPED_UNICODE);`], { cwd: require('path').join(__dirname, '..', 'gds'), encoding: 'utf8', env: { ...process.env, GDS_DB_HOST: '/tmp', GDS_DB_PORT: process.env.GDS_DB_PORT || '5434', GDS_DB_NAME: 'gds_teste', GDS_DB_USER: 'postgres', GDS_DB_PASS: '', GDS_DB_SSLMODE: 'disable' } });
+    exigir(/Seção nova: Promoção de Natal/.test(out) && /agora aparecem: R\$ 79,90/.test(out) && /saíram: R\$ 99,90/.test(out), 'comparação: ' + out);
   });
 
   console.log('== Prévia e Estúdio IA ==');

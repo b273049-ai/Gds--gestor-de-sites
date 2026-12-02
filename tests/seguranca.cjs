@@ -189,8 +189,12 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     sql("INSERT INTO jarvis_trends (fonte, titulo, termo, link, nicho, ideia) VALUES ('trends', '<img src=x onerror=\"window.__xss=''radar''\">', 'xss radar', 'https://exemplo.com', NULL, '<img src=x onerror=window.__xss=3>')");
     sql(`INSERT INTO jarvis_roteiros (tema, formato, conteudo) VALUES ('<img src=x onerror="window.__xss=''roteiro''">', 'reels', '{"ganchos":["<script>window.__xss=4</script>"],"legenda":"<img src=x onerror=window.__xss=5>"}')`);
     sql(`INSERT INTO jarvis_acoes (chave, tipo, titulo, alvo_nome, telefone, mensagem, link) VALUES ('xss:1', 'lead', '<img src=x onerror="window.__xss=''acao''">', '<svg onload=window.__xss=7>', '11999990000', '</textarea><img src=x onerror=window.__xss=8>', 'javascript:window.__xss=9')`);
-    for (const u of ['/admin/jarvis.php', '/admin/jarvis.php?aba=aprovacoes', '/admin/jarvis.php?aba=resultados', '/admin/jarvis.php?aba=memoria', '/admin/jarvis.php?aba=radar', '/admin/jarvis.php?aba=roteiros', '/admin/jarvis.php?aba=roteiros&tema=%3Cimg%20src%3Dx%20onerror%3Dwindow.__xss%3D6%3E']) { await pg.goto(BASE + u); await pg.waitForTimeout(400); const x = await pg.evaluate(() => window.__xss); if (x) exec.push(u + ' ' + x); }
-    const hrefJs = await pg.$$eval('a[href^="javascript"]', a => a.length); await ctx.close();
+    sql(`INSERT INTO jarvis_concorrentes (nome, site, instagram, mudancas, mudou_em, retrato) VALUES ('<img src=x onerror=window.__xss=10>', 'javascript:window.__xss=11', 'x"onmouseover=window.__xss=12', '["<img src=x onerror=window.__xss=13>"]', NOW(), '{"site":{"titulo":"<svg onload=window.__xss=14>","precos":[]}}')`);
+    for (const u of ['/admin/jarvis.php', '/admin/jarvis.php?aba=concorrentes', '/admin/jarvis.php?aba=aprovacoes', '/admin/jarvis.php?aba=resultados', '/admin/jarvis.php?aba=memoria', '/admin/jarvis.php?aba=radar', '/admin/jarvis.php?aba=roteiros', '/admin/jarvis.php?aba=roteiros&tema=%3Cimg%20src%3Dx%20onerror%3Dwindow.__xss%3D6%3E']) { await pg.goto(BASE + u); await pg.waitForTimeout(400); const x = await pg.evaluate(() => window.__xss); if (x) exec.push(u + ' ' + x);
+      const js = await pg.$$eval('a[href^="javascript" i]', a => a.length); if (js) exec.push(u + ' link javascript: (' + js + ')'); }
+    const hrefJs = 0; await ctx.close();
+    // limpa os registros maliciosos para não contaminar a suíte funcional, que roda depois no mesmo banco
+    sql("DELETE FROM jarvis_acoes WHERE chave='xss:1'"); sql("DELETE FROM jarvis_concorrentes WHERE site LIKE 'javascript:%'");
     exigir(!exec.length && !hrefJs, 'XSS no Jarvis: ' + exec.join(', ') + (hrefJs ? ' + link javascript:' : ''));
   });
 

@@ -77,4 +77,4 @@
    - envio para o plano de marketing com aprovação.
 4. ✅ **Ações com aprovação** (entregue em 2026-12-02; responder DMs do Instagram continua em Admin → Respostas do direct, e o Jarvis não duplica isso): prospecção, leads e DMs, clientes e cobranças, alertas.
 5. ✅ **Aprendizado e resultados** (entregue em 2026-12-02): estilo do dono, placar das trends, métricas, relatório semanal, vendas geradas.
-6. **Áudio no WhatsApp e espião de concorrentes.**
+6. ✅ **Áudio no WhatsApp e espião de concorrentes** (entregue em 2026-12-02; áudio exige o conector 1.4.0 e conta no limite de IA; Instagram de concorrentes fica só como link, porque não há API gratuita).

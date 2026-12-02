@@ -25,7 +25,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import makeWASocket, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, Browsers } from '@whiskeysockets/baileys';
+import makeWASocket, { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, Browsers, downloadMediaMessage } from '@whiskeysockets/baileys';
 import QRCode from 'qrcode';
 import pino from 'pino';
 
@@ -55,7 +55,7 @@ async function versaoAtual(forcar = false) {
     return versaoWa || undefined;
 }
 
-const VERSAO = '1.3.2';
+const VERSAO = '1.4.0';
 const INICIO = Date.now();
 const NO_ANDROID = String(process.env.PREFIX || '').includes('com.termux') || fs.existsSync('/data/data/com.termux');
 
@@ -151,11 +151,20 @@ async function iniciar(nome, numeroPareamento = '') {
     inst.iniciando = false;
     inst.ultimoEvento = Date.now();
     // Respostas que chegam (só nos números que o site pediu para ouvir — o da prospecção)
-    sock.ev.on('messages.upsert', ({ messages, type }) => {
+    sock.ev.on('messages.upsert', async ({ messages, type }) => {
         if (inst.sock !== sock || !inst.ouvir || type !== 'notify') return;
         for (const m of messages || []) {
             const r = lerRecebida(m);
-            if (r) guardarRecebida(nome, r);
+            if (!r) continue;
+            // Áudio do dono (o site diz quais números em "audio_de"): baixa e manda junto para o Jarvis transcrever
+            const audio = audioDaMensagem(m.message);
+            if (audio && audioDe.has(r.numero)) {
+                try {
+                    const buf = await downloadMediaMessage(m, 'buffer', {}, { logger: pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage });
+                    if (buf && buf.length <= 3 * 1024 * 1024) { r.audio = buf.toString('base64'); r.mime = String(audio.mimetype || 'audio/ogg').split(';')[0]; }
+                } catch (e) { log(nome, 'não consegui baixar o áudio:', e.message); }
+            }
+            guardarRecebida(nome, r);
         }
     });
     sock.ev.on('connection.update', async (u) => {
@@ -263,6 +272,12 @@ setInterval(() => {
 
 // ---------- Mensagens recebidas ----------
 const recebidas = [];   // vão para o site na próxima volta da ponte (ou para o WEBHOOK_URL)
+let audioDe = new Set(); // números cujo ÁUDIO o site quer receber (o dono falando com o Jarvis) — vem em "audio_de"
+function audioDaMensagem(msg) {
+    let c = msg || {};
+    for (let i = 0; i < 3; i++) c = c.ephemeralMessage?.message || c.viewOnceMessage?.message || c.viewOnceMessageV2?.message || c;
+    return c.audioMessage || null;
+}
 function textoDa(msg) {
     let c = msg || {};
     for (let i = 0; i < 3; i++) c = c.ephemeralMessage?.message || c.viewOnceMessage?.message || c.viewOnceMessageV2?.message || c.documentWithCaptionMessage?.message || c;
@@ -507,7 +522,10 @@ async function voltaPonte(p) {
     removidas.clear();
     const lote = resultados.splice(0);
     const loteVerif = verificacoes.splice(0);
-    const loteRec = recebidas.splice(0, 100);
+    // mensagens com áudio são grandes: no máximo 5 delas por volta
+    let comAudio = 0, nLote = 0;
+    for (const x of recebidas) { if (x.audio && ++comAudio > 5) break; if (++nLote >= 100) break; }
+    const loteRec = recebidas.splice(0, nLote);
     // O site esteve fora/lento por um tempo: conta agora que ele voltou a responder
     if (falhaSite && Date.now() - falhaSite.desde >= 20000 && !falhaSite.contado) {
         registrar({ tipo: 'site_falhou', em: falhaSite.desde, seg: Math.round((Date.now() - falhaSite.desde) / 1000), n: falhaSite.n, det: falhaSite.det });
@@ -539,6 +557,7 @@ async function voltaPonte(p) {
     // Quais números devem repassar as respostas que chegam (o site decide)
     const ouvir = new Set(Array.isArray(r.ouvir) ? r.ouvir : []);
     for (const i of instancias.values()) i.ouvir = ouvir.has(i.nome);
+    audioDe = new Set((Array.isArray(r.audio_de) ? r.audio_de : []).map((n) => String(n).replace(/\D/g, '')).filter((n) => n.length >= 10));
 
     for (const it of r.instancias || []) {
         if (!nomeValido(it.nome)) continue;
