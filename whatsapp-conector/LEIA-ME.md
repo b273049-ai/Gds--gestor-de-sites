@@ -57,6 +57,10 @@ E não fica mais "travado" achando que já tem outro conector rodando depois que
 cada 15 min), `desligar.sh` para desligar de vez, trava para nunca rodar dois e registro (`conector.log`) que não enche
 o celular.
 
+**Versão 1.4.0 (Jarvis por áudio):** quando o Jarvis está ligado para responder pelo WhatsApp, o conector baixa os
+áudios enviados pelos números do dono (até 3 MB, no máximo 5 por vez) e manda ao site para o Jarvis transcrever e
+responder. Áudios de outras pessoas continuam chegando só como "[áudio]", como antes.
+
 **Versão 1.3.2 (conectar pelo número):** corrigido o "Conectar com o número de telefone (código)". Antes, depois do
 primeiro pedido de código o conector tratava o chip como já conectado; na religação seguinte (ou numa segunda tentativa)
 o WhatsApp recusava a entrada e nenhum código novo aparecia. Agora o login pela metade é descartado, o código vale
