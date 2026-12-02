@@ -306,7 +306,7 @@ function jarvis_cmd_dinheiro_completo($m, $orig) {
             ['texto' => 'Lucro do mês: ' . jd_real($r['lucro_mes']), 'link' => 'jarvis.php?aba=dinheiro'],
             ['texto' => 'Atrasado: ' . jd_real($r['atrasado']) . ' (' . $r['atrasadas'] . ')', 'link' => 'financeiro.php']]],
         ['titulo' => 'Previsão de caixa', 'itens' => array_map(fn($x) => ['texto' => $x['rotulo'] . ': entra ≈ ' . jd_real($x['receita']) . ', sobra ≈ ' . jd_real($x['saldo']), 'link' => 'jarvis.php?aba=dinheiro'], $prev)]],
-        'falar' => jarvis_frase('ok') . ' Entraram ' . jd_real($r['mes']) . ' este mês, com lucro de ' . jd_real($r['lucro_mes']) . ', ' . $p['tratamento'] . '.'];
+        'falar' => jarvis_frase('ok') . ' Entraram ' . jd_real($r['mes']) . ' este mês, com lucro de ' . jd_real($r['lucro_mes']) . '.'];
 }
 
 function jarvis_cmd_despesa($m, $orig) {

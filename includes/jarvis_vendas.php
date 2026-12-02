@@ -212,7 +212,7 @@ function jarvis_cmd_vendas($m, $orig) {
         . ($pv['meta'] ? ' Meta: ' . $pv['meta'] . ($pv['falta_por_dia'] ? ', faltam ' . str_replace('.', ',', (string)$pv['falta_por_dia']) . ' por dia.' : ', batida! 🎉') : '');
     $itens = array_map(fn($e) => ['texto' => $e['nome'] . ': ' . $e['n'] . ($e['pct_etapa'] !== null && $e['pct_etapa'] <= 100 ? ' (' . str_replace('.', ',', (string)$e['pct_etapa']) . '% da etapa anterior)' : ''), 'link' => 'jarvis.php?aba=vendas'], $et);
     return ['texto' => $texto, 'cartoes' => [['titulo' => 'Funil (30 dias)', 'itens' => $itens], ['titulo' => 'Melhor horário', 'itens' => [['texto' => $h['texto'], 'link' => 'jarvis.php?aba=vendas']]]],
-        'falar' => jarvis_frase('ok') . ' ' . $et[5]['n'] . ' cliente(s) novo(s) em 30 dias e previsão de ' . $pv['previsto'] . ' venda(s) no mês, ' . $p['tratamento'] . '.'];
+        'falar' => jarvis_frase('ok') . ' ' . $et[5]['n'] . ' cliente(s) novo(s) em 30 dias e previsão de ' . $pv['previsto'] . ' venda(s) no mês.'];
 }
 
 function jarvis_cmd_lista_dia($m, $orig) {

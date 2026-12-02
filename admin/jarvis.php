@@ -24,7 +24,14 @@ if ($pronto && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ac
                 $r = jarvis_responder((string)($_POST['texto'] ?? ''), ($_POST['voz'] ?? '') === '1');
                 if (!empty($r['cartoes'])) foreach ($r['cartoes'] as &$c) foreach ($c['itens'] as &$i) $i['link'] = jarvis_link_seguro($i['link'] ?? '');
                 unset($c, $i);
+                if (isset($r['abrir'])) $r['abrir'] = jarvis_link_seguro($r['abrir']);
                 $r['uso_ia'] = jarvis_uso_hoje();
+                responder_json($r);
+            case 'briefing':
+                session_write_close();
+                $r = jarvis_briefing();
+                foreach ($r['cartoes'] as &$c) foreach ($c['itens'] as &$i) $i['link'] = jarvis_link_seguro($i['link'] ?? '');
+                unset($c, $i);
                 responder_json($r);
             case 'numeros':
                 $n = jarvis_numeros(); unset($n['_saude'], $n['_prev']);
@@ -149,55 +156,20 @@ $hud = $n ? [
 <!DOCTYPE html>
 <html lang="pt-br">
 <head><?= painel_head($p['nome'] . ' · Assistente') ?>
+<?php if ($aba === 'conversa'): ?><link rel="stylesheet" href="/assets/css/jarvis-voz.css?v=6"><style>@media (max-width: 999px) { .jv .page-header .subtitulo { display: none; } .jv .page-header { margin-bottom: 10px; } }</style><?php endif; ?>
 <style>
 .jv { --jv-c: #5ee7ff; --jv-c2: #3b82f6; --jv-fundo: #070b18; --jv-linha: rgba(94,231,255,.22); }
 .jv-abas { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+@media (max-width: 999px) { nav.jv-abas[aria-label="Seções do assistente"] { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; margin-bottom: 12px; scrollbar-width: none; } nav.jv-abas a { flex: none; } }
 .jv-abas a { padding: 9px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); text-decoration: none; font-weight: 600; font-size: 14px; min-height: 40px; display: inline-flex; align-items: center; }
 .jv-abas a[aria-current] { border-color: var(--jv-c); box-shadow: 0 0 0 1px var(--jv-c) inset; background: rgba(94,231,255,.08); }
-.jv-grade { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; align-items: start; }
-@media (max-width: 1000px) { .jv-grade { grid-template-columns: minmax(0, 1fr); } }
-.jv-nucleo, .jv-chat, .jv-bloco { background: radial-gradient(120% 80% at 50% 0%, rgba(59,130,246,.14), transparent 60%), var(--jv-fundo); border: 1px solid var(--jv-linha); border-radius: 18px; padding: 18px; min-width: 0; }
-.jv-nucleo { display: grid; gap: 14px; justify-items: center; text-align: center; position: sticky; top: 12px; }
-@media (max-width: 1000px) { .jv-nucleo { position: static; } }
-.jv-anel { position: relative; width: 190px; aspect-ratio: 1; display: grid; place-items: center; }
-.jv-anel i { position: absolute; inset: 0; border-radius: 50%; border: 2px solid transparent; }
-.jv-anel .a1 { border-top-color: var(--jv-c); border-right-color: rgba(94,231,255,.35); }
-.jv-anel .a2 { inset: 16px; border-bottom-color: var(--jv-c2); border-left-color: rgba(59,130,246,.35); }
-.jv-anel .a3 { inset: 34px; border: 1px dashed rgba(94,231,255,.35); }
-.jv-anel b { width: 74px; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #e7fbff 0%, var(--jv-c) 35%, rgba(59,130,246,.35) 70%, transparent 72%); box-shadow: 0 0 40px rgba(94,231,255,.55); }
-@media (prefers-reduced-motion: no-preference) {
-  .jv-anel .a1 { animation: jvGira 9s linear infinite; } .jv-anel .a2 { animation: jvGira 14s linear infinite reverse; } .jv-anel .a3 { animation: jvGira 30s linear infinite; }
-  .jv-anel b { animation: jvPulsa 3.2s ease-in-out infinite; }
-  .jv-anel.ativo .a1 { animation-duration: 1.6s; } .jv-anel.ativo .a2 { animation-duration: 2.4s; } .jv-anel.ativo b { animation-duration: .7s; }
-  @keyframes jvGira { to { transform: rotate(360deg); } } @keyframes jvPulsa { 50% { transform: scale(1.08); box-shadow: 0 0 70px rgba(94,231,255,.8); } }
-}
-.jv-nome { font: 700 22px/1.1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .18em; color: #e7fbff; margin: 0; }
-.jv-estado { font-size: 13px; color: #a9c7d6; display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; }
-.jv-ponto { width: 8px; height: 8px; border-radius: 50%; background: #34d399; box-shadow: 0 0 10px #34d399; display: inline-block; }
+.jv-bloco { background: radial-gradient(120% 80% at 50% 0%, rgba(59,130,246,.14), transparent 60%), var(--jv-fundo); border: 1px solid var(--jv-linha); border-radius: 18px; padding: 18px; min-width: 0; }
 .jv-hud { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
 .jv-hud div { border: 1px solid var(--jv-linha); border-radius: 12px; padding: 10px; text-align: left; background: rgba(7,11,24,.6); }
 .jv-hud small { display: block; font-size: 11px; color: #a9c7d6; text-transform: none; }
 .jv-hud strong { display: block; font: 700 17px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; color: #e7fbff; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .jv-hud span { font-size: 11px; color: #8fb3c4; }
-.jv-chat { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; height: min(78vh, 760px); gap: 12px; padding: 0; overflow: hidden; }
-.jv-msgs { overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 10px; scroll-behavior: smooth; }
-.jv-m { max-width: 86%; padding: 11px 14px; border-radius: 14px; font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-.jv-m.dono { align-self: flex-end; background: rgba(59,130,246,.22); border: 1px solid rgba(59,130,246,.45); color: #eef4ff; }
-.jv-m.jarvis { align-self: flex-start; background: rgba(94,231,255,.07); border: 1px solid var(--jv-linha); color: #e7fbff; }
-.jv-m .fonte { display: block; font-size: 11px; color: #8fb3c4; margin-top: 6px; }
-.jv-card { margin-top: 10px; border-top: 1px solid var(--jv-linha); padding-top: 8px; }
-.jv-card b { display: block; font-size: 12px; color: var(--jv-c); letter-spacing: .04em; margin-bottom: 4px; }
-.jv-card ul { margin: 0; padding-left: 16px; display: grid; gap: 4px; white-space: normal; } .jv-card a { color: #bfeeff; }
-.jv-entrada { border-top: 1px solid var(--jv-linha); padding: 12px; display: grid; gap: 10px; background: rgba(7,11,24,.85); }
-.jv-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
-.jv-chips button { flex: none; border: 1px solid var(--jv-linha); background: transparent; color: #cfefff; border-radius: 999px; padding: 7px 12px; font: inherit; font-size: 13px; cursor: pointer; min-height: 36px; }
-.jv-linha { display: flex; gap: 8px; }
-.jv-linha input { flex: 1; min-width: 0; background: #0b1226; color: #eef4ff; border: 1px solid var(--jv-linha); border-radius: 12px; padding: 12px 14px; font: inherit; font-size: 15px; min-height: 48px; }
-.jv-linha input:focus { outline: none; border-color: var(--jv-c); box-shadow: 0 0 0 3px rgba(94,231,255,.2); }
-.jv-bt { min-width: 48px; min-height: 48px; border-radius: 12px; border: 1px solid var(--jv-linha); background: rgba(94,231,255,.1); color: #e7fbff; font: inherit; font-weight: 700; cursor: pointer; padding: 0 14px; }
-.jv-bt.mic[aria-pressed="true"] { background: #ef4444; border-color: #ef4444; }
-.jv-bt:focus-visible, .jv-chips button:focus-visible, .jv-abas a:focus-visible { outline: 3px solid var(--jv-c); outline-offset: 2px; }
-.jv-bt:disabled { opacity: .5; }
+.jv-abas a:focus-visible { outline: 3px solid var(--jv-c); outline-offset: 2px; }
 .jv-bloco h2 { margin: 0 0 6px; font-size: 18px; color: #e7fbff; } .jv-bloco p { color: #a9c7d6; margin: 0 0 12px; }
 .jv-form { display: grid; gap: 12px; max-width: 640px; } .jv-form label { display: grid; gap: 4px; font-size: 13px; color: #a9c7d6; }
 .jv-funil { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; } .jv-funil-rot { display: flex; justify-content: space-between; gap: 8px; color: #e7fbff; font-size: 14px; }
@@ -226,14 +198,6 @@ $hud = $n ? [
 .jv-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .jv-lista li { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; border: 1px solid var(--jv-linha); border-radius: 10px; padding: 10px 12px; color: #e7fbff; font-size: 14px; }
 .jv-lista small { color: #8fb3c4; display: block; } .jv-lista form { flex: none; } .jv-lista .btn-sm { min-height: 44px; padding: 8px 14px; font-size: 13px; }
-@media (max-width: 640px) {
-  .jv-nucleo { grid-template-columns: 96px minmax(0, 1fr); justify-items: start; text-align: left; gap: 10px 14px; padding: 14px; }
-  .jv-anel { width: 96px; grid-row: span 3; } .jv-anel .a2 { inset: 9px; } .jv-anel .a3 { inset: 19px; } .jv-anel b { width: 38px; }
-  .jv-nome { font-size: 18px; align-self: end; } .jv-estado { justify-content: flex-start; font-size: 12px; }
-  .jv-hud { grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-  .jv-hud div { padding: 8px; } .jv-hud strong { font-size: 14px; } .jv-hud span { display: none; }
-  .jv-chat { height: 72vh; } .jv-m { max-width: 94%; }
-}
 .jv-dois { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
 </style>
 </head>
@@ -250,29 +214,62 @@ $hud = $n ? [
 <?php if (!$pronto): ?>
     <div class="vazio-box"><h2>Preparando…</h2><p>O banco está sendo atualizado. Recarregue em alguns segundos.</p></div>
 <?php elseif ($aba === 'conversa'): ?>
-    <div class="jv-grade">
-        <section class="jv-nucleo" aria-label="Estado do assistente">
-            <div class="jv-anel" id="jvAnel" aria-hidden="true"><i class="a1"></i><i class="a2"></i><i class="a3"></i><b></b></div>
-            <p class="jv-nome"><?= e(mb_strtoupper($p['nome'])) ?></p>
-            <div class="jv-estado"><span class="jv-ponto" aria-hidden="true"></span><span id="jvEstado">Online</span></div>
-            <div class="jv-estado"><?= $iaOk ? 'IA disponível · ' . jarvis_uso_hoje() . '/' . (int)$p['limite_ia_dia'] . ' hoje' : 'IA em pausa · comandos sem IA ativos' ?></div>
-            <div class="jv-hud" aria-label="Números de agora"><?php foreach ($hud as [$r, $v, $s]): ?><div><small><?= e($r) ?></small><strong><?= e((string)$v) ?></strong><span><?= e($s) ?></span></div><?php endforeach; ?></div>
-        </section>
-        <section class="jv-chat" aria-label="Conversa com <?= e($p['nome']) ?>">
-            <div class="jv-msgs" id="jvMsgs" aria-live="polite"></div>
-            <form class="jv-entrada" id="jvForm" autocomplete="off">
-                <div class="jv-chips" aria-label="Pedidos rápidos">
-                    <?php foreach (['Como estamos?', 'O que tem para aprovar?', 'Radar de hoje', 'O que funcionou?', 'Leads quentes', 'Quem cobrar?', 'Quanto entrou este mês?', 'Clientes em risco', 'Ajuda'] as $c): ?><button type="button" data-cmd="<?= e($c) ?>"><?= e($c) ?></button><?php endforeach; ?>
+    <section class="jvz" id="jvz" data-estado="parado" aria-label="Conversa por voz com <?= e($p['nome']) ?>">
+        <div class="jvz-topo">
+            <div class="jvz-status"><span class="pt" aria-hidden="true"></span><span>ONLINE</span><span class="ia"><?= $iaOk ? 'IA disponível · ' . jarvis_uso_hoje() . '/' . (int)$p['limite_ia_dia'] . ' hoje' : 'IA em pausa · comandos sem IA ativos' ?></span></div>
+            <div class="jvz-ferr">
+                <button class="jvz-ico" type="button" id="jvzVoz" aria-pressed="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg><span class="rot">Voz</span><span class="sr-only"> (resposta falada)</span></button>
+                <button class="jvz-ico" type="button" id="jvzContinua" aria-pressed="false" title="Depois de responder, ele já volta a ouvir"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg><span class="rot">Conversa contínua</span></button>
+                <button class="jvz-ico" type="button" id="jvzRegistroBt" aria-expanded="false" aria-controls="jvzRegistro"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span class="rot">Registro</span><span class="sr-only"> da conversa</span></button>
+                <button class="jvz-ico" type="button" id="jvzTela" title="Tela cheia"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg><span class="sr-only">Tela cheia</span></button>
+            </div>
+        </div>
+        <div class="jvz-palco">
+            <div class="jvz-lado esq" id="jvzEsq">
+                <div class="jvz-painel"><h3>AGORA</h3><div class="jvz-num"><?php foreach ($hud as [$r, $v, $sub]): ?><div><small><?= e($r) ?></small><strong><?= e((string)$v) ?></strong><span><?= e($sub) ?></span></div><?php endforeach; ?></div></div>
+            </div>
+            <div class="jvz-centro">
+                <button class="jvz-nucleo" type="button" id="jvzNucleo" aria-label="Tocar para falar com <?= e($p['nome']) ?>"><canvas id="jvzOnda" aria-hidden="true"></canvas><i class="r1"></i><i class="r2"></i><i class="r3"></i><i class="r4"></i><b></b></button>
+                <p class="jvz-nome"><?= e(mb_strtoupper($p['nome'])) ?></p>
+                <div class="jvz-estado" id="jvzEstado" aria-live="polite">EM ESPERA</div>
+                <div class="jvz-legenda">
+                    <div class="jvz-voce" id="jvzVoce"></div>
+                    <div class="jvz-resp" id="jvzResp" aria-live="polite"></div>
+                    <div class="jvz-acao" id="jvzAcao" hidden><button type="button" id="jvzSim">Sim</button><button type="button" class="nao" id="jvzNao">Agora não</button></div>
                 </div>
-                <div class="jv-linha">
-                    <label class="sr-only" for="jvTexto">Fale com <?= e($p['nome']) ?></label>
-                    <input id="jvTexto" maxlength="2000" placeholder="Fale com <?= e($p['nome']) ?>… (ex.: como estamos?)">
-                    <button class="jv-bt mic" type="button" id="jvMic" aria-pressed="false" title="Falar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/></svg><span class="sr-only">Falar por voz</span></button>
-                    <button class="jv-bt" type="submit" id="jvEnviar">Enviar</button>
-                </div>
-            </form>
-        </section>
-    </div>
+            </div>
+            <div class="jvz-lado dir" id="jvzDir" aria-live="polite"></div>
+        </div>
+        <form class="jvz-base" id="jvzForm" autocomplete="off">
+            <div class="jvz-chips" aria-label="Pedidos rápidos">
+                <?php foreach (['Como estamos?', 'O que tem para aprovar?', 'Leads quentes', 'Quem cobrar?', 'Como está o dinheiro?', 'Radar de hoje', 'Clientes em risco', 'Ajuda'] as $c): ?><button type="button" data-cmd="<?= e($c) ?>"><?= e($c) ?></button><?php endforeach; ?>
+            </div>
+            <div class="jvz-linha">
+                <div class="jvz-digitar"><label class="sr-only" for="jvzTexto">Escreva para <?= e($p['nome']) ?></label>
+                    <input id="jvzTexto" maxlength="2000" placeholder="Ou escreva aqui…" enterkeyhint="send">
+                    <button class="jvz-ico" type="submit" title="Enviar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg><span class="sr-only">Enviar</span></button></div>
+                <button class="jvz-mic" type="button" id="jvzMic" aria-pressed="false"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/></svg><span class="sr-only">Falar com <?= e($p['nome']) ?></span></button>
+                <div class="jvz-dica">Segure <kbd>espaço</kbd> para falar · <kbd>Esc</kbd> interrompe</div>
+            </div>
+        </form>
+        <aside class="jvz-registro" id="jvzRegistro" aria-label="Registro da conversa">
+            <header><h2>REGISTRO</h2><button class="jvz-ico" type="button" id="jvzFechar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg><span class="sr-only">Fechar registro</span></button></header>
+            <div class="jvz-msgs" id="jvzMsgs"></div>
+            <div class="jvz-opcoes">
+                <label>Voz do <?= e($p['nome']) ?> neste aparelho<select id="jvzVozes"><option value="">Automática</option></select></label>
+                <label class="chk"><input type="checkbox" id="jvzAcordar"> Chamar dizendo "<?= e($p['nome']) ?>" (escuta enquanto esta tela estiver aberta)</label>
+                <form method="post" onsubmit="return confirm('Apagar toda a conversa?')"><?= csrf_campo() ?><input type="hidden" name="acao" value="limpar_conversa"><button class="jvz-limpar" type="submit">Apagar a conversa</button></form>
+            </div>
+        </aside>
+        <div class="jvz-ativar" id="jvzAtivar">
+            <div class="caixa">
+                <div class="jvz-boot" id="jvzBoot" aria-hidden="true"></div>
+                <button class="jvz-ligar" type="button" id="jvzLigar">Ativar <?= e($p['nome']) ?></button>
+                <p>Ele te cumprimenta, conta o que importa hoje e conversa por voz.</p>
+                <button class="jvz-silencio" type="button" id="jvzMudo">Entrar sem som</button>
+            </div>
+        </div>
+    </section>
 <?php elseif ($aba === 'aprovacoes'): $pend = jarvis_acoes_pendentes(50); $feitas = jarvis_acoes_feitas(20); $stRot = ['executada' => 'Enviada', 'manual' => 'Link pronto', 'recusada' => 'Recusada', 'erro' => 'Falhou', 'executando' => 'Enviando…']; ?>
     <div class="jv-dois">
     <section class="jv-bloco">
@@ -610,87 +607,7 @@ document.getElementById('jvRadarAtualizar').addEventListener('click', function (
 <?php if ($pronto && $aba === 'conversa'): ?>
 <script type="application/json" id="jvCfg"><?= json_encode($cfgJs, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
 <script type="application/json" id="jvHist"><?= json_encode(array_map(fn($m) => ['papel' => $m['papel'], 'texto' => $m['texto'], 'fonte' => $m['fonte'], 'cartoes' => array_map(fn($c) => ['titulo' => (string)($c['titulo'] ?? ''), 'itens' => array_map(fn($i) => ['texto' => (string)($i['texto'] ?? ''), 'link' => jarvis_link_seguro($i['link'] ?? '')], (array)($c['itens'] ?? []))], (array)(json_decode((string)$m['dados'], true) ?: []))], $conversa), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
-<script>
-(function () {
-  'use strict';
-  var $ = function (id) { return document.getElementById(id); };
-  var CSRF = document.querySelector('meta[name="csrf-token"]').content;
-  var CFG = JSON.parse($('jvCfg').textContent), msgs = $('jvMsgs'), anel = $('jvAnel'), ocupado = false;
-
-  // Mensagens: tudo como TEXTO (textContent); links só os que o servidor validou (telas do admin)
-  function addMsg(papel, texto, fonte, cartoes) {
-    var d = document.createElement('div'); d.className = 'jv-m ' + papel; d.textContent = texto;
-    (cartoes || []).forEach(function (c) {
-      if (!c.itens || !c.itens.length) return;
-      var box = document.createElement('div'); box.className = 'jv-card';
-      var b = document.createElement('b'); b.textContent = c.titulo || ''; box.appendChild(b);
-      var ul = document.createElement('ul');
-      c.itens.forEach(function (i) {
-        var li = document.createElement('li');
-        if (i.link) { var a = document.createElement('a'); a.href = i.link; a.textContent = i.texto; li.appendChild(a); } else li.textContent = i.texto;
-        ul.appendChild(li);
-      });
-      box.appendChild(ul); d.appendChild(box);
-    });
-    if (papel === 'jarvis' && fonte) { var f = document.createElement('span'); f.className = 'fonte'; f.textContent = fonte === 'ia' ? 'respondido com IA' : 'sem IA · dados da plataforma'; d.appendChild(f); }
-    msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight;
-  }
-  JSON.parse($('jvHist').textContent).forEach(function (m) { addMsg(m.papel === 'dono' ? 'dono' : 'jarvis', m.texto, m.papel === 'jarvis' ? m.fonte : '', m.cartoes); });
-  if (!msgs.children.length) addMsg('jarvis', 'Olá, ' + CFG.tratamento + '. Sou ' + CFG.nome + '. Pergunte "como estamos?" ou diga "ajuda".', 'regra');
-
-  // ---- voz de resposta (navegador, sem custo) ----
-  var vozes = [];
-  function carregarVozes() { try { vozes = speechSynthesis.getVoices().filter(function (v) { return /^pt(-|_)?BR/i.test(v.lang); }); } catch (e) {} }
-  if ('speechSynthesis' in window) { carregarVozes(); speechSynthesis.onvoiceschanged = carregarVozes; }
-  function falar(texto) {
-    if (!texto || !('speechSynthesis' in window)) return;
-    try {
-      speechSynthesis.cancel();
-      var u = new SpeechSynthesisUtterance(texto.replace(/[•*#_]/g, ' ').slice(0, 900));
-      u.lang = 'pt-BR'; u.rate = CFG.velocidade || 1; if (vozes[0]) u.voice = vozes[0];
-      u.onstart = function () { anel.classList.add('ativo'); }; u.onend = u.onerror = function () { anel.classList.remove('ativo'); };
-      speechSynthesis.speak(u);
-    } catch (e) {}
-  }
-
-  function enviar(texto, porVoz) {
-    texto = (texto || '').trim(); if (!texto || ocupado) return;
-    ocupado = true; $('jvEnviar').disabled = true; anel.classList.add('ativo'); $('jvEstado').textContent = 'Pensando…';
-    addMsg('dono', texto); $('jvTexto').value = '';
-    var fd = new FormData(); fd.append('csrf_token', CSRF); fd.append('acao', 'falar'); fd.append('texto', texto); fd.append('voz', porVoz ? '1' : '0');
-    fetch('jarvis.php', { method: 'POST', body: fd, headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' } })
-      .then(function (r) { return r.json(); }).catch(function () { return { ok: false, erro: 'Sem conexão. Tente de novo.' }; })
-      .then(function (r) {
-        ocupado = false; $('jvEnviar').disabled = false; anel.classList.remove('ativo'); $('jvEstado').textContent = 'Online';
-        if (!r.ok) { addMsg('jarvis', r.erro || 'Algo deu errado.', ''); return; }
-        addMsg('jarvis', r.texto, r.fonte, r.cartoes);
-        if (r.falar) falar(r.falar);
-      });
-  }
-  $('jvForm').addEventListener('submit', function (e) { e.preventDefault(); enviar($('jvTexto').value, false); });
-  [].forEach.call(document.querySelectorAll('[data-cmd]'), function (b) { b.addEventListener('click', function () { enviar(b.getAttribute('data-cmd'), false); }); });
-
-  // ---- voz de entrada (reconhecimento de fala do navegador; Chrome/Edge/Android) ----
-  var Rec = window.SpeechRecognition || window.webkitSpeechRecognition, rec = null, ouvindo = false;
-  if (!Rec) { $('jvMic').disabled = true; $('jvMic').title = 'Este navegador não reconhece voz (use o Chrome)'; }
-  else {
-    rec = new Rec(); rec.lang = 'pt-BR'; rec.interimResults = true; rec.maxAlternatives = 1;
-    rec.onresult = function (e) {
-      var t = ''; for (var i = e.resultIndex; i < e.results.length; i++) t += e.results[i][0].transcript;
-      $('jvTexto').value = t;
-      if (e.results[e.results.length - 1].isFinal) { parar(); enviar(t, true); }
-    };
-    rec.onend = function () { parar(); };
-    rec.onerror = function (e) { parar(); if (e.error === 'not-allowed') addMsg('jarvis', 'Preciso de permissão para usar o microfone (cadeado na barra de endereço).', ''); };
-  }
-  function parar() { ouvindo = false; $('jvMic').setAttribute('aria-pressed', 'false'); $('jvEstado').textContent = 'Online'; anel.classList.remove('ativo'); }
-  $('jvMic').addEventListener('click', function () {
-    if (!rec) return;
-    if (ouvindo) { rec.stop(); return; }
-    try { if ('speechSynthesis' in window) speechSynthesis.cancel(); rec.start(); ouvindo = true; $('jvMic').setAttribute('aria-pressed', 'true'); $('jvEstado').textContent = 'Ouvindo…'; anel.classList.add('ativo'); } catch (e) { parar(); }
-  });
-})();
-</script>
+<script src="/assets/js/jarvis-voz.js?v=2"></script>
 <?php endif; ?>
 </body>
 </html>
