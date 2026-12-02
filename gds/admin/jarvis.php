@@ -5,6 +5,7 @@
 // ============================================================
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/jarvis.php';
+require_once __DIR__ . '/../includes/jarvis_radar.php';
 exigir_login('admin');
 gds_garantir_schema();
 $pronto = (bool)$pdo->query("SELECT to_regclass('public.jarvis_mensagens') IS NOT NULL")->fetchColumn();
@@ -22,8 +23,15 @@ if ($pronto && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ac
             case 'numeros':
                 $n = jarvis_numeros(); unset($n['_saude'], $n['_prev']);
                 responder_json(['ok' => true] + $n);
+            case 'radar_atualizar':
+                session_write_close(); @set_time_limit(90);
+                $c = jarvis_radar_coletar();
+                responder_json($c + ['resumo' => jarvis_radar_resumo()]);
             case 'ajustes':
                 jarvis_perfil_salvar($_POST);
+                $yt = trim((string)($_POST['jarvis_youtube_key'] ?? ''));
+                if (isset($_POST['limpar_youtube'])) set_config('jarvis_youtube_key', '');
+                elseif ($yt !== '' && preg_match('/^[A-Za-z0-9_\-]{20,60}$/', $yt)) set_config('jarvis_youtube_key', $yt);
                 flash('sucesso', 'Ajustes do assistente salvos.');
                 header('Location: jarvis.php?aba=ajustes'); exit;
             case 'esquecer':
@@ -45,7 +53,7 @@ if ($pronto && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ac
     }
 }
 
-$aba = in_array($_GET['aba'] ?? '', ['conversa', 'memoria', 'ajustes'], true) ? $_GET['aba'] : 'conversa';
+$aba = in_array($_GET['aba'] ?? '', ['conversa', 'radar', 'memoria', 'ajustes'], true) ? $_GET['aba'] : 'conversa';
 $p = jarvis_perfil();
 $n = $pronto ? jarvis_numeros() : [];
 $conversa = $pronto ? jarvis_conversa(40) : [];
@@ -139,7 +147,7 @@ $hud = $n ? [
         <p class="subtitulo">Seu assistente: responde na hora pelos dados da plataforma e só usa IA quando precisa.</p></div></div>
     <?= flash_render() ?>
     <nav class="jv-abas" aria-label="Seções do assistente">
-        <?php foreach (['conversa' => 'Conversa', 'memoria' => 'Memória e histórico', 'ajustes' => 'Ajustes'] as $k => $rot): ?><a href="jarvis.php?aba=<?= $k ?>"<?= $k === $aba ? ' aria-current="page"' : '' ?>><?= e($rot) ?></a><?php endforeach; ?>
+        <?php foreach (['conversa' => 'Conversa', 'radar' => 'Radar de tendências', 'memoria' => 'Memória e histórico', 'ajustes' => 'Ajustes'] as $k => $rot): ?><a href="jarvis.php?aba=<?= $k ?>"<?= $k === $aba ? ' aria-current="page"' : '' ?>><?= e($rot) ?></a><?php endforeach; ?>
     </nav>
 <?php if (!$pronto): ?>
     <div class="vazio-box"><h2>Preparando…</h2><p>O banco está sendo atualizado. Recarregue em alguns segundos.</p></div>
@@ -156,7 +164,7 @@ $hud = $n ? [
             <div class="jv-msgs" id="jvMsgs" aria-live="polite"></div>
             <form class="jv-entrada" id="jvForm" autocomplete="off">
                 <div class="jv-chips" aria-label="Pedidos rápidos">
-                    <?php foreach (['Como estamos?', 'Leads quentes', 'Quem cobrar?', 'Quanto entrou este mês?', 'Clientes em risco', 'Ajuda'] as $c): ?><button type="button" data-cmd="<?= e($c) ?>"><?= e($c) ?></button><?php endforeach; ?>
+                    <?php foreach (['Como estamos?', 'Radar de hoje', 'Leads quentes', 'Quem cobrar?', 'Quanto entrou este mês?', 'Clientes em risco', 'Ajuda'] as $c): ?><button type="button" data-cmd="<?= e($c) ?>"><?= e($c) ?></button><?php endforeach; ?>
                 </div>
                 <div class="jv-linha">
                     <label class="sr-only" for="jvTexto">Fale com <?= e($p['nome']) ?></label>
@@ -167,6 +175,27 @@ $hud = $n ? [
             </form>
         </section>
     </div>
+<?php elseif ($aba === 'radar'): $filtro = (string)($_GET['nicho'] ?? ''); $tr = jarvis_radar_hoje(80, $filtro); $nomesNichos = array_column(jarvis_nichos(), 'nome'); $fonteRot = ['trends' => 'Google Trends', 'noticias' => 'Google Notícias', 'hn' => 'Hacker News', 'youtube' => 'YouTube']; ?>
+    <section class="jv-bloco">
+        <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">
+            <div><h2>Radar de tendências</h2><p>Fontes gratuitas, ranking por regras (sem IA). Última coleta: <?= e(get_config('jarvis_radar_ultima', '') ?: 'nunca') ?><?= $p['radar'] ? ' · resumo automático às ' . e($p['radar_hora']) : ' · resumo automático desligado' ?>.</p></div>
+            <button class="btn" type="button" id="jvRadarAtualizar">Atualizar agora</button>
+        </div>
+        <nav class="jv-abas" aria-label="Filtrar por nicho" style="margin:8px 0 14px">
+            <a href="jarvis.php?aba=radar"<?= $filtro === '' ? ' aria-current="page"' : '' ?>>Tudo</a>
+            <?php foreach ($nomesNichos as $nn): ?><a href="jarvis.php?aba=radar&amp;nicho=<?= e(rawurlencode($nn)) ?>"<?= $filtro === $nn ? ' aria-current="page"' : '' ?>><?= e($nn) ?></a><?php endforeach; ?>
+        </nav>
+        <p id="jvRadarMsg" aria-live="polite" style="min-height:1.2em"></p>
+        <?php if (!$tr): ?><p>Nenhuma tendência coletada ainda. Toque em "Atualizar agora".</p><?php else: ?>
+        <ul class="jv-lista">
+        <?php foreach ($tr as $t): ?>
+            <li><div><strong><?= $t['link'] ? '<a href="' . e($t['link']) . '" target="_blank" rel="noopener noreferrer" style="color:#e7fbff">' . e($t['titulo']) . '</a>' : e($t['titulo']) ?></strong>
+                <small><?= e($fonteRot[$t['fonte']] ?? $t['fonte']) ?> · <?= e($t['regiao'] === 'BR' ? 'Brasil' : 'Mundo') ?><?= $t['nicho'] ? ' · ' . e($t['nicho']) : '' ?><?= $t['volume'] ? ' · volume ' . e(number_format((int)$t['volume'], 0, ',', '.')) : '' ?></small>
+                <?php if ($t['ideia']): ?><small style="color:#bfeeff;margin-top:4px">💡 <?= e($t['ideia']) ?></small><?php endif; ?></div>
+                <span class="jv-pontos" title="Pontos do ranking" style="font:700 14px ui-monospace,monospace;color:var(--jv-c);white-space:nowrap"><?= (int)$t['pontos'] ?></span></li>
+        <?php endforeach; ?>
+        </ul><?php endif; ?>
+    </section>
 <?php elseif ($aba === 'memoria'): $mem = jarvis_memorias(100); $hist = $pdo->query("SELECT acao, detalhe, status, criado_em FROM jarvis_historico ORDER BY id DESC LIMIT 60")->fetchAll(); ?>
     <div class="jv-dois">
         <section class="jv-bloco"><h2>Memória</h2><p>O que <?= e($p['nome']) ?> sabe sobre você e o negócio. Também dá para dizer "lembre-se que …" na conversa.</p>
@@ -203,12 +232,37 @@ $hud = $n ? [
             </div>
             <label>Limite de chamadas de IA por dia<input type="number" name="limite_ia_dia" min="0" max="500" value="<?= (int)$p['limite_ia_dia'] ?>"></label>
             <p style="font-size:13px">IA configurada na plataforma: <strong><?= ia_configurada() ? 'sim' : 'não' ?></strong> (Admin → Configurações). Hoje: <?= jarvis_uso_hoje() ?> chamada(s).</p>
+            <span style="font-size:13px;color:#a9c7d6;margin-top:8px">Radar de tendências</span>
+            <label class="jv-check"><input type="checkbox" name="radar" value="1"<?= $p['radar'] ? ' checked' : '' ?>> Montar o radar todo dia</label>
+            <label>Horário do resumo da manhã<input type="time" name="radar_hora" value="<?= e($p['radar_hora']) ?>" required></label>
+            <label class="jv-check"><input type="checkbox" name="radar_whatsapp" value="1"<?= $p['radar_whatsapp'] ? ' checked' : '' ?>> Mandar o resumo no meu WhatsApp (o número de alertas da Prospecção/Marketing)</label>
+            <?php $ytSalvo = (string)get_config('jarvis_youtube_key', ''); ?>
+            <label>Chave do YouTube (opcional, gratuita — liga a fonte "YouTube em alta")<input type="password" name="jarvis_youtube_key" autocomplete="off" placeholder="<?= e($ytSalvo !== '' ? 'Salva: ' . substr($ytSalvo, 0, 4) . '••••••••' . substr($ytSalvo, -4) . ' — cole outra para trocar' : 'Cole a chave do Google Cloud (YouTube Data API v3)') ?>"></label>
+            <?php if ($ytSalvo !== ''): ?><label class="jv-check"><input type="checkbox" name="limpar_youtube" value="1"> Remover a chave do YouTube</label><?php endif; ?>
+            <span style="font-size:13px;color:#a9c7d6">Nichos que o radar vigia (até 6). Toque nas palavras ou acrescente as suas.</span>
+            <?php $nichosForm = jarvis_nichos(); if (count($nichosForm) < 6) $nichosForm[] = ['nome' => '', 'palavras' => '']; foreach ($nichosForm as $i => $ni): ?>
+            <div style="border:1px solid var(--jv-linha);border-radius:12px;padding:12px;display:grid;gap:8px">
+                <label>Nicho <?= $i + 1 ?><?= $ni['nome'] === '' ? ' (novo — opcional)' : '' ?><input type="text" name="nicho_nome[]" maxlength="40" value="<?= e($ni['nome']) ?>" placeholder="Ex.: Moda feminina"></label>
+                <input type="hidden" name="nicho_palavras[]" data-editor-chips data-novo="1" data-opcoes="<?= e(implode('|', array_filter(array_map('trim', explode(',', (string)$ni['palavras']))))) ?>" value="<?= e((string)$ni['palavras']) ?>">
+            </div>
+            <?php endforeach; ?>
             <button class="btn" type="submit">Salvar ajustes</button>
         </form>
     </section>
 <?php endif; ?>
 </main>
 </div>
+<?php if ($pronto && $aba === 'radar'): ?>
+<script>
+document.getElementById('jvRadarAtualizar').addEventListener('click', function () {
+  var b = this, msg = document.getElementById('jvRadarMsg'); b.disabled = true; msg.textContent = 'Coletando nas fontes gratuitas… (até 1 minuto)';
+  var fd = new FormData(); fd.append('csrf_token', document.querySelector('meta[name="csrf-token"]').content); fd.append('acao', 'radar_atualizar');
+  fetch('jarvis.php', { method: 'POST', body: fd, headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' } })
+    .then(function (r) { return r.json(); }).catch(function () { return { ok: false }; })
+    .then(function (r) { if (r.ok) { msg.textContent = r.itens + ' tendência(s) coletada(s). Atualizando…'; location.reload(); } else { b.disabled = false; msg.textContent = 'Não consegui coletar agora. Tente de novo.'; } });
+});
+</script>
+<?php endif; ?>
 <?php if ($pronto && $aba === 'conversa'): ?>
 <script type="application/json" id="jvCfg"><?= json_encode($cfgJs, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
 <script type="application/json" id="jvHist"><?= json_encode(array_map(fn($m) => ['papel' => $m['papel'], 'texto' => $m['texto'], 'fonte' => $m['fonte'], 'cartoes' => array_map(fn($c) => ['titulo' => (string)($c['titulo'] ?? ''), 'itens' => array_map(fn($i) => ['texto' => (string)($i['texto'] ?? ''), 'link' => jarvis_link_seguro($i['link'] ?? '')], (array)($c['itens'] ?? []))], (array)(json_decode((string)$m['dados'], true) ?: []))], $conversa), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>

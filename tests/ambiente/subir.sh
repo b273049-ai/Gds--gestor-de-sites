@@ -18,6 +18,8 @@ $PSQL -d "$GDS_DB_NAME" -f "$RAIZ/gds/sql/schema_postgres.sql" >/dev/null 2>&1
 for f in $(ls "$RAIZ"/gds/sql/adicional_*.sql | grep -v criacao_site | sort -t_ -k2 -n); do $PSQL -d "$GDS_DB_NAME" -f "$f" >/dev/null 2>&1 || true; done
 $PSQL -d "$GDS_DB_NAME" -f "$RAIZ/gds/sql/adicional_criacao_site.sql" >/dev/null 2>&1 || true
 pkill -f "php -S 127.0.0.1:$GDS_TESTE_PORTA" 2>/dev/null || true
+pkill -f "mock_fontes.cjs" 2>/dev/null || true
+( exec setsid node "$AQUI/mock_fontes.cjs" ) > /tmp/gds_teste_mock.log 2>&1 < /dev/null &
 ( cd "$RAIZ/gds" && PHP_CLI_SERVER_WORKERS=4 exec setsid php -S 127.0.0.1:$GDS_TESTE_PORTA "$AQUI/router.php" ) > /tmp/gds_teste_php.log 2>&1 < /dev/null &
 sleep 1
 php "$AQUI/semear.php"

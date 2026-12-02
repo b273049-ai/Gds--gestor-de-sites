@@ -186,7 +186,8 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     sql("INSERT INTO jarvis_memoria (texto) VALUES ('<img src=x onerror=\"window.__xss=''jarvis-mem''\">')");
     sql("INSERT INTO jarvis_mensagens (papel, texto, dados) VALUES ('jarvis', '<img src=x onerror=\"window.__xss=''jarvis-msg''\">', '[{\"titulo\":\"<b>t</b>\",\"itens\":[{\"texto\":\"<img src=x onerror=window.__xss=1>\",\"link\":\"javascript:window.__xss=2\"}]}]')");
     const ctx = await br.newContext(); const pg = await login(ctx, FIX.admin.email); const exec = [];
-    for (const u of ['/admin/jarvis.php', '/admin/jarvis.php?aba=memoria']) { await pg.goto(BASE + u); await pg.waitForTimeout(400); const x = await pg.evaluate(() => window.__xss); if (x) exec.push(u + ' ' + x); }
+    sql("INSERT INTO jarvis_trends (fonte, titulo, termo, link, nicho, ideia) VALUES ('trends', '<img src=x onerror=\"window.__xss=''radar''\">', 'xss radar', 'https://exemplo.com', NULL, '<img src=x onerror=window.__xss=3>')");
+    for (const u of ['/admin/jarvis.php', '/admin/jarvis.php?aba=memoria', '/admin/jarvis.php?aba=radar']) { await pg.goto(BASE + u); await pg.waitForTimeout(400); const x = await pg.evaluate(() => window.__xss); if (x) exec.push(u + ' ' + x); }
     const hrefJs = await pg.$$eval('a[href^="javascript"]', a => a.length); await ctx.close();
     exigir(!exec.length && !hrefJs, 'XSS no Jarvis: ' + exec.join(', ') + (hrefJs ? ' + link javascript:' : ''));
   });

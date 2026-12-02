@@ -30,7 +30,11 @@ function jarvis_perfil() {
         'velocidade' => 1.0,
         'ia' => 'auto',                            // auto (só quando as regras não resolvem) | nunca
         'limite_ia_dia' => 30,
-    ], array_intersect_key($salvo, array_flip(['nome', 'tratamento', 'personalidade', 'voz', 'voz_sempre', 'velocidade', 'ia', 'limite_ia_dia'])));
+        'radar' => true,                           // radar de tendências diário (etapa 2)
+        'radar_hora' => '07:30',
+        'radar_whatsapp' => true,                  // manda o resumo da manhã no WhatsApp de alertas
+        'nichos' => null,                          // null = nichos padrão (JARVIS_NICHOS_PADRAO)
+    ], array_intersect_key($salvo, array_flip(['nome', 'tratamento', 'personalidade', 'voz', 'voz_sempre', 'velocidade', 'ia', 'limite_ia_dia', 'radar', 'radar_hora', 'radar_whatsapp', 'nichos'])));
 }
 
 function jarvis_perfil_salvar($dados) {
@@ -44,10 +48,26 @@ function jarvis_perfil_salvar($dados) {
         'velocidade' => max(0.7, min(1.4, round((float)($dados['velocidade'] ?? $atual['velocidade']), 1))),
         'ia' => ($dados['ia'] ?? $atual['ia']) === 'nunca' ? 'nunca' : 'auto',
         'limite_ia_dia' => max(0, min(500, (int)($dados['limite_ia_dia'] ?? $atual['limite_ia_dia']))),
+        'radar' => array_key_exists('radar_hora', $dados) ? !empty($dados['radar']) : $atual['radar'],
+        'radar_hora' => preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', (string)($dados['radar_hora'] ?? '')) ? $dados['radar_hora'] : $atual['radar_hora'],
+        'radar_whatsapp' => array_key_exists('radar_hora', $dados) ? !empty($dados['radar_whatsapp']) : $atual['radar_whatsapp'],
+        'nichos' => array_key_exists('nicho_nome', $dados) ? jarvis_nichos_normalizar((array)$dados['nicho_nome'], (array)($dados['nicho_palavras'] ?? [])) : $atual['nichos'],
     ];
     set_config('jarvis_perfil', json_encode($novo, JSON_UNESCAPED_UNICODE));
     jarvis_registrar('ajustes', 'Perfil do assistente atualizado.');
     return $novo;
+}
+
+// Nichos vindos do formulário (nome + palavras escolhidas nos botões); no máximo 6, cada um com até 30 palavras
+function jarvis_nichos_normalizar($nomes, $palavras) {
+    $out = [];
+    foreach ($nomes as $i => $nome) {
+        $nome = mb_substr(trim(strip_tags((string)$nome)), 0, 40);
+        $pal = array_slice(array_values(array_unique(array_filter(array_map(fn($w) => mb_substr(trim(strip_tags($w)), 0, 40), explode(',', (string)($palavras[$i] ?? '')))))), 0, 30);
+        if ($nome !== '' && $pal) $out[] = ['nome' => $nome, 'palavras' => implode(', ', $pal)];
+        if (count($out) >= 6) break;
+    }
+    return $out ?: null;
 }
 
 // ---------- personalidade (frases sem IA) ----------
@@ -165,6 +185,7 @@ function jarvis_comandos() {
         ['ajustar_nome', '/^(me|pode me) cham(e|ar) de (.{2,40})$/u', 'jarvis_cmd_ajustar_tratamento'],
         ['lembrar', '/^(lembre(-| )se|lembra|anota|anote|guarda|guarde|memoriza|memorize)( que| isso:?|:)? (.{3,500})$/u', 'jarvis_cmd_lembrar'],
         ['memorias', '/(o que (voce )?sabe (sobre mim|de mim)|suas memorias|minhas preferencias|o que voce lembra)/u', 'jarvis_cmd_memorias'],
+        ['radar', '/(radar|tendencia|trend|em alta|bombando|viral|o que (esta|ta) (rolando|em alta)|ideia(s)? de (post|conteudo|video))/u', 'jarvis_cmd_radar'],
         ['cobrar', '/(cobrar|cobranca|atrasad|inadimpl|devendo|quem (nao )?pagou|mensalidade)/u', 'jarvis_cmd_cobrar'],
         ['leads', '/(lead|quente|quem (eu )?(devo )?chamar|prospec|vender hoje|oportunidade)/u', 'jarvis_cmd_leads'],
         ['risco', '/(risco|cancelar|cancelamento|churn|sumid|clientes? (em|com) problema)/u', 'jarvis_cmd_risco'],
@@ -208,7 +229,7 @@ function jarvis_cmd_ajuda($m, $orig) {
     $p = jarvis_perfil();
     $linhas = ['"Como estamos?" — resumo do dia com o que fazer primeiro', '"Quanto entrou este mês?" — receita, recorrente e previsão',
         '"Quem eu preciso cobrar?" — mensalidades atrasadas', '"Leads quentes" — quem chamar agora', '"Clientes em risco" — quem pode cancelar',
-        '"Sites em rascunho" — clientes pagando sem site no ar', '"Como está o WhatsApp?"', '"Lembre-se que …" — eu guardo na memória',
+        '"Sites em rascunho" — clientes pagando sem site no ar', '"Radar" / "o que está em alta?" — tendências do dia com ideia de conteúdo', '"Como está o WhatsApp?"', '"Lembre-se que …" — eu guardo na memória',
         '"O que você sabe sobre mim?"', '"Me chame de …" — muda como eu te chamo'];
     return ['texto' => jarvis_frase('ok') . ' Estes comandos funcionam sem IA, na hora:' . "\n• " . implode("\n• ", $linhas)
         . (jarvis_ia_disponivel() ? "\nPara o resto, uso a IA (" . jarvis_uso_hoje() . '/' . $p['limite_ia_dia'] . ' hoje).' : "\nA IA está desligada ou o limite de hoje acabou, então fico nos comandos acima."),
@@ -235,6 +256,15 @@ function jarvis_cmd_dinheiro($m, $orig) {
         ['texto' => 'Recorrente (MRR): ' . jarvis_dinheiro($n['mrr']), 'link' => 'relatorios.php'],
         ['texto' => 'Previsão 30 dias: ' . jarvis_dinheiro($n['previsao_30']), 'link' => 'index.php'],
         ['texto' => 'Atrasado: ' . jarvis_dinheiro($n['atrasadas_valor']) . ' (' . $n['atrasadas'] . ')', 'link' => 'financeiro.php']]]]];
+}
+
+function jarvis_cmd_radar($m, $orig) {
+    require_once __DIR__ . '/jarvis_radar.php';
+    if (!jarvis_radar_hoje(1)) {
+        $c = jarvis_radar_coletar();
+        if (!$c['itens']) return ['texto' => 'Não consegui falar com as fontes de tendência agora, ' . jarvis_perfil()['tratamento'] . '. Tente de novo em alguns minutos.'];
+    }
+    return jarvis_radar_resumo();
 }
 
 function jarvis_cmd_cobrar($m, $orig) {

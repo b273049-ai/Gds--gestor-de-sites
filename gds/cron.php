@@ -47,4 +47,6 @@ try { require_once __DIR__ . '/includes/recursos_site.php'; $res += aniv_rotina(
 try { require_once __DIR__ . '/includes/site_eventos.php'; $res['site_eventos'] = site_eventos_descarregar(); } catch (Throwable $e) { $res['site_eventos'] = 'erro'; }
 // Visitas das prévias que foram contadas em arquivo (página servida do cache) vão para o banco
 try { $res['previa_visitas'] = prosp_previa_descarregar_visitas(); } catch (Throwable $e) { $res['previa_visitas'] = 'erro'; }
+// Jarvis: radar de tendências e resumo da manhã (uma vez por dia, no horário escolhido em Jarvis → Ajustes)
+try { require_once __DIR__ . '/includes/jarvis_radar.php'; $res += jarvis_radar_rotina(); } catch (Throwable $e) { $res['jarvis_radar'] = 'erro'; }
 echo json_encode($res);

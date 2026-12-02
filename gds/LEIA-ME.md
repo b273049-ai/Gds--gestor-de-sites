@@ -370,7 +370,19 @@ falada, sem custo; funciona no Chrome e no Android). Princípio: **sem IA primei
   - IA "só quando precisar" ou "nunca", com limite de chamadas por dia.
 - **IA:** só é usada no que os comandos não cobrem e dentro do limite. Quando o limite acaba, ele continua
   funcionando pelos comandos e avisa.
-- Próximas etapas (radar de tendências diário, roteiros, ações com aprovação, aprendizado, áudio no WhatsApp,
+- **Radar de tendências (etapa 2, migração 51), sem IA e sem custo:**
+  - Fontes: Google Trends (Brasil e EUA), Google Notícias (uma busca por nicho, montada a partir das palavras do
+    nicho), Hacker News (IA e tecnologia) e YouTube em alta no Brasil (opcional, com chave gratuita do Google Cloud
+    em Jarvis → Ajustes). O Reddit bloqueia servidores e não é usado.
+  - Ranking por regras: afinidade com os nichos, volume, mesmo assunto em várias fontes e novidade. O que está
+    fora dos nichos aparece depois.
+  - Cada tendência vem com uma ideia de conteúdo (Reels, Stories ou Carrossel).
+  - Aba **Radar de tendências**: filtro por nicho e botão "Atualizar agora".
+  - Comando "radar" ou "o que está em alta?" na conversa.
+  - **Resumo da manhã:** todo dia no horário escolhido (padrão 7h30), pelo `cron.php`. Vai para a conversa e para
+    o WhatsApp de alertas.
+  - Os nichos são editáveis em Ajustes (nome + palavras em botões, até 6).
+- Próximas etapas (roteiros, ações com aprovação, aprendizado, áudio no WhatsApp,
   concorrentes): `docs/jarvis/BRIEFING.md`.
 
 ## Inteligência Comercial (Admin → Inteligência Comercial, migração 48)

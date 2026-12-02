@@ -67,7 +67,7 @@
    - roteador "sem IA primeiro";
    - comandos fixos do negócio;
    - chat no painel com voz do navegador.
-2. **Radar diário gratuito:**
+2. ✅ **Radar diário gratuito** (entregue em 2026-12-02; o Reddit ficou de fora porque bloqueia servidores com 403/429):
    - coletores (Trends, YouTube, Notícias, Reddit, HN);
    - ranking por regras;
    - resumo da manhã no WhatsApp.

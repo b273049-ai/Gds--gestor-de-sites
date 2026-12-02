@@ -110,6 +110,50 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     sql("DELETE FROM configuracoes WHERE chave='jarvis_perfil'");
   });
 
+  console.log('== Jarvis: radar de tendências (fontes simuladas) ==');
+  await teste('jarvis', 'radar coleta as fontes gratuitas, ranqueia por nicho (sem IA) e responde ao comando "radar"', async () => {
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('jarvis_youtube_key', 'AIzaTESTE_chave_de_teste_123456') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor");
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php?aba=radar');
+    const r = await (await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'radar_atualizar' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+    exigir(r.ok && r.itens >= 8, 'coleta falhou: ' + JSON.stringify(r).slice(0, 200));
+    exigir(r.fontes.trends_BR >= 3 && r.fontes.trends_US >= 3 && r.fontes.noticias >= 2 && r.fontes.hn === 1 && r.fontes.youtube === 1, 'fontes: ' + JSON.stringify(r.fontes));
+    const top = sql("SELECT titulo || ' | ' || COALESCE(nicho,'-') FROM jarvis_trends ORDER BY pontos DESC LIMIT 1");
+    exigir(/instagram/i.test(top) && /Marketing/.test(top), 'o assunto do nicho deveria liderar: ' + top);
+    exigir(sql("SELECT COALESCE(nicho,'-') FROM jarvis_trends WHERE titulo LIKE 'final do campeonato%'") === '-', 'futebol não deveria cair num nicho');
+    exigir(sql("SELECT count(*) FROM jarvis_trends WHERE link LIKE 'javascript%'") === '0', 'link javascript: gravado');
+    exigir(sql("SELECT count(*) FROM jarvis_trends WHERE titulo = 'Pequenos negócios apostam em vendas pelo WhatsApp'") === '1', 'nome do jornal (com hífen) ficou no título');
+    exigir(!/root:/.test(sql("SELECT string_agg(titulo, ' ') FROM jarvis_trends")), 'XXE: arquivo do servidor entrou no título');
+    const c = await (await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'falar', texto: 'o que está em alta hoje?' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+    exigir(c.intencao === 'radar' && c.fonte === 'regra' && /Radar de hoje/.test(c.texto) && c.cartoes.length >= 1, 'comando radar: ' + JSON.stringify(c).slice(0, 200));
+    const h = await (await ad.get('/admin/jarvis.php?aba=radar')).text(); exigir(!ERRO_PHP.test(h) && /novo algoritmo do instagram/.test(h), 'aba Radar não mostrou');
+  });
+  await teste('jarvis', 'rotina da manhã: respeita o horário, roda uma vez por dia e guarda o resumo na conversa', async () => {
+    sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_radar_dia')");
+    sql(`INSERT INTO configuracoes (chave, valor) VALUES ('jarvis_perfil', '{"radar":true,"radar_hora":"23:59","radar_whatsapp":false}') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor`);
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('cron_chave', 'chave-teste-cron') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor");
+    const ctx = await L.request.newContext({ baseURL: BASE });
+    const cron = async () => JSON.parse(await (await ctx.get('/cron.php?chave=chave-teste-cron')).text()).jarvis_radar;
+    const agora = new Date(); const hhmm = n => String(n).padStart(2, '0');
+    let r = await cron(); exigir(typeof r === 'string' && /aguardando/.test(r), 'rodou antes do horário: ' + JSON.stringify(r));
+    sql(`UPDATE configuracoes SET valor='{"radar":true,"radar_hora":"00:00","radar_whatsapp":false}' WHERE chave='jarvis_perfil'`);
+    const antes = +sql("SELECT count(*) FROM jarvis_mensagens WHERE intencao='radar'");
+    r = await cron(); exigir(r && r.itens >= 8, 'não rodou no horário: ' + JSON.stringify(r));
+    exigir(+sql("SELECT count(*) FROM jarvis_mensagens WHERE intencao='radar'") === antes + 1, 'resumo não foi para a conversa');
+    r = await cron(); exigir(r === 'feito hoje', 'rodou duas vezes no mesmo dia: ' + JSON.stringify(r));
+    sql("DELETE FROM configuracoes WHERE chave='jarvis_perfil'");
+  });
+  await teste('jarvis', 'ajustes do radar: horário, nichos por botões e chave do YouTube mascarada', async () => {
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php?aba=ajustes');
+    await ad.post('/admin/jarvis.php', { multipart: { csrf_token: t, acao: 'ajustes', nome: 'Jarvis', tratamento: 'chefe', personalidade: 'parceiro', radar: '1', radar_hora: '06:45', radar_whatsapp: '1', velocidade: '1', ia: 'auto', limite_ia_dia: '10',
+      'nicho_nome[]': 'Moda feminina', 'nicho_palavras[]': 'moda, vestido, look do dia', jarvis_youtube_key: 'AIzaNOVA_chave_teste_9876543210' } });
+    const p = JSON.parse(sql("SELECT valor FROM configuracoes WHERE chave='jarvis_perfil'"));
+    exigir(p.radar_hora === '06:45' && p.radar === true && p.nichos && p.nichos[0].nome === 'Moda feminina' && /look do dia/.test(p.nichos[0].palavras), JSON.stringify(p));
+    exigir(sql("SELECT valor FROM configuracoes WHERE chave='jarvis_youtube_key'") === 'AIzaNOVA_chave_teste_9876543210', 'chave não salvou');
+    const h = await (await ad.get('/admin/jarvis.php?aba=ajustes')).text();
+    exigir(!h.includes('AIzaNOVA_chave_teste_9876543210') && /AIza••••••••3210/.test(h), 'chave do YouTube apareceu inteira na tela');
+    sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_perfil','jarvis_youtube_key')");
+  });
+
   console.log('== Prévia e Estúdio IA ==');
   const br = await L.chromium.launch();
   const login = async (ctx, email) => { const pg = await ctx.newPage(); await pg.goto(BASE + '/login.php'); await pg.fill('input[name=email]', email); await pg.fill('input[name=senha]', FIX.senha); await Promise.all([pg.waitForNavigation(), pg.click('button[type=submit]')]); return pg; };
