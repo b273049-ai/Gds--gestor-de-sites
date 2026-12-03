@@ -64,6 +64,6 @@ $hist = array_map(fn($m) => ['papel' => $m['papel'], 'texto' => (string)$m['text
 </div>
 <script type="application/json" id="jvCfg"><?= json_encode($cfgJs, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
 <script type="application/json" id="jvHist"><?= json_encode($hist, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
-<script src="/assets/js/jarvis-voz.js?v=3"></script>
+<script src="/assets/js/jarvis-voz.js?v=4"></script>
 </body>
 </html>

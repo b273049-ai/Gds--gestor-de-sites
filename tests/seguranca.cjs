@@ -195,7 +195,7 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     // vendedor pede para suspender, confirma e tenta consultar números da plataforma
     const v1 = await sessao(FIX.V1.email); const tv = await csrfDe(v1, '/vendedor/jarvis.php');
     const fv = async (texto) => (await v1.post('/vendedor/jarvis.php', { form: { csrf_token: tv, acao: 'falar', texto }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
-    for (const f of ['suspender a Empresa A Teste', 'sim', 'desfazer', 'abrir o financeiro', 'desliga o piloto automático', 'sim']) {
+    for (const f of ['suspender a Empresa A Teste', 'sim', 'desfazer', 'abrir o financeiro', 'desliga o piloto automático', 'sim', 'bloqueia a Empresa A Teste', 'sim', 'pausa o piloto', 'sim', 'leva eu pro financeiro']) {
       const r = await fv(f); exigir(!['poder', 'confirmar', 'consulta'].includes(r.intencao), `vendedor chegou aos poderes com "${f}": ${r.intencao}`);
     }
     for (const f of ['receita do mês passado por plano', 'clientes novos mês a mês este ano', 'comissões a pagar por vendedor']) {

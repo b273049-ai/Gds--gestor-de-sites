@@ -165,6 +165,35 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_perfil','jarvis_seguir','jarvis_desfazer','jarvis_atalhos','jarvis_lembretes')");
     return { detalhe: total + ' capacidades sem IA' };
   });
+  await teste('jarvis', 'entende a intenção, não a frase decorada: jeitos diferentes de pedir, "você quis dizer…?" e aprende no "sim"', async () => {
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('jarvis_perfil', '{\"ia\":\"nunca\"}') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor");
+    sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_seguir','jarvis_desfazer','jarvis_atalhos')");
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php');
+    const casos = [
+      ['pedi pra melhorar a voz', r => r.controle === 'voz_melhor'], ['sua voz tá muito robótica', r => r.controle === 'voz_melhor'], ['deixa a voz mais natural', r => r.controle === 'voz_melhor'],
+      ['arruma essa voz', r => r.controle === 'voz_melhor'], ['coloca uma voz de homem', r => r.controle === 'voz_trocar' && r.genero === 'm'], ['engrossa essa voz', r => r.controle === 'recarregar_cfg' && r.cfg.tom < 1],
+      ['tá falando muito rápido', r => /Velocidade/.test(r.texto) && r.cfg.velocidade < 1], ['como anda o negócio', r => r.intencao === 'resumo'], ['como tá a grana', r => r.intencao === 'dinheiro'],
+      ['tem algum interessado pra eu chamar?', r => r.intencao === 'leads'], ['algum cliente insatisfeito?', r => r.intencao === 'risco'], ['quem tá me devendo', r => r.intencao === 'cobrar'],
+      ['leva eu pro financeiro', r => r.abrir === 'financeiro.php'], ['me mostra o financeiro', r => r.abrir === 'financeiro.php'], ['abre aí a tela do whatsapp', r => r.abrir === 'whatsapp.php'],
+      ['tem algum feriado chegando?', r => r.intencao === 'utilitario'], ['para de enrolar', r => r.intencao === 'poder'], ['quais são suas funções', r => r.intencao === 'ajuda'],
+      ['bloqueia a Empresa A Teste', r => r.intencao === 'confirmar'], ['não', r => /Cancelado/.test(r.texto)],
+      ['estende o prazo da Empresa A Teste em 5 dias', r => r.intencao === 'confirmar'], ['não', r => /Cancelado/.test(r.texto)],
+      ['abacaxi voador', r => r.intencao === 'conversa'],
+    ];
+    const falhas = [];
+    for (const [f, ok] of casos) { const r = await jv(ad, t, f); if (!ok(r)) falhas.push(`${f} → ${r.intencao} ${(r.texto || '').slice(0, 80)}`); }
+    exigir(!falhas.length, falhas.join(' | '));
+    // dúvida: pergunta, "sim" faz e aprende; da próxima vez faz direto
+    let r = await jv(ad, t, 'quais os melhores contatos pra hoje'); exigir(r.intencao === 'sugestao' && /quis dizer "leads quentes"/.test(r.texto), 'não perguntou: ' + r.intencao + ' ' + r.texto);
+    r = await jv(ad, t, 'sim'); exigir(r.intencao === 'leads', '"sim" não fez o que sugeriu: ' + r.intencao);
+    r = await jv(ad, t, 'quais os melhores contatos pra hoje'); exigir(r.intencao === 'leads', 'não aprendeu a frase: ' + r.intencao);
+    r = await jv(ad, t, 'quero ver a tela de vendedores'); exigir(r.abrir === 'vendedores.php', 'não abriu vendedores');
+    // ação nunca roda direto pela semelhança: continua pedindo o "sim" da ação
+    exigir(sql(`SELECT status FROM empresas WHERE id=${FIX.A.empresa_id}`) === 'ativo', 'empresa mudou sem confirmação');
+    exigir(+sql("SELECT COALESCE(SUM(chamadas),0) FROM jarvis_uso_ia") === 0, 'gastou IA');
+    sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_perfil','jarvis_seguir','jarvis_desfazer','jarvis_atalhos')");
+    return { detalhe: casos.length + ' jeitos de pedir' };
+  });
 
   console.log('== Jarvis: radar de tendências (fontes simuladas) ==');
   await teste('jarvis', 'radar coleta as fontes gratuitas, ranqueia por nicho (sem IA) e responde ao comando "radar"', async () => {

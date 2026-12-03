@@ -239,6 +239,8 @@ function jarvis_responder($entrada, $porVoz = false) {
     require_once __DIR__ . '/jarvis_motor.php';
     require_once __DIR__ . '/jarvis_util.php';
     $norm = jarvis_corrigir_transcricao($norm);
+    require_once __DIR__ . '/jarvis_entende.php';
+    $norm = je_vocabulario($norm);
     // 0) atalho ensinado pelo dono ("quando eu disser X, faça Y")
     if ($at = jp_atalho_para($norm)) {
         if ($at['tipo'] === 'resposta') { $intencao = 'atalho'; $resp = ['texto' => (string)$at['valor']]; }
@@ -246,10 +248,38 @@ function jarvis_responder($entrada, $porVoz = false) {
     }
     // 1) resposta à pergunta que ficou no ar ("sim", "pode", "não") — inclusive a confirmação de uma ação
     if ($resp === null && ($r = jarvis_responder_seguir($norm))) {
-        if (isset($r['repetir'])) { $cmdTexto = $r['repetir']; $norm = jarvis_normalizar($cmdTexto); }
+        if (isset($r['repetir'])) {
+            if (!empty($r['aprender'])) { require_once __DIR__ . '/jarvis_entende.php'; je_aprender($r['aprender'], $r['repetir']); }
+            $cmdTexto = $r['repetir']; $norm = jarvis_normalizar($cmdTexto);
+        }
         elseif (isset($r['executar'])) { $intencao = 'acao'; $resp = jp_executar($r['executar']); }
         else { $intencao = $r['intencao']; unset($r['intencao']); $resp = $r; }
     }
+    // 2–5) social, poderes, utilitários, comandos do negócio
+    if ($resp === null && ($rt = jarvis_rotear($norm, $cmdTexto))) [$intencao, $resp] = $rt;
+    // 6) não reconheceu: entende a intenção (limpeza, sinônimos, semelhança) antes de ir para a IA
+    if ($resp === null) { require_once __DIR__ . '/jarvis_entende.php'; if ($rt = je_entender($norm, $cmdTexto)) [$intencao, $resp] = $rt; }
+    // 4) o resto: IA (se permitida) ou resposta honesta
+    if ($resp === null) { $intencao = 'conversa'; $resp = jarvis_cmd_livre($entrada); }
+    $resp += ['cartoes' => [], 'fonte' => 'regra'];
+    $resp['texto'] = jarvis_plural($resp['texto']);
+    // próximo passo: a pergunta vai no fim do texto e fica guardada para o "sim"
+    $seguir = in_array($intencao, ['sim', 'nao', 'abrir', 'social', 'acao', 'atalho', 'sugestao'], true) ? (!empty($resp['seguir']) ? $resp['seguir'] : null) : jarvis_seguir_sugerir($intencao, $resp);
+    if ($seguir && !empty($seguir['abrir']) && !jarvis_link_seguro($seguir['abrir'])) $seguir = null;
+    if ($seguir) { $resp['seguir'] = $seguir; if (!str_contains($resp['texto'], $seguir['pergunta'])) $resp['texto'] .= "\n\n" . $seguir['pergunta']; }
+    else unset($resp['seguir']);
+    jarvis_seguir_guardar($seguir);
+    jarvis_guardar_msg('jarvis', $resp['texto'], $resp['fonte'], $intencao, $resp['cartoes'] ?: null);
+    $p = jarvis_perfil();
+    $resp['fala'] = jarvis_fala($resp);
+    $resp['legenda'] = jarvis_fala($resp, false);
+    $resp['falar'] = ($p['voz'] && ($porVoz || $p['voz_sempre'])) ? $resp['fala'] : '';
+    return ['ok' => true, 'intencao' => $intencao] + $resp;
+}
+
+// Roteador sem IA: devolve [intencao, resposta] ou null. Usado direto e pela camada que entende a intenção.
+function jarvis_rotear($norm, $cmdTexto) {
+    $resp = null; $intencao = null;
     // 2) conversa social ("obrigado", "tudo bem?", "tchau"…)
     if ($resp === null && ($r = jarvis_social($norm))) { $intencao = $r['intencao']; unset($r['intencao']); $resp = $r; }
     // 3) poderes: mexer na plataforma, nele mesmo, abrir telas, atalhos, lembretes (só o dono)
@@ -266,22 +296,7 @@ function jarvis_responder($entrada, $porVoz = false) {
             $intencao = $nome; $resp = $r; break;
         }
     }
-    // 4) o resto: IA (se permitida) ou resposta honesta
-    if ($resp === null) { $intencao = 'conversa'; $resp = jarvis_cmd_livre($entrada); }
-    $resp += ['cartoes' => [], 'fonte' => 'regra'];
-    $resp['texto'] = jarvis_plural($resp['texto']);
-    // próximo passo: a pergunta vai no fim do texto e fica guardada para o "sim"
-    $seguir = in_array($intencao, ['sim', 'nao', 'abrir', 'social', 'acao', 'atalho'], true) ? (!empty($resp['seguir']) ? $resp['seguir'] : null) : jarvis_seguir_sugerir($intencao, $resp);
-    if ($seguir && !empty($seguir['abrir']) && !jarvis_link_seguro($seguir['abrir'])) $seguir = null;
-    if ($seguir) { $resp['seguir'] = $seguir; if (!str_contains($resp['texto'], $seguir['pergunta'])) $resp['texto'] .= "\n\n" . $seguir['pergunta']; }
-    else unset($resp['seguir']);
-    jarvis_seguir_guardar($seguir);
-    jarvis_guardar_msg('jarvis', $resp['texto'], $resp['fonte'], $intencao, $resp['cartoes'] ?: null);
-    $p = jarvis_perfil();
-    $resp['fala'] = jarvis_fala($resp);
-    $resp['legenda'] = jarvis_fala($resp, false);
-    $resp['falar'] = ($p['voz'] && ($porVoz || $p['voz_sempre'])) ? $resp['fala'] : '';
-    return ['ok' => true, 'intencao' => $intencao] + $resp;
+    return $resp === null ? null : [$intencao, $resp];
 }
 
 // Motor de consultas (jarvis_motor.php): devolve null quando a frase não é uma pergunta de número

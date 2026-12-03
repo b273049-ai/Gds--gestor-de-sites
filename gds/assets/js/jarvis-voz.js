@@ -136,7 +136,8 @@
   var FEM = /francisca|maria|luciana|leila|thalita|brenda|giovanna|elza|manuela|yara|leticia|vitoria|raquel|camila|female|feminin|google/i;
   function nota(v, gen) {
     var n = 0, nm = v.name;
-    if (/natural|neural|online|premium|enhanced|aprimorad/i.test(nm)) n += 4;
+    if (/natural|neural|online|premium|enhanced|aprimorad|network|wavenet|studio/i.test(nm)) n += 4;
+    if (/-local$|compact|espeak/i.test(nm)) n -= 2;
     if (/google/i.test(nm)) n += 2;
     if (!v.localService) n += 1;
     if (gen === 'm' && MASC.test(nm)) n += 3;
@@ -254,6 +255,13 @@
     if (r.controle === 'silenciar') { calar(); legenda.textContent = r.texto || ''; return; }
     if (r.controle === 'recarregar_cfg') aplicarCfg(r.cfg);
     if (r.controle === 'voz_ligar') definirVoz(temFala);
+    if (r.controle === 'voz_melhor') {
+      aplicarCfg(r.cfg); definirVoz(temFala);
+      var atualV = vozAtual(), melhor = melhorVoz('');
+      // se já está na melhor, passa para a próxima mais natural (a pessoa pediu mudança)
+      if (melhor && atualV === melhor && vozes.length > 1) trocarVoz('');
+      else if (melhor) { $('jvzVozes').value = melhor.name; loc.set('vozNome', melhor.name); }
+    }
     if (r.controle === 'voz_trocar') { if (!temFala || !trocarVoz(r.genero === 'f' || r.genero === 'm' ? r.genero : '')) r = Object.assign({}, r, { texto: 'Este aparelho só tem uma voz em português. Instale outras vozes nas configurações do sistema.', fala: 'Este aparelho só tem uma voz em português.' }); }
     if (r.timer && typeof r.timer === 'object') agendarLembrete(r.timer);
     if (r.controle === 'voz_desligar') definirVoz(false);
