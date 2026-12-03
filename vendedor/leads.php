@@ -78,6 +78,21 @@ if ($pronto && $_SERVER['REQUEST_METHOD'] === 'POST') {
 $filtros = ['hoje' => 'Para hoje', 'ativos' => 'Todos ativos', 'negociando' => 'Negociando', 'respondeu' => 'Responderam', 'fechado' => 'Fechados', 'descartado' => 'Descartados'];
 $f = array_key_exists($_GET['f'] ?? '', $filtros) ? $_GET['f'] : 'ativos';
 $leads = $pronto ? vend_leads($vid, $f, 200) : [];
+
+// Rota de visitas: os leads de hoje com endereço, em ordem, no Google Maps (até 10 paradas)
+$rota = '';
+if ($pronto) {
+    $paradas = [];
+    foreach (vend_leads($vid, 'hoje', 40) as $l) {
+        if ((float)($l['lat'] ?? 0) && (float)($l['lng'] ?? 0)) $paradas[] = round((float)$l['lat'], 6) . ',' . round((float)$l['lng'], 6);
+        elseif (trim((string)($l['endereco'] ?? '')) !== '') $paradas[] = mb_substr(trim($l['endereco'] . ' ' . ($l['cidade'] ?? '')), 0, 150);
+        if (count($paradas) >= 10) break;
+    }
+    if ($paradas) {
+        $destino = array_pop($paradas);
+        $rota = 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' . rawurlencode($destino) . ($paradas ? '&waypoints=' . rawurlencode(implode('|', $paradas)) : '');
+    }
+}
 $planos = $pronto ? vend_planos() : [];
 $vendaNova = $_SESSION['vend_venda_nova'] ?? null; unset($_SESSION['vend_venda_nova']);
 $cidade = $pronto ? get_config('vend_ultima_cidade_' . $vid, '') : '';
@@ -106,6 +121,7 @@ $sugestoes = ['Barbearia', 'Salão de beleza', 'Pet shop', 'Hamburgueria', 'Pizz
 .vl-tag.quente { color: #ea580c; border-color: rgba(234,88,12,.45); } .vl-tag.ok { color: #16a34a; border-color: rgba(22,163,74,.45); }
 .vl-acoes { display: flex; gap: 8px; flex-wrap: wrap; } .vl-acoes form { margin: 0; }
 .vl-acoes .btn { min-height: 44px; }
+.vl-kit { margin-top: 8px; }
 .vl-mais { border-top: 1px solid var(--border); padding-top: 10px; }
 .vl-mais summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
 .vl-mais .conteudo { display: grid; gap: 14px; padding-top: 8px; }
@@ -127,7 +143,8 @@ $sugestoes = ['Barbearia', 'Salão de beleza', 'Pet shop', 'Hamburgueria', 'Pizz
 <div class="layout">
 <?php include '_sidebar.php'; ?>
 <main class="content">
-    <div class="page-header"><div><h1>Meus leads</h1><p class="subtitulo">Negócios sem site reservados para você. Chame no WhatsApp, mande a prévia e registre a venda.</p></div></div>
+    <div class="page-header"><div><h1>Meus leads</h1><p class="subtitulo">Negócios sem site reservados para você. Chame no WhatsApp, mande a prévia e registre a venda.</p></div>
+        <?php if ($rota): ?><div><a class="btn btn-ghost" href="<?= e($rota) ?>" target="_blank" rel="noopener noreferrer"><?= icone('mapa') ?> Rota de visitas de hoje</a></div><?php endif; ?></div>
     <?= flash_render() ?>
 <?php if (!$pronto): ?>
     <div class="vazio-box"><h2>Preparando…</h2><p>O banco está sendo atualizado. Recarregue em alguns segundos.</p></div>
@@ -188,6 +205,11 @@ $sugestoes = ['Barbearia', 'Salão de beleza', 'Pet shop', 'Hamburgueria', 'Pizz
                 <form method="post" target="_blank"><?= csrf_campo() ?><input type="hidden" name="acao" value="ver_previa"><input type="hidden" name="id" value="<?= (int)$l['id'] ?>">
                     <button class="btn btn-ghost" type="submit"><?= icone('olho') ?> Ver a prévia</button></form>
                 <?php if ($l['maps_url'] && preg_match('#^https://(www\.)?google\.com/maps#', $l['maps_url'])): ?><a class="btn btn-ghost" href="<?= e($l['maps_url']) ?>" target="_blank" rel="noopener noreferrer"><?= icone('mapa') ?> Google Maps</a><?php endif; ?>
+            </div>
+            <div class="vl-acoes vl-kit" aria-label="Ferramentas de venda">
+                <a class="btn btn-ghost btn-sm" href="apresentar.php?id=<?= (int)$l['id'] ?>"><?= icone('estrela') ?> Apresentar</a>
+                <a class="btn btn-ghost btn-sm" href="proposta.php?id=<?= (int)$l['id'] ?>"><?= icone('prancheta') ?> Proposta</a>
+                <a class="btn btn-ghost btn-sm" href="kit.php?aba=mensagens&amp;lead=<?= (int)$l['id'] ?>"><?= icone('chat') ?> Mensagens prontas</a>
             </div>
             <details class="vl-mais">
                 <summary>Situação, anotações e fechar a venda</summary>

@@ -371,6 +371,22 @@ mesmo app GDS (ou pelo site); o login leva direto para a **Área do vendedor**.
     (respostas para objeções). Sem IA e sem custo.
 - Lead de vendedor nunca é chamado pelo piloto automático nem entra nas listas/aprovações do seu Jarvis.
 
+### Kit de vendas do vendedor (Área do vendedor → Kit de vendas e Modo apresentação)
+Ferramentas para o vendedor vender e apresentar, sem precisar de IA:
+- **Kit de vendas** (`vendedor/kit.php`), em abas:
+  - **Roteiros:** passo a passo para WhatsApp, ligação e visita, perguntas para descobrir a dor, técnicas de fechamento, pós-venda e o que o site faz para cada tipo de negócio (agendamento, pedidos, orçamento).
+  - **Objeções:** 18 respostas prontas ("está caro", "vou pensar", "já tenho Instagram", "preciso falar com o sócio"…). Cada uma traz a pergunta para seguir a conversa. Tem busca e botão de copiar.
+  - **Mensagens:** 14 modelos (primeiro contato, prévia, retomadas, visita, proposta, última tentativa, boas-vindas, indicação…). Ao escolher um lead, os modelos já saem com o nome do negócio e o link da prévia, com botão para abrir no WhatsApp.
+  - **Calculadora:** em quanto tempo o site se paga com os números do cliente, e quanto o vendedor ganha nessa venda.
+  - **Checklist:** o que preparar antes da visita. Fica salvo no aparelho.
+  - **Metas:** meta de vendas do mês e de contatos por dia, com o ritmo necessário. Mostra a posição no ranking do mês, sem nomes de outros vendedores.
+- **Modo apresentação** (`vendedor/apresentar.php?id=LEAD`): slides em tela cheia para mostrar ao dono do negócio. Mostra a nota e as avaliações reais do Google, perguntas, a prévia, os benefícios do ramo, a conta do retorno, o preço, como funciona e o próximo passo. Passa com as setas ou deslizando o dedo. O botão "Objeções" abre as respostas sem sair da apresentação. Sem lead, abre a versão geral, em que se escolhe o tipo de negócio.
+- **Proposta** (`vendedor/proposta.php?id=LEAD`): proposta pronta para imprimir, salvar em PDF, copiar ou mandar no WhatsApp. O servidor não aceita criação abaixo da taxa mínima, e o plano tem de ser um dos que o vendedor pode oferecer.
+- **Em cada lead** há os botões Apresentar, Proposta e Mensagens prontas. Em "Meus leads", o botão **Rota de visitas de hoje** abre no Google Maps o trajeto pelos leads do dia (até 10 paradas).
+- **No Início** aparecem a dica do dia e a barra da meta.
+- **Jarvis do vendedor:** também responde às novas objeções do kit.
+- **Segurança:** todas as telas usam `exigir_login('vendedor')`, e o lead é sempre conferido com `vend_lead()`. Os testes confirmam que o V1 não vê os leads do V2.
+
 ## Jarvis — assistente do dono (Admin → Jarvis, migração 50)
 
 - **Jarvis Pro (sem IA, mais de 16 mil comandos):** a aba **Comandos** mostra tudo o que ele faz na hora, sem gastar IA.

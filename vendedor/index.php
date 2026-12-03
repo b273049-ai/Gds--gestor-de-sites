@@ -5,7 +5,7 @@
 // pagar e já recebida; simulador de ganhos; tabela de preços; vendas dele.
 // ============================================================
 require_once __DIR__ . '/../includes/auth.php';
-require_once __DIR__ . '/../includes/vendedores.php';
+require_once __DIR__ . '/../includes/vendedor_kit.php';
 exigir_login('vendedor');
 gds_garantir_schema();
 
@@ -19,6 +19,8 @@ $vendas = $pronto ? vend_vendas($vid, 30) : [];
 $hoje = $pronto ? vend_leads($vid, 'hoje', 5) : [];
 $pctTxt = rtrim(rtrim(number_format($pct, 2, ',', ''), '0'), ',') . '%';
 $primeiro = explode(' ', trim($_SESSION['nome'] ?? ''))[0];
+$meta = vk_meta($vid);
+$metaPct = $meta['vendas'] ? min(100, (int)round($n['vendas_mes'] * 100 / $meta['vendas'])) : 0;
 ?>
 <!DOCTYPE html>
 <html lang="pt-br">
@@ -44,6 +46,8 @@ $primeiro = explode(' ', trim($_SESSION['nome'] ?? ''))[0];
 .vd-st { font-size: 12px; padding: 3px 8px; border-radius: 999px; white-space: nowrap; border: 1px solid var(--border); }
 .vd-st.pago { color: #16a34a; border-color: rgba(22,163,74,.4); } .vd-st.comissao_paga { color: var(--text-dim); } .vd-st.aguardando { color: #d97706; border-color: rgba(217,119,6,.4); }
 .vd-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.vd-dica-txt { font-size: 17px !important; color: var(--text) !important; line-height: 1.5; }
+.vd-barra { height: 12px; background: var(--bg); border-radius: 999px; overflow: hidden; border: 1px solid var(--border); margin: 0 0 14px; } .vd-barra i { display: block; height: 100%; background: linear-gradient(90deg, #22c55e, #3b82f6); }
 </style>
 </head>
 <body>
@@ -62,6 +66,22 @@ $primeiro = explode(' ', trim($_SESSION['nome'] ?? ''))[0];
         <div class="card"><div class="label"><?= icone('cartao', 16) ?> Liberada para receber</div><div class="value"><?= e(vend_dinheiro($n['a_receber'])) ?></div><div class="sub">o cliente já pagou a criação</div></div>
         <div class="card"><div class="label"><?= icone('historico', 16) ?> Esperando o cliente pagar</div><div class="value"><?= e(vend_dinheiro($n['aguardando'])) ?></div><div class="sub"><?= (int)$n['aguardando_n'] ?> venda(s) fechada(s)</div></div>
         <div class="card"><div class="label"><?= icone('grafico', 16) ?> Já recebido</div><div class="value"><?= e(vend_dinheiro($n['recebido_total'])) ?></div><div class="sub"><?= e(vend_dinheiro($n['recebido_mes'])) ?> este mês</div></div>
+    </div>
+
+    <div class="vd-dois">
+        <section class="vd-bloco vd-dica" aria-labelledby="dicaTit">
+            <h2 id="dicaTit">Dica do dia</h2>
+            <p class="vd-dica-txt"><?= e(vk_dica_do_dia()) ?></p>
+            <div class="vd-acoes"><a class="btn btn-sm btn-ghost" href="kit.php?aba=objecoes">Respostas às objeções</a><a class="btn btn-sm btn-ghost" href="kit.php?aba=mensagens">Mensagens prontas</a><a class="btn btn-sm btn-ghost" href="apresentar.php">Modo apresentação</a></div>
+        </section>
+        <section class="vd-bloco" aria-labelledby="metaTit">
+            <h2 id="metaTit">Minha meta do mês</h2>
+            <?php if ($meta['vendas']): ?>
+            <p><?= (int)$n['vendas_mes'] ?> de <?= (int)$meta['vendas'] ?> venda(s) · <?= $metaPct ?>%</p>
+            <div class="vd-barra" role="img" aria-label="<?= $metaPct ?>% da meta"><i style="width:<?= $metaPct ?>%"></i></div>
+            <?php else: ?><p>Você ainda não definiu uma meta. Quem tem meta vende mais.</p><?php endif; ?>
+            <a class="btn btn-sm" href="kit.php?aba=metas"><?= $meta['vendas'] ? 'Ver metas e ranking' : 'Definir minha meta' ?></a>
+        </section>
     </div>
 
     <div class="vd-dois">
