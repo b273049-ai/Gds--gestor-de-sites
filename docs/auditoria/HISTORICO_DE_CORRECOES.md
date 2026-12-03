@@ -24,3 +24,10 @@ Uma rodada da varredura multi-tenant acusou "dados da Empresa B mudaram". A inve
 tabela, nada mudou**: a diferença vinha do método de comparação agregado (uma única concatenação SQL), não do app.
 O teste passou a comparar tabela por tabela e a mostrar o que mudou. Rodado de novo duas vezes seguidas: aprovado.
 Isto fica registrado para transparência; o teste não foi afrouxado.
+
+## 2026-12-03 — Kit de vendas do vendedor (função nova)
+- Telas novas `vendedor/kit.php`, `vendedor/apresentar.php`, `vendedor/proposta.php` e o conteúdo `includes/vendedor_kit.php`.
+- Controles: `exigir_login('vendedor')`; o lead só é carregado com `vend_lead()`; a meta é gravada na chave da sessão (`vend_meta_<id da sessão>`), com CSRF; na proposta, o valor fica preso à taxa mínima e o plano à lista permitida; todo texto passa por `e()`.
+- Testes novos:
+  - `seguranca.cjs`: o V1 abre a apresentação, a proposta e as mensagens com IDs do V2 e não vê nada dele (inclusive o link da prévia, que não é gerado); uma meta sem CSRF não grava; o V1 não consegue gravar a meta do V2.
+  - `funcional.cjs`: abas, mensagens preenchidas, mínimo da proposta, apresentação, meta, botões nos leads e objeção no Jarvis; sem rolagem lateral nem erro de JS em 390 e 1366.

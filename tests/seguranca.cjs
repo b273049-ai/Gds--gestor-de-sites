@@ -169,6 +169,16 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     exigir(!mud.length, 'os dados da Empresa B MUDARAM depois das requisições da Empresa A — tabelas: ' + mud.join(', ') + ' — ' + mud.map(t => t + ': ' + sql(`SELECT left(string_agg(x::text, ' || '), 700) FROM public."${t}" x WHERE ${t === 'empresas' ? 'x.id' : 'x.empresa_id'}=${B.empresa_id}`)).join(' ### '));
     return { detalhe: `${paginas('empresa').length} telas × ${corpos.length + 1} requisições` };
   });
+  await teste('csrf', 'kit de vendas: meta sem token é recusada e não grava; cada vendedor só muda a própria meta', async () => {
+    const v1 = await sessao(FIX.V1.email);
+    const r = await v1.post('/vendedor/kit.php', { form: { acao: 'meta', vendas: '77', contatos_dia: '5' } });
+    exigir([302, 303, 419].includes(r.status()), 'meta sem CSRF respondeu ' + r.status());   // formulário comum volta com aviso; o que importa é não gravar
+    exigir(!/"vendas":77/.test(sql(`SELECT coalesce(string_agg(valor, ','), '') FROM configuracoes WHERE chave LIKE 'vend_meta_%'`)), 'meta gravada sem CSRF');
+    const t = await csrfDe(v1, '/vendedor/kit.php?aba=metas');
+    await v1.post('/vendedor/kit.php', { form: { csrf_token: t, acao: 'meta', vendas: '9', contatos_dia: '3', vendedor_id: FIX.V2.id, vid: FIX.V2.id } });
+    exigir(sql(`SELECT count(*) FROM configuracoes WHERE chave='vend_meta_${FIX.V2.id}'`) === '0', 'V1 gravou a meta do V2');
+    exigir(sql(`SELECT valor FROM configuracoes WHERE chave='vend_meta_${FIX.V1.id}'`).includes('"vendas":9'), 'V1 não gravou a própria meta (controle positivo)');
+  });
   await teste('multi-tenant', 'vendedor V1 não vê nem altera os leads e as vendas do V2 (todas as ações com IDs do V2)', async () => {
     const dig = () => sql(`SELECT md5(coalesce(string_agg(row(p.*)::text, '|' ORDER BY id),'')) FROM prospects p WHERE vendedor_id=${FIX.V2.id}`) + sql(`SELECT md5(coalesce(string_agg(row(v.*)::text, '|' ORDER BY id),'')) FROM vendas_vendedor v WHERE vendedor_id=${FIX.V2.id}`);
     const antes = dig(); const v1 = await sessao(FIX.V1.email); const t = await csrfDe(v1, '/vendedor/leads.php'); const vazou = [];
@@ -180,6 +190,10 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
       const r = await v1.post('/vendedor/leads.php', { form: { csrf_token: t, id, ...corpo } });
       const loc = r.headers()['location'] || '';
       if (/wa\.me|previa\//.test(loc)) vazou.push(`${corpo.acao}→${loc.slice(0, 40)}`);
+    }
+    // Kit de vendas: apresentação, proposta e mensagens com IDs do V2 não mostram nada dele nem geram o link da prévia dele
+    for (const id of [FIX.V2.lead_id, FIX.V2.lead2_id]) for (const u of [`/vendedor/apresentar.php?id=${id}`, `/vendedor/proposta.php?id=${id}`, `/vendedor/kit.php?aba=mensagens&lead=${id}`, `/vendedor/proposta.php?id=${id}&valor=900`]) {
+      const r = await v1.get(u); if (/SEGREDO_V2/.test(await r.text())) vazou.push(u);
     }
     for (const frase of ['quem esta negociando', 'quem eu chamo hoje', 'quanto ganhei', 'como estou']) {
       const r = await v1.post('/vendedor/jarvis.php', { form: { csrf_token: t, acao: 'falar', texto: frase }, headers: { 'X-Requested-With': 'XMLHttpRequest' } });

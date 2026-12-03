@@ -509,6 +509,34 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     const pg = await (await v1.get('/vendedor/jarvis.php')).text();
     exigir(/id="jvzNucleo"/.test(pg) && /quanto ganho se fechar 10 sites/i.test(pg), 'palco ou histórico ausente');
   });
+  await teste('vendedores', 'kit de vendas: abas, mensagens preenchidas com o lead, proposta com mínimo, meta salva e apresentação do lead', async () => {
+    const v1 = await sessao(FIX.V1.email); const l = FIX.V1.lead2_id; const ruins = [];
+    for (const a of ['roteiros', 'objecoes', 'mensagens', 'calculadora', 'checklist', 'metas']) {
+      const r = await v1.get('/vendedor/kit.php?aba=' + a); const t = await r.text();
+      if (r.status() !== 200 || ERRO_PHP.test(t)) ruins.push(a + '=' + r.status());
+    }
+    exigir(!ruins.length, 'abas com problema: ' + ruins.join(', '));
+    let t = await (await v1.get(`/vendedor/kit.php?aba=mensagens&lead=${l}`)).text();
+    exigir(/Pet LEAD_V1/.test(t) && /\/previa\/[a-f0-9]{20}/.test(t) && /https:\/\/wa\.me\/55\d+\?text=/.test(t), 'mensagens não foram preenchidas com o lead');
+    t = await (await v1.get('/vendedor/kit.php?aba=objecoes')).text();
+    exigir((t.match(/<details class="vk-obj"/g) || []).length >= 15, 'faltam objeções');
+    t = await (await v1.get(`/vendedor/proposta.php?id=${l}&valor=100&plano=999999`)).text();
+    exigir(!ERRO_PHP.test(t) && /R\$ 500,00/.test(t) && /Plano Basico/.test(t) && /Pet LEAD_V1/.test(t), 'proposta não respeitou o mínimo ou o plano');
+    t = await (await v1.get(`/vendedor/apresentar.php?id=${l}`)).text();
+    exigir(!ERRO_PHP.test(t) && /Pet LEAD_V1/.test(t) && /\/previa\//.test(t) && /Investimento/.test(t), 'apresentação do lead incompleta');
+    t = await (await v1.get('/vendedor/apresentar.php?modo=pedido')).text();
+    exigir(/Cardápio digital/.test(t), 'apresentação geral por ramo não mudou os benefícios');
+    const tk = await csrfDe(v1, '/vendedor/kit.php?aba=metas');
+    await v1.post('/vendedor/kit.php', { form: { csrf_token: tk, acao: 'meta', vendas: '8', contatos_dia: '20' } });
+    exigir(sql(`SELECT valor FROM configuracoes WHERE chave='vend_meta_${FIX.V1.id}'`).includes('"vendas":8'), 'meta não salvou');
+    t = await (await v1.get('/vendedor/index.php')).text();
+    exigir(/de 8 venda\(s\)/.test(t) && /Dica do dia/.test(t), 'início sem meta ou dica');
+    t = await (await v1.get('/vendedor/leads.php')).text();
+    exigir(/apresentar\.php\?id=/.test(t) && /proposta\.php\?id=/.test(t), 'botões do kit faltando nos leads');
+    const tj = await csrfDe(v1, '/vendedor/jarvis.php');
+    const r = await (await v1.post('/vendedor/jarvis.php', { form: { csrf_token: tj, acao: 'falar', texto: 'o cliente disse que precisa falar com o sócio' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+    exigir(r.intencao === 'objecao' && /prévia|resumo/i.test(r.texto), 'Jarvis não respondeu a objeção do sócio: ' + r.texto);
+  });
   await teste('vendedores', 'admin cria o acesso do vendedor (senha mostrada uma vez) e o login abre a área do vendedor', async () => {
     const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/vendedores.php');
     await ad.post('/admin/vendedores.php', { form: { csrf_token: t, acao: 'criar', nome: 'Vendedor Novo', email: 'vend.novo@teste.local', telefone: '11999998888' } });
@@ -569,6 +597,26 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
       if (await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) ruins.push(u);
     }
     await ctx.close(); exigir(!ruins.length, 'rolagem lateral: ' + ruins.join(', '));
+  });
+  await teste('responsivo', 'área do vendedor (kit, apresentação, proposta) sem rolagem lateral nem erro de JS em 390px e 1366px; slides navegam', async () => {
+    const ruins = [];
+    for (const w of [390, 1366]) {
+      const ctx = await br.newContext({ viewport: { width: w, height: 844 } }); const pg = await login(ctx, FIX.V1.email);
+      const erros = []; pg.on('pageerror', e => erros.push(e.message));
+      for (const u of ['/vendedor/index.php', '/vendedor/leads.php', '/vendedor/kit.php?aba=objecoes', '/vendedor/kit.php?aba=mensagens', '/vendedor/kit.php?aba=calculadora', '/vendedor/kit.php?aba=metas', `/vendedor/proposta.php?id=${FIX.V1.lead2_id}`, `/vendedor/apresentar.php?id=${FIX.V1.lead2_id}`]) {
+        await pg.goto(BASE + u); await pg.waitForTimeout(300);
+        if (await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) ruins.push(`${u}@${w}`);
+      }
+      const antes = await pg.evaluate(() => [...document.querySelectorAll('.ap-slide')].findIndex(s => s.classList.contains('on')));
+      await pg.keyboard.press('ArrowRight'); await pg.waitForTimeout(100);
+      const depois = await pg.evaluate(() => [...document.querySelectorAll('.ap-slide')].findIndex(s => s.classList.contains('on')));
+      if (!(antes === 0 && depois === 1)) ruins.push(`slides não avançaram (${antes}→${depois}) @${w}`);
+      await pg.goto(BASE + '/vendedor/kit.php?aba=calculadora'); await pg.fill('#vkTicket', '100'); await pg.fill('#vkNovos', '5');
+      const pay = await pg.textContent('#vkPayback'); if (!/mês/.test(pay)) ruins.push('calculadora: ' + pay);
+      if (erros.length) ruins.push('JS: ' + erros.join(' | '));
+      await ctx.close();
+    }
+    exigir(!ruins.length, ruins.join(', '));
   });
   await br.close();
 

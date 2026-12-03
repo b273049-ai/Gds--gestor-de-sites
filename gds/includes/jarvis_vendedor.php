@@ -24,7 +24,7 @@ function jvend_comandos() {
         ['ajuda', '/^(ajuda|socorro|o que (voce|vc) (faz|sabe)|comandos|help|me ajuda)\b/u', 'jvend_cmd_ajuda'],
         ['simular', '/(se eu (vender|fechar)|quanto (eu )?(ganho|ganharia|vou ganhar|recebo) (se|vendendo|fechando|com)|simul|fechando \d+|vendendo \d+)/u', 'jvend_cmd_simular'],
         ['ganhos', '/(quanto (eu )?(ganhei|ja ganhei|recebi|tenho a receber|vou receber|fiz|faturei)|minha(s)? comiss|meus ganhos|meu dinheiro|a receber|quanto eu fiz|minhas vendas|vendi quanto|quanto vendi)/u', 'jvend_cmd_ganhos'],
-        ['objecao', '/(caro|vou pensar|deixa eu pensar|ja tenho|tenho instagram|so instagram|sem dinheiro|nao tenho dinheiro|nao tenho tempo|objec|como (eu )?respond|o cliente (disse|falou)|cliente (disse|falou)|depois eu vejo|mais pra frente|nao preciso|pra que serve)/u', 'jvend_cmd_objecao'],
+        ['objecao', '/(caro|vou pensar|deixa eu pensar|ja tenho|tenho instagram|so instagram|sem dinheiro|nao tenho dinheiro|nao tenho tempo|objec|como (eu )?respond|o cliente (disse|falou)|cliente (disse|falou)|depois eu vejo|mais pra frente|nao preciso|pra que serve|socio|mensalidade|ifood|sobrinho|ja tenho site|desconto|nao conheco|mes que vem|nao sei mexer|ja tentei)/u', 'jvend_cmd_objecao'],
         ['precos', '/(preco|tabela|quanto (eu )?cobr|taxa|plano|mensalidade|valor minimo|minimo|quanto custa)/u', 'jvend_cmd_precos'],
         ['hoje', '/(quem (eu )?(chamo|chamar|ligo|ligar|procuro)|lista|meus leads|leads|proximo cliente|o que (eu )?faco hoje|por onde comec)/u', 'jvend_cmd_hoje'],
         ['negociando', '/(negocia|quente|respond|abriu|abriram|previa)/u', 'jvend_cmd_negociando'],
@@ -181,10 +181,17 @@ function jvend_cmd_objecao($norm) {
     $mapa = [
         '/(caro|sem dinheiro|nao tenho dinheiro)/u' => 'Quando acharem caro, mostre a conta: um único cliente novo por mês já paga o plano de ' . vend_dinheiro($cfg['plano_minimo']) . '. Pergunte quanto vale um cliente para ele e compare. Se precisar, divida a criação, mas sem baixar de ' . vend_dinheiro($cfg['taxa_minima']) . '.',
         '/(vou pensar|deixa eu pensar|depois eu vejo|mais pra frente)/u' => 'Quando disserem "vou pensar", pergunte com calma: "o que te deixou em dúvida, o valor ou se vai funcionar?". Resolva a dúvida real e combine um dia para voltar a falar. Deixe a prévia com ele, ela vende sozinha.',
-        '/(ja tenho|tenho instagram|so instagram)/u' => 'Se ele já tem Instagram, ótimo: o site não substitui, completa. No Instagram o cliente não agenda, não vê preço organizado e não acha no Google. Mostre na prévia o botão de agendar ou pedir e o endereço no mapa.',
+        '/(ja tenho(?! (um )?site)|tenho instagram|so instagram)/u' => 'Se ele já tem Instagram, ótimo: o site não substitui, completa. No Instagram o cliente não agenda, não vê preço organizado e não acha no Google. Mostre na prévia o botão de agendar ou pedir e o endereço no mapa.',
         '/(nao tenho tempo)/u' => 'Se ele não tem tempo, esse é o argumento: o site responde, mostra preço e agenda sozinho, sem ele parar o trabalho. E quem monta tudo somos nós, ele só aprova.',
         '/(nao preciso|pra que serve)/u' => 'Se ele acha que não precisa, pergunte quantos clientes chegam procurando no Google. Quem procura e não acha site vai para o concorrente. A prévia mostra como ele apareceria.',
     ];
     foreach ($mapa as $re => $txt) if (preg_match($re, $norm)) return ['texto' => $txt];
+    // As outras objeções do Kit de vendas
+    require_once __DIR__ . '/vendedor_kit.php';
+    $chaves = ['socio' => '/(socio|esposa|marido|mulher|falar com)/u', 'mensalidade' => '/mensalidade/u', 'ifood' => '/(ifood|aplicativo de entrega|app de entrega)/u',
+        'sobrinho' => '/(sobrinho|amigo faz|de graca)/u', 'ja_tenho_site' => '/(ja tenho site|tenho um site)/u', 'desconto' => '/desconto/u',
+        'confianca' => '/(nao conheco|confian|golpe)/u', 'depois' => '/(mes que vem|semana que vem)/u', 'tecnologia' => '/(nao sei mexer|tecnologia)/u',
+        'ja_tentei' => '/(ja tentei|nao deu resultado)/u', 'whatsapp' => '/(atendo (tudo )?pelo whats|so whats)/u', 'google_basta' => '/(perfil do google|google basta)/u'];
+    foreach (vk_objecoes() as $o) if (isset($chaves[$o[0]]) && preg_match($chaves[$o[0]], $norm)) return ['texto' => $o[2] . ' Depois pergunte: ' . $o[3]];
     return ['texto' => 'Me diga o que o cliente falou, por exemplo "achou caro", "vou pensar", "já tenho Instagram" ou "não tenho tempo", que eu te dou a resposta.'];
 }
