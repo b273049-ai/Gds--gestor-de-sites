@@ -42,7 +42,7 @@ $hud = [
 ];
 $jvzChips = ['Como estou?', 'Quem eu chamo hoje?', 'Quanto já ganhei?', 'Quanto ganho se fechar 10 sites?', 'Tabela de preços', 'O cliente achou caro', 'Ajuda'];
 $jvzStatus = 'Copiloto de vendas · sem custo';
-$cfgJs = ['nome' => $p['nome'], 'tratamento' => $p['tratamento'], 'voz' => (bool)$p['voz'], 'voz_sempre' => false, 'velocidade' => (float)$p['velocidade']];
+$cfgJs = ['nome' => $p['nome'], 'tratamento' => $p['tratamento'], 'voz' => (bool)$p['voz'], 'voz_sempre' => false, 'velocidade' => (float)$p['velocidade'], 'tom' => (float)($p['tom'] ?? 0.92)];
 $hist = array_map(fn($m) => ['papel' => $m['papel'], 'texto' => (string)$m['texto'], 'fonte' => (string)($m['fonte'] ?? ''),
     'cartoes' => array_map(fn($c) => ['titulo' => (string)($c['titulo'] ?? ''), 'itens' => array_map(fn($i) => ['texto' => (string)($i['texto'] ?? ''), 'link' => jarvis_link_seguro($i['link'] ?? '')], (array)($c['itens'] ?? []))], (array)($m['cartoes'] ?? []))],
     jvend_hist());
@@ -64,6 +64,6 @@ $hist = array_map(fn($m) => ['papel' => $m['papel'], 'texto' => (string)$m['text
 </div>
 <script type="application/json" id="jvCfg"><?= json_encode($cfgJs, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
 <script type="application/json" id="jvHist"><?= json_encode($hist, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
-<script src="/assets/js/jarvis-voz.js?v=2"></script>
+<script src="/assets/js/jarvis-voz.js?v=3"></script>
 </body>
 </html>

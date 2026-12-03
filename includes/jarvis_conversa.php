@@ -35,7 +35,7 @@ function jarvis_fala($resp, $paraVoz = true) {
     $base = preg_replace('/^\s*[•\-*].*$/mu', '', $base);                           // tira linhas de lista
     $base = preg_replace('/[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{FE0F}]/u', '', $base); // emojis
     $base = preg_replace('/\s*\([^)]*\)/u', '', jarvis_plural($base));              // parênteses não se falam
-    if ($paraVoz) $base = jarvis_reais_falados($base);
+    if ($paraVoz) $base = jarvis_texto_falado(jarvis_reais_falados($base));
     $base = trim(preg_replace('/\s+/u', ' ', str_replace(['"', '—', '#', '*', '_'], ['', ',', '', '', ' '], $base)));
     // até 3 frases
     $frases = preg_split('/(?<=[.!?])\s+/u', $base, -1, PREG_SPLIT_NO_EMPTY);
@@ -43,6 +43,25 @@ function jarvis_fala($resp, $paraVoz = true) {
     $perg = (string)($resp['seguir']['pergunta'] ?? '');
     if ($perg !== '' && !str_contains($base, $perg)) $base .= ' ' . $perg;
     return mb_substr($base, 0, 600);
+}
+
+// Deixa o texto natural para a voz: sem links, "%" por extenso, datas e horas como se fala
+function jarvis_texto_falado($t) {
+    $t = preg_replace('~https?://\S+|\b[\w.-]+\.php\S*~u', '', $t);
+    $t = preg_replace('/(\d)\s?%/u', '$1 por cento', $t);
+    $t = preg_replace('/\b(\d{1,3})x\b/u', '$1 vezes', $t);
+    $meses = [1 => 'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+    $t = preg_replace_callback('~\b(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?\b~u', function ($m) use ($meses) {
+        $d = (int)$m[1]; $me = (int)$m[2];
+        if ($d < 1 || $d > 31 || $me < 1 || $me > 12) return $m[0];
+        return ($d === 1 ? 'primeiro' : $d) . ' de ' . $meses[$me] . (isset($m[3]) && $m[3] !== '' ? ' de ' . (strlen($m[3]) === 2 ? '20' . $m[3] : $m[3]) : '');
+    }, $t);
+    $t = preg_replace_callback('/\b([01]?\d|2[0-3])[:h](\d{2})\b/u', function ($m) {
+        $h = (int)$m[1]; $mi = (int)$m[2];
+        return $h . ($mi ? ' e ' . $mi : ($h === 1 ? ' hora' : ' horas'));
+    }, $t);
+    $t = str_replace(['nº', ' x ', '/mês', '+'], ['número', ' vezes ', ' por mês', ' mais '], $t);
+    return $t;
 }
 
 // "R$ 1.234,50" → "1.234 reais e 50 centavos" (a voz do navegador lê "R$" de jeitos estranhos)
@@ -107,8 +126,10 @@ function jarvis_responder_seguir($norm) {
     if (!$sim && !$nao) return null;
     $s = jarvis_seguir_atual(); $t = jarvis_perfil()['tratamento'];
     jarvis_seguir_guardar(null);
+    if ($nao && $s && !empty($s['acao'])) return ['texto' => "Cancelado, $t. Não mexi em nada.", 'intencao' => 'nao'];
     if ($nao) return ['texto' => jarvis_sortear(["Como quiser, $t.", "Sem problemas, $t. Fico de olho.", "Tudo bem. Se mudar de ideia, é só pedir.", "Entendido. Estarei aqui."]), 'intencao' => 'nao'];
     if (!$s) return ['texto' => jarvis_sortear(["Sim para quê, $t? Não deixei nenhuma pergunta no ar.", "Concordo, $t. Só não sei com o quê. O que deseja?"]), 'intencao' => 'sim'];
+    if (!empty($s['acao']) && is_array($s['acao'])) return ['executar' => $s['acao']];
     if (!empty($s['abrir']) && jarvis_link_seguro($s['abrir'])) return ['texto' => jarvis_sortear(["Abrindo, $t.", "Agora mesmo.", "Já levo o senhor até lá."]), 'abrir' => $s['abrir'], 'intencao' => 'abrir'];
     if (!empty($s['comando'])) return ['repetir' => (string)$s['comando']];
     return null;
@@ -184,10 +205,10 @@ function jarvis_briefing() {
     $toque = '';
     try { $ult = $pdo->query("SELECT MAX(criado_em) FROM jarvis_mensagens WHERE papel='dono'")->fetchColumn(); } catch (PDOException $e) { $ult = null; }
     $diasSem = $ult ? (int)floor((time() - strtotime($ult)) / 86400) : null;
-    if ($hora >= 23 || $hora < 5) $toque = $formal ? 'Trabalhando até tarde outra vez? Vou ser breve.' : 'Virando a noite, hein? Vou ser rápido.';
+    if ($hora >= 23 || $hora < 5) $toque = $formal ? 'Trabalhando até tarde outra vez, então vou ser breve.' : 'Virando a noite, hein, então vou ser rápido.'; // uma frase só: a fala tem até 3 e os números não podem sumir
     elseif ($dia === 0 || $dia === 6) $toque = $formal ? 'Trabalhando no fim de semana. Admiro a dedicação.' : 'Fim de semana e você aqui. Respeito!';
     elseif ($diasSem !== null && $diasSem >= 3) $toque = "Faz $diasSem dias que não conversamos.";
-    elseif ($ult === null) $toque = "Sou $p[nome], seu assistente. Muito prazer.";
+    elseif ($ult === null) $toque = "Sou $p[nome], seu assistente, muito prazer.";
     else $toque = $formal ? jarvis_sortear(['Todos os sistemas online.', 'Sistemas online e prontos.', 'Bem-vindo de volta.']) : 'Tô online!';
 
     $estado = jarvis_plural('Estamos com ' . $n['clientes_ativos'] . ' cliente(s) ativo(s) e ' . jarvis_dinheiro($n['mrr']) . ' de recorrente por mês.');

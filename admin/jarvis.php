@@ -141,12 +141,12 @@ if ($pronto && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ac
     }
 }
 
-$aba = in_array($_GET['aba'] ?? '', ['conversa', 'aprovacoes', 'vendas', 'dinheiro', 'radar', 'roteiros', 'resultados', 'concorrentes', 'memoria', 'ajustes'], true) ? $_GET['aba'] : 'conversa';
+$aba = in_array($_GET['aba'] ?? '', ['conversa', 'aprovacoes', 'vendas', 'dinheiro', 'radar', 'roteiros', 'resultados', 'concorrentes', 'memoria', 'ajustes', 'comandos'], true) ? $_GET['aba'] : 'conversa';
 $p = jarvis_perfil();
 $n = $pronto ? jarvis_numeros() : [];
 $conversa = $pronto ? jarvis_conversa(40) : [];
 $iaOk = $pronto && jarvis_ia_disponivel();
-$cfgJs = ['nome' => $p['nome'], 'tratamento' => $p['tratamento'], 'voz' => (bool)$p['voz'], 'voz_sempre' => (bool)$p['voz_sempre'], 'velocidade' => (float)$p['velocidade']];
+$cfgJs = ['nome' => $p['nome'], 'tratamento' => $p['tratamento'], 'voz' => (bool)$p['voz'], 'voz_sempre' => (bool)$p['voz_sempre'], 'velocidade' => (float)$p['velocidade'], 'tom' => (float)($p['tom'] ?? 0.92)];
 $hud = $n ? [
     ['Recorrente', jarvis_dinheiro($n['mrr']), 'por mês'], ['Recebido', jarvis_dinheiro($n['receita_mes']), 'este mês'],
     ['Leads quentes', $n['leads_quentes'], 'para chamar'], ['Atrasado', jarvis_dinheiro($n['atrasadas_valor']), $n['atrasadas'] . ' cobrança(s)'],
@@ -197,6 +197,14 @@ $hud = $n ? [
 .jv-check { display: flex !important; gap: 8px; align-items: center; color: #e7fbff !important; font-size: 14px !important; }
 .jv-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .jv-lista li { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; border: 1px solid var(--jv-linha); border-radius: 10px; padding: 10px 12px; color: #e7fbff; font-size: 14px; }
+.jc-topo { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: baseline; margin-bottom: 14px; }
+.jc-total { font: 700 clamp(34px, 7vw, 54px)/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: #e7fbff; font-variant-numeric: tabular-nums; text-shadow: 0 0 24px rgba(94,231,255,.35); }
+.jc-grade { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+.jc-grupo h2 { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; } .jc-grupo h2 span { font: 700 15px ui-monospace, monospace; color: var(--jv-c); white-space: nowrap; }
+.jc-ex { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.jc-ex a { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 12px; border-radius: 999px; border: 1px solid var(--jv-linha); color: #e7fbff; text-decoration: none; font-size: 13px; background: rgba(94,231,255,.05); }
+.jc-ex a:hover { border-color: var(--jv-c); } .jc-ex a:focus-visible { outline: 3px solid var(--jv-c); outline-offset: 2px; }
+.jc-det summary { cursor: pointer; color: #bfeeff; min-height: 44px; display: flex; align-items: center; } .jc-det ul { columns: 2 260px; color: #a9c7d6; font-size: 14px; padding-left: 18px; }
 .jv-lista small { color: #8fb3c4; display: block; } .jv-lista form { flex: none; } .jv-lista .btn-sm { min-height: 44px; padding: 8px 14px; font-size: 13px; }
 .jv-dois { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
 </style>
@@ -209,7 +217,7 @@ $hud = $n ? [
         <p class="subtitulo">Seu assistente: responde na hora pelos dados da plataforma e só usa IA quando precisa.</p></div></div>
     <?= flash_render() ?>
     <nav class="jv-abas" aria-label="Seções do assistente">
-        <?php $nPend = $pronto ? count(jarvis_acoes_pendentes(100)) : 0; foreach (['conversa' => 'Conversa', 'aprovacoes' => 'Aprovações' . ($nPend ? " ($nPend)" : ''), 'vendas' => 'Vendas', 'dinheiro' => 'Dinheiro', 'radar' => 'Radar de tendências', 'roteiros' => 'Roteiros', 'resultados' => 'Resultados', 'concorrentes' => 'Concorrentes', 'memoria' => 'Memória e histórico', 'ajustes' => 'Ajustes'] as $k => $rot): ?><a href="jarvis.php?aba=<?= $k ?>"<?= $k === $aba ? ' aria-current="page"' : '' ?>><?= e($rot) ?></a><?php endforeach; ?>
+        <?php $nPend = $pronto ? count(jarvis_acoes_pendentes(100)) : 0; foreach (['conversa' => 'Conversa', 'aprovacoes' => 'Aprovações' . ($nPend ? " ($nPend)" : ''), 'vendas' => 'Vendas', 'dinheiro' => 'Dinheiro', 'radar' => 'Radar de tendências', 'roteiros' => 'Roteiros', 'resultados' => 'Resultados', 'concorrentes' => 'Concorrentes', 'memoria' => 'Memória e histórico', 'comandos' => 'Comandos', 'ajustes' => 'Ajustes'] as $k => $rot): ?><a href="jarvis.php?aba=<?= $k ?>"<?= $k === $aba ? ' aria-current="page"' : '' ?>><?= e($rot) ?></a><?php endforeach; ?>
     </nav>
 <?php if (!$pronto): ?>
     <div class="vazio-box"><h2>Preparando…</h2><p>O banco está sendo atualizado. Recarregue em alguns segundos.</p></div>
@@ -490,6 +498,25 @@ $hud = $n ? [
             <form method="post" style="margin-top:12px" onsubmit="return confirm('Apagar toda a conversa? A memória e o histórico continuam.')"><?= csrf_campo() ?><input type="hidden" name="acao" value="limpar_conversa"><button class="btn btn-sm btn-ghost" type="submit">Apagar a conversa</button></form>
         </section>
     </div>
+<?php elseif ($aba === 'comandos'): require_once __DIR__ . '/../includes/jarvis_motor.php'; $cat = jarvis_catalogo(); ?>
+    <section class="jv-bloco" style="margin-bottom:14px">
+        <div class="jc-topo"><span class="jc-total"><?= number_format($cat['total'], 0, ',', '.') ?></span>
+            <p style="margin:0;max-width:60ch">coisas diferentes que o <?= e($p['nome']) ?> faz <strong style="color:#e7fbff">sem IA</strong>, na hora e sem gastar cota. A conta soma cada combinação distinta que ele entende: métrica × período × forma de mostrar, cada ação, cada conversão de unidade, cada data etc.</p></div>
+        <p style="margin:0">Toque num exemplo para levar a frase para a conversa. Ações que mudam dados sempre pedem um "sim" antes e podem ser desfeitas com "desfazer".</p>
+    </section>
+    <div class="jc-grade">
+    <?php foreach ($cat['grupos'] as [$tit, $qtd, $desc, $exs]): ?>
+        <section class="jv-bloco jc-grupo"><h2><?= e($tit) ?> <span><?= number_format($qtd, 0, ',', '.') ?></span></h2><p><?= e($desc) ?></p>
+            <ul class="jc-ex"><?php foreach ($exs as $ex): ?><li><a href="jarvis.php?aba=conversa&amp;cmd=<?= e(rawurlencode($ex)) ?>"><?= e($ex) ?></a></li><?php endforeach; ?></ul>
+        </section>
+    <?php endforeach; ?>
+    </div>
+    <div class="jv-dois" style="margin-top:14px">
+        <section class="jv-bloco"><details class="jc-det"><summary>Todas as ações na plataforma (<?= array_sum($cat['acoes']) ?>)</summary><ul><?php foreach ($cat['acoes'] as $a => $q): ?><li><?= e($a) ?><?= $q > 1 ? ' (' . (int)$q . ')' : '' ?></li><?php endforeach; ?></ul></details>
+            <details class="jc-det"><summary>Ajustes nele mesmo (<?= array_sum($cat['proprios']) ?>)</summary><ul><?php foreach ($cat['proprios'] as $a => $q): ?><li><?= e($a) ?><?= $q > 1 ? ' (' . (int)$q . ')' : '' ?></li><?php endforeach; ?></ul></details></section>
+        <section class="jv-bloco"><details class="jc-det"><summary>Telas que ele abre (<?= count(jp_telas()) ?>)</summary><ul><?php foreach (jp_telas() as [$rot]): ?><li><?= e($rot) ?></li><?php endforeach; ?></ul></details>
+            <details class="jc-det"><summary>Métricas que ele consulta (<?= count(jm_metricas()) ?>)</summary><ul><?php foreach (jm_metricas() as $m): ?><li><?= e(str_replace('_', ' ', $m[0])) ?></li><?php endforeach; ?></ul></details></section>
+    </div>
 <?php else: ?>
     <section class="jv-bloco"><h2>Ajustes do assistente</h2><p>Tudo aqui é seu: o nome dele, como ele te chama, o jeito de falar, a voz e quanto de IA ele pode usar.</p>
         <form method="post" class="jv-form"><?= csrf_campo() ?><input type="hidden" name="acao" value="ajustes">
@@ -501,6 +528,7 @@ $hud = $n ? [
             <label class="jv-check"><input type="checkbox" name="voz" value="1"<?= $p['voz'] ? ' checked' : '' ?>> Responder em voz quando eu falar com ele</label>
             <label class="jv-check"><input type="checkbox" name="voz_sempre" value="1"<?= $p['voz_sempre'] ? ' checked' : '' ?>> Falar todas as respostas (mesmo as digitadas)</label>
             <label>Velocidade da voz: <output id="jvVelOut"><?= e(number_format($p['velocidade'], 1, ',', '')) ?></output><input type="range" name="velocidade" min="0.7" max="1.4" step="0.1" value="<?= e((string)$p['velocidade']) ?>" oninput="document.getElementById('jvVelOut').textContent=String(this.value).replace('.',',')"></label>
+            <label>Tom da voz (grave ↔ agudo): <output id="jvTomOut"><?= e(number_format((float)($p['tom'] ?? 0.92), 2, ',', '')) ?></output><input type="range" name="tom" min="0.5" max="1.5" step="0.02" value="<?= e((string)($p['tom'] ?? 0.92)) ?>" oninput="document.getElementById('jvTomOut').textContent=String(this.value).replace('.',',')"></label>
             <span style="font-size:13px;color:#a9c7d6">Inteligência artificial</span>
             <div class="jv-opcoes">
                 <label><span><input type="radio" name="ia" value="auto"<?= $p['ia'] === 'auto' ? ' checked' : '' ?>> Só quando precisar</span><small>Comandos sem IA primeiro; IA para o resto.</small></label>
@@ -554,7 +582,7 @@ document.getElementById('jvRadarAtualizar').addEventListener('click', function (
 <?php if ($pronto && $aba === 'conversa'): ?>
 <script type="application/json" id="jvCfg"><?= json_encode($cfgJs, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
 <script type="application/json" id="jvHist"><?= json_encode(array_map(fn($m) => ['papel' => $m['papel'], 'texto' => $m['texto'], 'fonte' => $m['fonte'], 'cartoes' => array_map(fn($c) => ['titulo' => (string)($c['titulo'] ?? ''), 'itens' => array_map(fn($i) => ['texto' => (string)($i['texto'] ?? ''), 'link' => jarvis_link_seguro($i['link'] ?? '')], (array)($c['itens'] ?? []))], (array)(json_decode((string)$m['dados'], true) ?: []))], $conversa), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
-<script src="/assets/js/jarvis-voz.js?v=2"></script>
+<script src="/assets/js/jarvis-voz.js?v=3"></script>
 <?php endif; ?>
 </body>
 </html>

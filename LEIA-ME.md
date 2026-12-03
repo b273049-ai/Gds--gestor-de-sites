@@ -372,6 +372,26 @@ mesmo app GDS (ou pelo site); o login leva direto para a **Área do vendedor**.
 - Lead de vendedor nunca é chamado pelo piloto automático nem entra nas listas/aprovações do seu Jarvis.
 
 ## Jarvis — assistente do dono (Admin → Jarvis, migração 50)
+
+- **Jarvis Pro (sem IA, mais de 16 mil comandos):** a aba **Comandos** mostra tudo o que ele faz na hora, sem gastar IA.
+  A conta soma cada combinação distinta que ele entende:
+  - **Perguntas sobre os números:** 61 métricas × 26 períodos × valor, comparação com o período anterior, quebras
+    (por plano, cidade, segmento, vendedor, cliente…) e evolução dia a dia/semana a semana/mês a mês. Ex.: "leads novos
+    por cidade nos últimos 30 dias", "compare os pedidos desta semana com a passada", "top 5 cidades em leads".
+  - **Mexer na plataforma (pede "sim" antes):** suspender/reativar cliente, publicar ou tirar o site do ar, limpar cache,
+    trocar plano, prorrogar vencimento, mandar mensagem no WhatsApp, mudar situação/adiar/anotar/passar lead para
+    vendedor, ativar vendedor, liberar leads, aprovar todas, ligar/desligar piloto, radar e IA, mudar metas e limites.
+    **"Desfazer"** volta a última ação. A ação fica guardada no servidor: o navegador não consegue trocá-la.
+  - **Nele mesmo:** "seu nome agora é Sexta-feira", "seja mais direto", "fala mais devagar", "voz mais grave", "troca a
+    voz", "voz feminina", atalhos ("quando eu disser bom dia equipe, faça resumo") e lembretes ("me lembra amanhã às 9
+    de ligar para o João" — chega no WhatsApp de alertas pelo cron; se a tela estiver aberta, ele também fala).
+  - **Abrir telas** ("abrir o financeiro", "abre o cadastro da Pet Feliz") e **utilitários**: calculadora, %,
+    descontos, parcelas com juros, margem/markup, conversões de unidade, feriados e datas comerciais, CPF/CNPJ, senha,
+    sorteio, link de WhatsApp.
+  - Só o dono (admin) e o WhatsApp do dono têm esses poderes; o Jarvis do vendedor nunca vê números da plataforma.
+- **Voz melhor:** prefere as vozes naturais do aparelho, tom ajustável (Ajustes ou "voz mais grave"), entende o nome
+  dele mesmo quando o reconhecimento erra ("jarbas", "javis"), escolhe a melhor entre 3 interpretações do que você
+  falou e lê datas, horas, porcentagens e valores como uma pessoa ("3 de dezembro às 9 horas", "15 por cento").
 Assistente pessoal com tela HUD (estilo Homem de Ferro), conversa por texto e **voz do navegador** (microfone e resposta
 falada, sem custo; funciona no Chrome e no Android). Princípio: **sem IA primeiro**.
 - **Conversa por voz (estilo Homem de Ferro):** a aba Conversa é um palco, não um chat. Ao tocar em "Ligar o Jarvis"

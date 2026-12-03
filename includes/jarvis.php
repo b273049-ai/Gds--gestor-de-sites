@@ -19,8 +19,8 @@ const JARVIS_PERSONALIDADES = [
 ];
 
 function jarvis_perfil() {
-    static $p = null;
-    if ($p !== null) return $p;
+    if (isset($GLOBALS['jarvis_perfil_cache'])) return $GLOBALS['jarvis_perfil_cache'];
+    $p = &$GLOBALS['jarvis_perfil_cache'];
     $salvo = json_decode((string)get_config('jarvis_perfil', ''), true) ?: [];
     $nomeDono = trim(explode(' ', (string)($_SESSION['nome'] ?? ''))[0]);
     return $p = array_merge([
@@ -30,6 +30,7 @@ function jarvis_perfil() {
         'voz' => true,                             // responde em voz (navegador) quando o pedido foi por voz
         'voz_sempre' => false,                     // fala toda resposta, mesmo digitada
         'velocidade' => 1.0,
+        'tom' => 0.92,                             // tom da voz (0,5 grave … 1,5 agudo)
         'ia' => 'auto',                            // auto (só quando as regras não resolvem) | nunca
         'limite_ia_dia' => 30,
         'radar' => true,                           // radar de tendências diário (etapa 2)
@@ -39,7 +40,7 @@ function jarvis_perfil() {
         'publico' => 'donos de pequenos negócios', // para quem o conteúdo é feito (roteiros)
         'relatorio' => true,                       // relatório semanal (domingo)
         'whatsapp_comando' => true,                // atende por WhatsApp (texto e áudio) os números de alerta do dono
-    ], array_intersect_key($salvo, array_flip(['whatsapp_comando', 'nome', 'tratamento', 'personalidade', 'voz', 'voz_sempre', 'velocidade', 'ia', 'limite_ia_dia', 'radar', 'radar_hora', 'radar_whatsapp', 'nichos', 'publico', 'relatorio'])),
+    ], array_intersect_key($salvo, array_flip(['whatsapp_comando', 'nome', 'tratamento', 'personalidade', 'voz', 'voz_sempre', 'velocidade', 'tom', 'ia', 'limite_ia_dia', 'radar', 'radar_hora', 'radar_whatsapp', 'nichos', 'publico', 'relatorio'])),
         // Jarvis do vendedor: chama o vendedor pelo nome dele e nunca usa IA (custo zero e nenhum dado da plataforma sai daqui)
         ($_SESSION['role'] ?? '') === 'vendedor' ? ['tratamento' => $nomeDono ?: 'parceiro', 'ia' => 'nunca', 'voz_sempre' => false] : []);
 }
@@ -53,6 +54,7 @@ function jarvis_perfil_salvar($dados) {
         'voz' => !empty($dados['voz']),
         'voz_sempre' => !empty($dados['voz_sempre']),
         'velocidade' => max(0.7, min(1.4, round((float)($dados['velocidade'] ?? $atual['velocidade']), 1))),
+        'tom' => max(0.5, min(1.5, round((float)($dados['tom'] ?? $atual['tom']), 2))),
         'ia' => ($dados['ia'] ?? $atual['ia']) === 'nunca' ? 'nunca' : 'auto',
         'limite_ia_dia' => max(0, min(500, (int)($dados['limite_ia_dia'] ?? $atual['limite_ia_dia']))),
         'radar' => array_key_exists('radar_hora', $dados) ? !empty($dados['radar']) : $atual['radar'],
@@ -64,6 +66,7 @@ function jarvis_perfil_salvar($dados) {
         'nichos' => array_key_exists('nicho_nome', $dados) ? jarvis_nichos_normalizar((array)$dados['nicho_nome'], (array)($dados['nicho_palavras'] ?? [])) : $atual['nichos'],
     ];
     set_config('jarvis_perfil', json_encode($novo, JSON_UNESCAPED_UNICODE));
+    unset($GLOBALS['jarvis_perfil_cache']);
     jarvis_registrar('ajustes', 'Perfil do assistente atualizado.');
     return $novo;
 }
@@ -212,6 +215,7 @@ function jarvis_comandos() {
         ['aprovacoes', '/(aprova(r|cao|coes)|pendenc|o que (voce )?(sugere|recomenda)|sugest|tarefas? (de|pra|para) hoje)/u', 'jarvis_cmd_aprovacoes'],
         ['roteiro', '/(roteiro|script)\b.*?(sobre|de|do|da|para|com)\s+(.{3,160})$/u', 'jarvis_cmd_roteiro'],
         ['radar', '/(radar|tendencia|trend|em alta|bombando|viral|o que (esta|ta) (rolando|em alta)|ideia(s)? de (post|conteudo|video))/u', 'jarvis_cmd_radar'],
+        ['consulta', '/./u', 'jarvis_cmd_consulta'],
         ['cobrar', '/(cobrar|cobranca|atrasad|inadimpl|devendo|quem (nao )?pagou|mensalidade)/u', 'jarvis_cmd_cobrar'],
         ['leads', '/(lead|quente|quem (eu )?(devo )?chamar|prospec|vender hoje|oportunidade)/u', 'jarvis_cmd_leads'],
         ['risco', '/(risco|cancelar|cancelamento|churn|sumid|clientes? (em|com) problema)/u', 'jarvis_cmd_risco'],
@@ -231,19 +235,35 @@ function jarvis_responder($entrada, $porVoz = false) {
     jarvis_guardar_msg('dono', $entrada, $porVoz ? 'voz' : 'texto');
     $norm = jarvis_normalizar(preg_replace('/^(ei |ok |hey )?(jarvis|' . preg_quote(jarvis_perfil()['nome'], '/') . ')[,:!]?\s+/iu', '', $entrada));
     $resp = null; $intencao = null; $cmdTexto = $entrada;
-    // 1) resposta à pergunta que ficou no ar ("sim", "pode", "não")
-    if ($r = jarvis_responder_seguir($norm)) {
+    require_once __DIR__ . '/jarvis_poderes.php';
+    require_once __DIR__ . '/jarvis_motor.php';
+    require_once __DIR__ . '/jarvis_util.php';
+    $norm = jarvis_corrigir_transcricao($norm);
+    // 0) atalho ensinado pelo dono ("quando eu disser X, faça Y")
+    if ($at = jp_atalho_para($norm)) {
+        if ($at['tipo'] === 'resposta') { $intencao = 'atalho'; $resp = ['texto' => (string)$at['valor']]; }
+        else { $cmdTexto = (string)$at['valor']; $norm = jarvis_corrigir_transcricao(jarvis_normalizar($cmdTexto)); }
+    }
+    // 1) resposta à pergunta que ficou no ar ("sim", "pode", "não") — inclusive a confirmação de uma ação
+    if ($resp === null && ($r = jarvis_responder_seguir($norm))) {
         if (isset($r['repetir'])) { $cmdTexto = $r['repetir']; $norm = jarvis_normalizar($cmdTexto); }
+        elseif (isset($r['executar'])) { $intencao = 'acao'; $resp = jp_executar($r['executar']); }
         else { $intencao = $r['intencao']; unset($r['intencao']); $resp = $r; }
     }
     // 2) conversa social ("obrigado", "tudo bem?", "tchau"…)
     if ($resp === null && ($r = jarvis_social($norm))) { $intencao = $r['intencao']; unset($r['intencao']); $resp = $r; }
-    // 3) comandos do negócio
+    // 3) poderes: mexer na plataforma, nele mesmo, abrir telas, atalhos, lembretes (só o dono)
+    if ($resp === null && ($r = jarvis_poderes($norm, $cmdTexto))) { $intencao = !empty($r['seguir']['acao']) ? 'confirmar' : 'poder'; $resp = $r; }
+    // 4) utilitários (contas, porcentagens, conversões, datas, geradores)
+    if ($resp === null && ($r = jarvis_utilitarios($norm, $cmdTexto))) { $intencao = 'utilitario'; $resp = $r; }
+    // 5) comandos do negócio (o motor de consultas entra no meio, antes dos comandos genéricos)
     if ($resp === null) foreach (jarvis_comandos() as [$nome, $regex, $fn]) {
         if (preg_match($regex, $norm, $m)) {
             if (!function_exists($fn)) require_once __DIR__ . '/jarvis_vendas.php';
             if (!function_exists($fn)) require_once __DIR__ . '/jarvis_dinheiro.php';
-            $intencao = $nome; $resp = $fn($m, $cmdTexto); break;
+            $r = $fn($m, $cmdTexto);
+            if ($r === null) continue;
+            $intencao = $nome; $resp = $r; break;
         }
     }
     // 4) o resto: IA (se permitida) ou resposta honesta
@@ -251,7 +271,7 @@ function jarvis_responder($entrada, $porVoz = false) {
     $resp += ['cartoes' => [], 'fonte' => 'regra'];
     $resp['texto'] = jarvis_plural($resp['texto']);
     // próximo passo: a pergunta vai no fim do texto e fica guardada para o "sim"
-    $seguir = in_array($intencao, ['sim', 'nao', 'abrir', 'social'], true) ? null : jarvis_seguir_sugerir($intencao, $resp);
+    $seguir = in_array($intencao, ['sim', 'nao', 'abrir', 'social', 'acao', 'atalho'], true) ? (!empty($resp['seguir']) ? $resp['seguir'] : null) : jarvis_seguir_sugerir($intencao, $resp);
     if ($seguir && !empty($seguir['abrir']) && !jarvis_link_seguro($seguir['abrir'])) $seguir = null;
     if ($seguir) { $resp['seguir'] = $seguir; if (!str_contains($resp['texto'], $seguir['pergunta'])) $resp['texto'] .= "\n\n" . $seguir['pergunta']; }
     else unset($resp['seguir']);
@@ -264,6 +284,23 @@ function jarvis_responder($entrada, $porVoz = false) {
     return ['ok' => true, 'intencao' => $intencao] + $resp;
 }
 
+// Motor de consultas (jarvis_motor.php): devolve null quando a frase não é uma pergunta de número
+function jarvis_cmd_consulta($m, $orig) {
+    $q = jm_entender(jarvis_corrigir_transcricao(jarvis_normalizar($orig)));
+    return $q ? jm_responder_consulta($q) : null;
+}
+
+// Erros comuns do reconhecimento de voz em português (e apelidos) → a palavra que o roteador entende
+function jarvis_corrigir_transcricao($n) {
+    $mapa = ['/\b(lides?|lids|lidis|leeds?)\b/u' => 'leads', '/\b(lide|lid)\b/u' => 'lead', '/\b(zap ?zap|whats ?app|uats|uatizap|whatsap)\b/u' => 'whatsapp',
+        '/\b(jarbas|djarvis|jarvys|javis|jarviz|jervis|jarves)\b/u' => 'jarvis', '/\bsite gestor\b/u' => 'sitegestor', '/\b(rostinger|hostinguer)\b/u' => 'hostinger',
+        '/\bpre via\b/u' => 'previa', '/\b(mrr|m r r|eme erre erre)\b/u' => 'mrr', '/\bpor cento\b/u' => '%', '/\b(prospecsao|prospeccao)\b/u' => 'prospeccao',
+        '/\bdois\b(?= (clientes|leads|dias|semanas|meses|horas|minutos))/u' => '2', '/\btres\b(?= (clientes|leads|dias|semanas|meses|horas|minutos))/u' => '3',
+        '/\bcinco\b(?= (clientes|leads|dias|semanas|meses|horas|minutos|maiores|melhores))/u' => '5', '/\bdez\b(?= (clientes|leads|dias|semanas|meses|horas|minutos|maiores|melhores))/u' => '10',
+        '/\bquinze\b(?= dias)/u' => '15', '/\btrinta\b(?= dias)/u' => '30', '/\bsete\b(?= dias)/u' => '7', '/\bnoventa\b(?= dias)/u' => '90', '/\bsessenta\b(?= dias)/u' => '60'];
+    return trim(preg_replace(array_keys($mapa), array_values($mapa), $n));
+}
+
 // ---------- implementação dos comandos ----------
 function jarvis_cmd_saudacao($m, $orig) {
     $n = jarvis_numeros();
@@ -274,14 +311,15 @@ function jarvis_cmd_saudacao($m, $orig) {
 }
 
 function jarvis_cmd_ajuda($m, $orig) {
-    $p = jarvis_perfil();
-    $linhas = ['"Como estamos?" — resumo do dia com o que fazer primeiro', '"Como está o dinheiro?" — entradas, despesas, lucro e previsão de 3 meses', '"Gastei 50 de anúncio" / "paguei 29,90 da Hostinger por mês" — anota a despesa', '"Segunda via da Barbearia X" — prepara a cobrança com link', '"E se eu subir 10%?" — simula o reajuste',
-        '"Quem eu preciso cobrar?" — mensalidades atrasadas', '"Leads quentes" — quem chamar agora', '"Clientes em risco" — quem pode cancelar',
-        '"Sites em rascunho" — clientes pagando sem site no ar', '"Radar" / "o que está em alta?" — tendências do dia com ideia de conteúdo', '"Roteiro de reels sobre …" (ou carrossel, stories, youtube) — pacote completo', '"O que tem para aprovar?" — cobranças, leads e clientes preparados para você enviar', '"Como estão as vendas?" — funil, previsão do mês e melhor horário', '"Lista do dia" — os melhores leads para chamar hoje', '"Quem sumiu?" — chamados sem resposta há 7 dias', '"Caçar barbearias em Jundiaí" — nova caçada de leads', '"O cliente disse que tá caro" — resposta pronta para a objeção', '"Roteiro de ligação para …"', '"Simular preço 89,90 com 10%"', '"Resultados" / "o que funcionou?" — relatório da semana, vendas geradas e o que aprendi', '"Concorrentes" — o que mudou nos sites e nas notícias deles', '"Como está o WhatsApp?"', '"Lembre-se que …" — eu guardo na memória',
-        '"O que você sabe sobre mim?"', '"Me chame de …" — muda como eu te chamo'];
-    return ['texto' => jarvis_frase('ok') . ' Estes comandos funcionam sem IA, na hora:' . "\n• " . implode("\n• ", $linhas)
-        . (jarvis_ia_disponivel() ? "\nPara o resto, uso a IA (" . jarvis_uso_hoje() . '/' . $p['limite_ia_dia'] . ' hoje).' : "\nA IA está desligada ou o limite de hoje acabou, então fico nos comandos acima."),
-        'falar' => jarvis_frase('ok') . ' Posso dar o resumo do dia, a receita, quem cobrar, os leads quentes, os clientes em risco, e guardar coisas na memória.'];
+    require_once __DIR__ . '/jarvis_motor.php';
+    $p = jarvis_perfil(); $cat = jarvis_catalogo();
+    $linhas = array_map(fn($g) => number_format($g[1], 0, ',', '.') . ' — ' . $g[0] . ': "' . implode('", "', array_slice($g[3], 0, 3)) . '"', $cat['grupos']);
+    $total = number_format($cat['total'], 0, ',', '.');
+    return ['texto' => jarvis_frase('ok') . " Sem IA eu sei fazer $total coisas diferentes, na hora:\n• " . implode("\n• ", $linhas)
+        . "\nA lista completa, com exemplos, está na aba Comandos."
+        . (jarvis_ia_disponivel() ? "\nPara o resto, uso a IA (" . jarvis_uso_hoje() . '/' . $p['limite_ia_dia'] . ' hoje).' : ''),
+        'cartoes' => [['titulo' => 'Comandos', 'itens' => [['texto' => "Ver os $total comandos com exemplos", 'link' => 'jarvis.php?aba=comandos']]]],
+        'falar' => jarvis_frase('ok') . " Sem inteligência artificial eu sei fazer $total coisas: respondo qualquer número da plataforma por período, comparo e separo por plano, cidade ou cliente, mexo em clientes, leads e vendedores com a sua confirmação, ajusto a mim mesmo, abro telas, faço contas, conversões, datas e lembretes."];
 }
 
 function jarvis_cmd_resumo($m, $orig) {

@@ -60,6 +60,7 @@ function jarvis_transcrever($base64, $mime) {
 // Responde cada mensagem do dono (roda DEPOIS de liberar a resposta ao conector)
 function jarvis_wa_processar($msgs) {
     if (!function_exists('prosp_alertar')) require_once __DIR__ . '/prospeccao.php';
+    $GLOBALS['jarvis_canal_whatsapp'] = true;   // só chega aqui mensagem dos números do dono (jarvis_wa_separar)
     $p = jarvis_perfil();
     foreach ($msgs as $m) {
         $texto = trim((string)($m['texto'] ?? ''));
