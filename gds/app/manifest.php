@@ -26,7 +26,7 @@ echo json_encode([
         ['src' => "/assets/img/app/icone-maskable-512.png?v=$v", 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'maskable'],
     ],
     'shortcuts' => [
-        ['name' => 'Jarvis', 'short_name' => 'Jarvis', 'url' => '/admin/jarvis.php?app=1', 'icons' => [['src' => "/assets/img/app/icone-192.png?v=$v", 'sizes' => '192x192']]],
+        ['name' => 'Jarvis', 'short_name' => 'Jarvis', 'url' => '/jarvis.php?app=1', 'icons' => [['src' => "/assets/img/app/icone-192.png?v=$v", 'sizes' => '192x192']]],
         ['name' => 'Painel', 'short_name' => 'Painel', 'url' => '/login.php?app=1', 'icons' => [['src' => "/assets/img/app/icone-192.png?v=$v", 'sizes' => '192x192']]],
     ],
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);

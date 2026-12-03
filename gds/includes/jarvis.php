@@ -10,6 +10,7 @@
 // ============================================================
 require_once __DIR__ . '/inteligencia.php';
 require_once __DIR__ . '/jarvis_conversa.php';
+require_once __DIR__ . '/vendedores.php';
 
 const JARVIS_PERSONALIDADES = [
     'homem_de_ferro' => ['rotulo' => 'Estilo Homem de Ferro', 'desc' => 'Formal, elegante e espirituoso.'],
@@ -38,7 +39,9 @@ function jarvis_perfil() {
         'publico' => 'donos de pequenos negócios', // para quem o conteúdo é feito (roteiros)
         'relatorio' => true,                       // relatório semanal (domingo)
         'whatsapp_comando' => true,                // atende por WhatsApp (texto e áudio) os números de alerta do dono
-    ], array_intersect_key($salvo, array_flip(['whatsapp_comando', 'nome', 'tratamento', 'personalidade', 'voz', 'voz_sempre', 'velocidade', 'ia', 'limite_ia_dia', 'radar', 'radar_hora', 'radar_whatsapp', 'nichos', 'publico', 'relatorio'])));
+    ], array_intersect_key($salvo, array_flip(['whatsapp_comando', 'nome', 'tratamento', 'personalidade', 'voz', 'voz_sempre', 'velocidade', 'ia', 'limite_ia_dia', 'radar', 'radar_hora', 'radar_whatsapp', 'nichos', 'publico', 'relatorio'])),
+        // Jarvis do vendedor: chama o vendedor pelo nome dele e nunca usa IA (custo zero e nenhum dado da plataforma sai daqui)
+        ($_SESSION['role'] ?? '') === 'vendedor' ? ['tratamento' => $nomeDono ?: 'parceiro', 'ia' => 'nunca', 'voz_sempre' => false] : []);
 }
 
 function jarvis_perfil_salvar($dados) {
@@ -375,7 +378,7 @@ function jarvis_cmd_leads($m, $orig) {
                      WHEN respondeu_em IS NOT NULL AND status='respondeu' THEN 'respondeu e espera você'
                      WHEN previa_aberta_em > NOW() - INTERVAL '3 days' THEN 'abriu a prévia há pouco'
                      ELSE 'Score IA ' || COALESCE(score_ia, 0) END AS motivo
-            FROM prospects WHERE COALESCE(status,'novo') NOT IN ('fechado','descartado','cliente')
+            FROM prospects WHERE COALESCE(status,'novo') NOT IN ('fechado','descartado','cliente')" . vend_filtro_livre() . "
               AND (quer_site_em IS NOT NULL OR (respondeu_em IS NOT NULL AND status='respondeu') OR previa_aberta_em > NOW() - INTERVAL '3 days' OR COALESCE(score_ia,0) >= 70)
             ORDER BY (quer_site_em IS NOT NULL) DESC, (status='respondeu') DESC, previa_aberta_em DESC NULLS LAST, score_ia DESC NULLS LAST LIMIT 8")->fetchAll();
     } catch (PDOException $e) { $rs = []; }

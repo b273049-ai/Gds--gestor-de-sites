@@ -330,6 +330,9 @@ function prosp_piloto_proximo() {
     $conferir = get_config('prosp_verificar', '1') === '1';
     $base = "NOT tem_site AND COALESCE(whatsapp,'') <> '' AND optout_em IS NULL AND envio_msg_id IS NULL AND status NOT IN ('fechado','descartado','negociando')
              AND (ultimo_envio_em IS NULL OR ultimo_envio_em < NOW() - INTERVAL '20 hours') AND COALESCE(wa_existe, true)";
+    // lead de vendedor é chamado pelo vendedor, nunca pelo piloto da plataforma
+    require_once __DIR__ . '/vendedores.php';
+    $base .= vend_filtro_livre();
     $ret = $pdo->query("SELECT * FROM prospects WHERE $base AND passo BETWEEN 1 AND 2 AND respondeu_em IS NULL AND proximo_contato <= CURRENT_DATE
         ORDER BY (previa_aberta_em IS NOT NULL) DESC, proximo_contato, pontuacao DESC LIMIT 5")->fetchAll();
     $novos = $pdo->query("SELECT * FROM prospects WHERE $base AND passo = 0 AND status='novo'" . ($conferir ? " AND verificado_em IS NOT NULL AND wa_existe IS TRUE" : '') . "

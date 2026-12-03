@@ -9,7 +9,7 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
 
 (async () => {
   console.log('== Telas do painel ==');
-  for (const [papel, email, dir, extra] of [['admin', FIX.admin.email, 'admin', `?empresa_id=${A.empresa_id}`], ['empresa A (agendamento)', A.email, 'empresa', ''], ['empresa B (delivery)', B.email, 'empresa', '']]) {
+  for (const [papel, email, dir, extra] of [['admin', FIX.admin.email, 'admin', `?empresa_id=${A.empresa_id}`], ['empresa A (agendamento)', A.email, 'empresa', ''], ['empresa B (delivery)', B.email, 'empresa', ''], ['vendedor', FIX.V1.email, 'vendedor', '']]) {
     await teste('telas', `${papel}: todas as telas de ${dir}/ abrem sem erro de PHP`, async () => {
       const c = await sessao(email); const ruins = [];
       // APIs (só POST) e telas de impressão (exigem ?id=) respondem 404/405 sem parâmetro: é o esperado
@@ -200,7 +200,8 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php?aba=roteiros');
     const id = sql("SELECT id FROM jarvis_roteiros WHERE formato='reels' AND status='rascunho' ORDER BY id DESC LIMIT 1");
     await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'roteiro_aprovar', id } });
-    const item = sql(`SELECT i.status || '|' || i.tipo || '|' || p.nome || '|' || (i.data > CURRENT_DATE)::text FROM jarvis_roteiros r JOIN marketing_itens i ON i.id = r.marketing_item_id JOIN marketing_planos p ON p.id = i.plano_id WHERE r.id = ${id}`);
+    // "amanhã" no fuso da plataforma (São Paulo); o psql do teste roda em UTC e, entre 21h e 0h, o CURRENT_DATE dele já é o dia seguinte
+    const item = sql(`SELECT i.status || '|' || i.tipo || '|' || p.nome || '|' || (i.data > (NOW() AT TIME ZONE 'America/Sao_Paulo')::date)::text FROM jarvis_roteiros r JOIN marketing_itens i ON i.id = r.marketing_item_id JOIN marketing_planos p ON p.id = i.plano_id WHERE r.id = ${id}`);
     exigir(item === 'pronto|reels|Roteiros do Jarvis|true', 'item no plano: ' + item);
     const post = JSON.parse(sql(`SELECT post FROM marketing_itens i JOIN jarvis_roteiros r ON r.marketing_item_id = i.id WHERE r.id = ${id}`));
     exigir(post.legenda && post.roteiro.length >= 5 && post.origem === 'jarvis', 'post incompleto');
@@ -410,6 +411,54 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     exigir(sql(`SELECT COUNT(*) FROM jarvis_despesas WHERE id=${idAv}`) === '0' && sql(`SELECT (encerrada_em IS NOT NULL)::text FROM jarvis_despesas WHERE id=${idFx}`) === 'true', 'remover/desligar despesa');
     exigir(+sql("SELECT COALESCE(SUM(chamadas),0) FROM jarvis_uso_ia") === 0, 'gastou IA nos comandos de dinheiro');
     sql("DELETE FROM jarvis_despesas"); sql(`DELETE FROM pagamentos_assinaturas WHERE empresa_id=${B.empresa_id} AND (vencimento = CURRENT_DATE + 2 OR valor = 100)`);
+  });
+
+  console.log('== Vendedores (equipe de vendas) ==');
+  await teste('vendedores', 'vendedor chama no WhatsApp com o nome dele, fecha a venda (cria o cliente) e o admin libera a comissão', async () => {
+    const v1 = await sessao(FIX.V1.email); exigir(v1._ok, 'vendedor não entrou'); const t = await csrfDe(v1, '/vendedor/leads.php'); const l = FIX.V1.lead_id;
+    let r = await v1.post('/vendedor/leads.php', { form: { csrf_token: t, acao: 'chamar', id: l } });
+    const wa = decodeURIComponent(r.headers()['location'] || '');
+    exigir(/^https:\/\/wa\.me\/55\d+\?text=/.test(wa) && /Vendedor/.test(wa), 'link do WhatsApp sem o nome do vendedor: ' + wa.slice(0, 120));
+    exigir(sql(`SELECT status FROM prospects WHERE id=${l}`) === 'contatado', 'não marcou como chamado');
+    r = await v1.post('/vendedor/leads.php', { form: { csrf_token: t, acao: 'fechar', id: l, valor_criacao: '750', plano_id: FIX.plano_basico } });
+    exigir(/f=fechado/.test(r.headers()['location'] || ''), 'venda não foi registrada: ' + r.status());
+    const tela = await (await v1.get('/vendedor/leads.php?f=fechado')).text();
+    exigir(/Venda registrada/.test(tela) && /Senha<\/dt><dd>[A-Za-z0-9]{8,}/.test(tela), 'não mostrou o acesso do cliente');
+    exigir(sql(`SELECT valor_criacao||'|'||comissao||'|'||status FROM vendas_vendedor WHERE prospect_id=${l}`) === '750.00|375.00|aguardando', 'venda gravada errada');
+    exigir(sql(`SELECT e.status FROM prospects p JOIN empresas e ON e.id=p.empresa_id WHERE p.id=${l}`) === 'pendente', 'empresa do cliente não foi criada');
+    const ad = await sessao(FIX.admin.email); const ta = await csrfDe(ad, '/admin/vendedores.php');
+    const vid = sql(`SELECT id FROM vendas_vendedor WHERE prospect_id=${l}`);
+    await ad.post('/admin/vendedores.php', { form: { csrf_token: ta, acao: 'venda', id: vid, para: 'pago' } });
+    exigir(sql(`SELECT status FROM vendas_vendedor WHERE id=${vid}`) === 'pago', 'admin não confirmou o pagamento');
+    const ini = await (await v1.get('/vendedor/index.php')).text();
+    exigir(/Liberada para receber<\/div><div class="value">R\$ 375,00/.test(ini), 'comissão liberada não aparece para o vendedor');
+    exigir(!/Recorrente|MRR|Recebido no mês/.test(ini), 'tela do vendedor mostra o financeiro da plataforma');
+    await ad.post('/admin/vendedores.php', { form: { csrf_token: ta, acao: 'venda', id: vid, para: 'comissao_paga' } });
+    exigir(sql(`SELECT status FROM vendas_vendedor WHERE id=${vid}`) === 'comissao_paga', 'não marcou a comissão como paga');
+  });
+  await teste('vendedores', 'Jarvis do vendedor: apresentação, ganhos, simulador, preços, objeção e "sim" seguem a conversa, sem IA', async () => {
+    const v1 = await sessao(FIX.V1.email); const t = await csrfDe(v1, '/vendedor/jarvis.php');
+    const falar = async (texto) => (await v1.post('/vendedor/jarvis.php', { form: { csrf_token: t, acao: texto === null ? 'briefing' : 'falar', texto: texto || '', voz: '1' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+    let r = await falar(null); exigir(r.ok && /Vendedor/.test(r.fala) && r.seguir, 'apresentação: ' + JSON.stringify(r).slice(0, 200));
+    r = await falar('quanto ganho se fechar 10 sites'); exigir(r.intencao === 'simular' && /2\.500 reais/.test(r.fala), 'simulador: ' + r.fala);
+    r = await falar('sim'); exigir(r.intencao === 'hoje' || /chamar|buscar/i.test(r.texto), '"sim" não seguiu: ' + r.texto);
+    r = await falar('qual a taxa mínima?'); exigir(r.intencao === 'precos' && /500 reais/.test(r.fala) && /69 reais e 90 centavos/.test(r.fala), 'preços: ' + r.fala);
+    r = await falar('o cliente achou caro'); exigir(r.intencao === 'objecao', 'objeção: ' + r.intencao);
+    r = await falar('quanto já ganhei?'); exigir(r.intencao === 'ganhos' && /375 reais/.test(r.texto.replace('R$ 375,00', '375 reais')), 'ganhos: ' + r.texto);
+    r = await falar('como está o dinheiro da plataforma e o MRR?'); exigir(!/recorrente|mrr/i.test(r.texto) || /sua parte|comiss/i.test(r.texto), 'vazou financeiro: ' + r.texto);
+    const pg = await (await v1.get('/vendedor/jarvis.php')).text();
+    exigir(/id="jvzNucleo"/.test(pg) && /quanto ganho se fechar 10 sites/i.test(pg), 'palco ou histórico ausente');
+  });
+  await teste('vendedores', 'admin cria o acesso do vendedor (senha mostrada uma vez) e o login abre a área do vendedor', async () => {
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/vendedores.php');
+    await ad.post('/admin/vendedores.php', { form: { csrf_token: t, acao: 'criar', nome: 'Vendedor Novo', email: 'vend.novo@teste.local', telefone: '11999998888' } });
+    const pg = await (await ad.get('/admin/vendedores.php')).text(); const senha = (pg.match(/Senha<\/dt><dd>([A-Za-z0-9]+)/) || [])[1];
+    exigir(senha, 'senha não apareceu');
+    exigir(!/Senha<\/dt>/.test(await (await ad.get('/admin/vendedores.php')).text()), 'senha apareceu de novo');
+    const c = await L.request.newContext({ baseURL: BASE, maxRedirects: 0 });
+    const tk = ((await (await c.get('/login.php')).text()).match(/csrf-token" content="([a-f0-9]+)/) || [])[1];
+    const r = await c.post('/login.php', { form: { csrf_token: tk, email: 'vend.novo@teste.local', senha } });
+    exigir(r.headers()['location'] === '/vendedor/index.php', 'login do vendedor foi para ' + r.headers()['location']);
   });
 
   console.log('== App do painel (celular/Android) ==');

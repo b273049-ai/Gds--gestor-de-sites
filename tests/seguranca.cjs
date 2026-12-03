@@ -34,20 +34,30 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     exigir(/httponly/i.test(sc) && /samesite=lax/i.test(sc), 'flags ausentes: ' + sc);
     return { detalhe: 'Secure só vale em HTTPS (produção); aqui é HTTP local' };
   });
-  await teste('auth', 'sem sessão: TODAS as telas do admin e da empresa redirecionam ao login', async () => {
+  await teste('auth', 'sem sessão: TODAS as telas do admin, da empresa e do vendedor redirecionam ao login', async () => {
     const ctx = await L.request.newContext({ baseURL: BASE, maxRedirects: 0 });
     const falhas = [];
-    for (const d of ['admin', 'empresa']) for (const p of paginas(d)) {
+    for (const d of ['admin', 'empresa', 'vendedor']) for (const p of paginas(d)) {
       const r = await ctx.get(`/${d}/${p}`);
       if (r.status() !== 302 && r.status() !== 401) falhas.push(`${d}/${p}=${r.status()}`);
     }
     exigir(!falhas.length, 'abriram sem login: ' + falhas.join(', '));
-    return { detalhe: (paginas('admin').length + paginas('empresa').length) + ' telas' };
+    return { detalhe: (paginas('admin').length + paginas('empresa').length + paginas('vendedor').length) + ' telas' };
   });
   await teste('auth', 'empresa NÃO abre nenhuma tela do admin', async () => {
     const ea = await sessao(A.email); const falhas = [];
     for (const p of paginas('admin')) { const r = await ea.get('/admin/' + p); if (r.status() === 200) falhas.push(p); }
     exigir(!falhas.length, 'empresa abriu: ' + falhas.join(', '));
+  });
+  await teste('auth', 'vendedor NÃO abre telas do admin nem da empresa; empresa NÃO abre a área do vendedor', async () => {
+    const v1 = await sessao(FIX.V1.email); exigir(v1._ok, 'vendedor não conseguiu entrar'); const falhas = [];
+    for (const d of ['admin', 'empresa']) for (const p of paginas(d)) { const r = await v1.get(`/${d}/${p}`); if (r.status() === 200) falhas.push(`${d}/${p}`); }
+    const ea = await sessao(A.email);
+    for (const p of paginas('vendedor')) { const r = await ea.get('/vendedor/' + p); if (r.status() === 200) falhas.push('empresa→vendedor/' + p); }
+    const ad = await sessao(FIX.admin.email);
+    for (const p of paginas('vendedor')) { const r = await ad.get('/vendedor/' + p); if (r.status() === 200) falhas.push('admin→vendedor/' + p); }
+    exigir(!falhas.length, 'abriu: ' + falhas.join(', '));
+    return { detalhe: paginas('vendedor').length + ' telas do vendedor' };
   });
   await teste('auth', 'APIs JSON do admin negam a empresa (403)', async () => {
     const ea = await sessao(A.email); const t = await csrfDe(ea, '/empresa/index.php');
@@ -98,6 +108,19 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     exigir([302, 401, 403].includes(r.status()), 'empresa chamou o briefing: ' + r.status());
     exigir(sql("SELECT count(*) FROM jarvis_mensagens") === antes, 'gravou conversa sem autorização');
   });
+  await teste('csrf', 'vendedor: POST sem token (leads, venda, Jarvis) é recusado e não grava; admin/vendedores sem token não muda venda', async () => {
+    const v1 = await sessao(FIX.V1.email); const l = FIX.V1.lead2_id;
+    const antes = sql(`SELECT status||coalesce(observacoes,'') FROM prospects WHERE id=${l}`);
+    await v1.post('/vendedor/leads.php', { form: { acao: 'obs', id: l, observacoes: 'sem csrf' } });
+    await v1.post('/vendedor/leads.php', { form: { acao: 'fechar', id: l, valor_criacao: '900', plano_id: FIX.plano_basico } });
+    exigir(sql(`SELECT status||coalesce(observacoes,'') FROM prospects WHERE id=${l}`) === antes, 'lead mudou sem CSRF');
+    exigir(sql(`SELECT count(*) FROM vendas_vendedor WHERE prospect_id=${l}`) === '0', 'venda registrada sem CSRF');
+    const r = await v1.post('/vendedor/jarvis.php', { form: { acao: 'falar', texto: 'como estou' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+    exigir(r.status() === 419, 'Jarvis do vendedor sem CSRF respondeu ' + r.status());
+    const ad = await sessao(FIX.admin.email);
+    await ad.post('/admin/vendedores.php', { form: { acao: 'venda', id: FIX.V2.venda_id, para: 'pago' } });
+    exigir(sql(`SELECT status FROM vendas_vendedor WHERE id=${FIX.V2.venda_id}`) === 'aguardando', 'admin mudou a venda sem CSRF');
+  });
   await teste('csrf', 'link de ação (?excluir=) sem token é recusado', async () => {
     const ea = await sessao(A.email);
     await ea.get(`/empresa/cupons.php?excluir=${A.cupom_id}`);
@@ -145,6 +168,33 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     const mud = L.diferencas(digBT, L.digitalPorTabela(B.empresa_id));
     exigir(!mud.length, 'os dados da Empresa B MUDARAM depois das requisições da Empresa A — tabelas: ' + mud.join(', ') + ' — ' + mud.map(t => t + ': ' + sql(`SELECT left(string_agg(x::text, ' || '), 700) FROM public."${t}" x WHERE ${t === 'empresas' ? 'x.id' : 'x.empresa_id'}=${B.empresa_id}`)).join(' ### '));
     return { detalhe: `${paginas('empresa').length} telas × ${corpos.length + 1} requisições` };
+  });
+  await teste('multi-tenant', 'vendedor V1 não vê nem altera os leads e as vendas do V2 (todas as ações com IDs do V2)', async () => {
+    const dig = () => sql(`SELECT md5(coalesce(string_agg(row(p.*)::text, '|' ORDER BY id),'')) FROM prospects p WHERE vendedor_id=${FIX.V2.id}`) + sql(`SELECT md5(coalesce(string_agg(row(v.*)::text, '|' ORDER BY id),'')) FROM vendas_vendedor v WHERE vendedor_id=${FIX.V2.id}`);
+    const antes = dig(); const v1 = await sessao(FIX.V1.email); const t = await csrfDe(v1, '/vendedor/leads.php'); const vazou = [];
+    for (const u of ['/vendedor/index.php', '/vendedor/leads.php', '/vendedor/leads.php?f=negociando', '/vendedor/leads.php?f=ativos', '/vendedor/jarvis.php']) {
+      if (/SEGREDO_V2/.test(await (await v1.get(u)).text())) vazou.push(u);
+    }
+    for (const id of [FIX.V2.lead_id, FIX.V2.lead2_id]) for (const corpo of [{ acao: 'status', status: 'descartado' }, { acao: 'obs', observacoes: 'invadido' }, { acao: 'adiar', dias: '7' },
+        { acao: 'chamar' }, { acao: 'previa_whats' }, { acao: 'ver_previa' }, { acao: 'fechar', valor_criacao: '900', plano_id: FIX.plano_basico }]) {
+      const r = await v1.post('/vendedor/leads.php', { form: { csrf_token: t, id, ...corpo } });
+      const loc = r.headers()['location'] || '';
+      if (/wa\.me|previa\//.test(loc)) vazou.push(`${corpo.acao}→${loc.slice(0, 40)}`);
+    }
+    for (const frase of ['quem esta negociando', 'quem eu chamo hoje', 'quanto ganhei', 'como estou']) {
+      const r = await v1.post('/vendedor/jarvis.php', { form: { csrf_token: t, acao: 'falar', texto: frase }, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+      if (/SEGREDO_V2/.test(await r.text())) vazou.push('jarvis: ' + frase);
+    }
+    exigir(!vazou.length, 'V1 alcançou o V2: ' + vazou.join(', '));
+    exigir(dig() === antes, 'dados do V2 mudaram');
+  });
+  await teste('multi-tenant', 'regras de preço no servidor: criação abaixo da mínima ou plano abaixo do mínimo não viram venda', async () => {
+    const v1 = await sessao(FIX.V1.email); const t = await csrfDe(v1, '/vendedor/leads.php'); const l = FIX.V1.lead2_id;
+    const barato = sql("SELECT id FROM planos WHERE valor < 69.90 ORDER BY valor LIMIT 1");
+    await v1.post('/vendedor/leads.php', { form: { csrf_token: t, acao: 'fechar', id: l, valor_criacao: '499.99', plano_id: FIX.plano_basico } });
+    await v1.post('/vendedor/leads.php', { form: { csrf_token: t, acao: 'fechar', id: l, valor_criacao: '900', plano_id: barato } });
+    exigir(sql(`SELECT count(*) FROM vendas_vendedor WHERE prospect_id=${l}`) === '0', 'venda abaixo do mínimo foi aceita');
+    exigir(sql(`SELECT empresa_id IS NULL FROM prospects WHERE id=${l}`) === 't', 'criou empresa numa venda recusada');
   });
   await teste('multi-tenant', 'empresa não troca o próprio papel, plano, status nem vencimento (mass assignment)', async () => {
     const antes = sql(`SELECT role||empresa_id FROM usuarios WHERE id=${A.usuario_id}`) + sql(`SELECT COALESCE(plano_id,0)||status||COALESCE(vencimento::text,'') FROM empresas WHERE id=${A.empresa_id}`);

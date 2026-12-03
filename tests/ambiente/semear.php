@@ -38,6 +38,16 @@ $f['A2'] = ['usuario_id' => $ins("INSERT INTO usuarios (empresa_id, nome, email,
 // Lead da prospecção com dados "do Google" maliciosos (XSS armazenado vindo de fonte externa)
 $f['prospect_xss'] = $ins("INSERT INTO prospects (nome, categoria, cidade, nota, avaliacoes, avaliacoes_texto, status, origem_id) VALUES (?,?,?,4.8,120,?, 'novo', 'g:xss')",
     ['<img src=x onerror="window.__xss=\'prospect-nome\'">Bar XSS', '<svg onload="window.__xss=\'prospect-cat\'">', 'Jundiaí', json_encode([['nota' => 5, 'texto' => '<img src=x onerror="window.__xss=\'prospect-review\'">ótimo']])]);
+// Vendedores: V1 e V2 (leads já conferidos: a verificação em segundo plano não sai para a internet no teste), cada um com os próprios leads (os do V2 levam SEGREDO_V2) e uma venda do V2
+$f['plano_basico'] = $ins("INSERT INTO planos (nome, valor) VALUES ('Plano Basico', 69.90)", []);
+foreach (['V1', 'V2'] as $V) {
+    $uid = $ins("INSERT INTO usuarios (nome, email, senha_hash, role) VALUES (?,?,?, 'vendedor')", ["Vendedor $V", strtolower($V) . "@teste.local", $senha]);
+    $marca = $V === 'V2' ? 'SEGREDO_V2' : 'LEAD_V1';
+    $l1 = $ins("INSERT INTO prospects (nome, categoria, cidade, whatsapp, status, origem_id, vendedor_id, pontuacao, verificado_em, wa_existe) VALUES (?,?,?,?, 'novo', ?, ?, 80, NOW(), true)", ["Barbearia $marca", 'Barbearia', 'Campinas', '5511988887' . ($V === 'V1' ? '001' : '002'), 'g:' . strtolower($V) . '-1', $uid]);
+    $l2 = $ins("INSERT INTO prospects (nome, categoria, cidade, whatsapp, status, origem_id, vendedor_id, pontuacao, verificado_em, wa_existe) VALUES (?,?,?,?, 'negociando', ?, ?, 70, NOW(), true)", ["Pet $marca", 'Pet shop', 'Campinas', '5511988886' . ($V === 'V1' ? '001' : '002'), 'g:' . strtolower($V) . '-2', $uid]);
+    $f[$V] = ['id' => $uid, 'email' => strtolower($V) . '@teste.local', 'lead_id' => $l1, 'lead2_id' => $l2];
+}
+$f['V2']['venda_id'] = $ins("INSERT INTO vendas_vendedor (vendedor_id, cliente_nome, valor_criacao, plano_id, valor_plano, comissao_pct, comissao) VALUES (?, 'Venda SEGREDO_V2', 800, ?, 69.90, 50, 400)", [$f['V2']['id'], $f['plano_basico']]);
 @mkdir(__DIR__ . '/../resultados', 0755, true);
 file_put_contents(__DIR__ . '/../resultados/fixtures.json', json_encode($f, JSON_PRETTY_PRINT));
 echo "Fixtures criadas: admin, Empresa A ({$f['A']['empresa_id']}), Empresa B ({$f['B']['empresa_id']}).\n";

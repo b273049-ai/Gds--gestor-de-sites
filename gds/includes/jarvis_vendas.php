@@ -22,7 +22,8 @@ function jv_um($sql, $params = []) { $r = jv_q($sql, $params); return $r ? $r[0]
 // Lead "vivo": não virou cliente, não foi descartado e não pediu para parar
 function jv_vivo($alias = '') {
     $a = $alias ? $alias . '.' : '';
-    return "COALESCE({$a}status,'novo') NOT IN ('cliente','fechado','descartado') AND {$a}optout_em IS NULL AND {$a}empresa_id IS NULL";
+    require_once __DIR__ . '/vendedores.php';
+    return "COALESCE({$a}status,'novo') NOT IN ('cliente','fechado','descartado') AND {$a}optout_em IS NULL AND {$a}empresa_id IS NULL" . vend_filtro_livre($alias);
 }
 
 // ---------- funil ----------

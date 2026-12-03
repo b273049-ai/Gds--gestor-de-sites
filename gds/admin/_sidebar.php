@@ -17,6 +17,7 @@
         <?= menu_item('/admin/templates.php', 'templates.php', 'layout', 'Templates') ?>
         <div class="sidebar-grupo">Sistema</div>
         <?= menu_item('/admin/prospeccao.php', 'prospeccao.php', 'usuarios', 'Prospecção de clientes') ?>
+        <?= menu_item('/admin/vendedores.php', 'vendedores.php', 'cracha', 'Vendedores') ?>
         <?= menu_item('/admin/ligacoes.php', 'ligacoes.php', 'celular', 'Ligações') ?>
         <?= menu_item('/admin/comercial.php', 'comercial.php', 'funil', 'Inteligência Comercial') ?>
         <?= menu_item('/admin/marketing.php', 'marketing.php', 'brilho', 'Marketing com IA') ?>

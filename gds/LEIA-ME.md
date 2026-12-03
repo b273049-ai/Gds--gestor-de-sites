@@ -348,6 +348,29 @@ dia 5, até 300 por vez: quem clicou em "Quero este site" e quem abriu a prévia
 mesmo "Enviar e próximo" de sempre (a 1ª mensagem sem link, com o teste A/B). Na aba Leads há o filtro
 "Nunca recebeu mensagem". Para mandar sozinho, com intervalo e limite por dia, use o Piloto automático.
 
+## Vendedores — equipe de vendas (Admin → Vendedores, migração 58)
+Para quem contrata gente para vender sites. Cada vendedor tem **login próprio** (papel `vendedor`) e entra pelo
+mesmo app GDS (ou pelo site); o login leva direto para a **Área do vendedor**.
+- **Admin → Vendedores:** criar o acesso (a senha aparece uma vez para você enviar), ativar/desativar, gerar senha
+  nova, comissão individual (vazio = padrão), "Liberar leads" (devolve à plataforma os leads que ele não está
+  negociando) e as **Regras de venda**: taxa mínima de criação (padrão **R$ 500**), plano mínimo (padrão
+  **R$ 69,90/mês**), comissão do vendedor (padrão **50% da criação**; a mensalidade fica com a plataforma) e buscas
+  por dia.
+- **Vendas:** cada venda nasce "Aguardando o cliente pagar". Quando o cliente pagar a criação, toque em
+  **Cliente pagou** (a comissão é liberada para o vendedor); depois de pagar o vendedor, **Paguei a comissão**.
+  Os cartões mostram a sua parte no mês, quanto os clientes devem de criação e quanto há de comissão a pagar.
+- **Área do vendedor** (só os dados dele, nada do financeiro da plataforma):
+  - **Início e ganhos:** comissão do mês, liberada, esperando o cliente pagar, já recebida; simulador "quanto você
+    quer ganhar?" (sites × valor da criação); tabela de preços; para chamar hoje; minhas vendas.
+  - **Meus leads:** busca negócios sem site por tipo e cidade (quem ele achar e ninguém chamou fica reservado só
+    para ele); botão **Chamar no WhatsApp** com a mensagem pronta no nome dele; **Mandar a prévia**; situação,
+    lembrete de retorno, anotações e **Fechei a venda** (valor ≥ taxa mínima e plano ≥ plano mínimo, conferidos no
+    servidor) — cria o site e o acesso do cliente na hora e mostra o login para ele entregar.
+  - **Jarvis do vendedor:** o mesmo Jarvis de voz, como copiloto de vendas: "como estou?", "quem eu chamo hoje?",
+    "quanto já ganhei?", "quanto ganho se fechar 10 sites?", "qual a taxa mínima?", "o cliente achou caro"
+    (respostas para objeções). Sem IA e sem custo.
+- Lead de vendedor nunca é chamado pelo piloto automático nem entra nas listas/aprovações do seu Jarvis.
+
 ## Jarvis — assistente do dono (Admin → Jarvis, migração 50)
 Assistente pessoal com tela HUD (estilo Homem de Ferro), conversa por texto e **voz do navegador** (microfone e resposta
 falada, sem custo; funciona no Chrome e no Android). Princípio: **sem IA primeiro**.
