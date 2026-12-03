@@ -389,6 +389,12 @@ mesmo app GDS (ou pelo site); o login leva direto para a **Área do vendedor**.
     descontos, parcelas com juros, margem/markup, conversões de unidade, feriados e datas comerciais, CPF/CNPJ, senha,
     sorteio, link de WhatsApp.
   - Só o dono (admin) e o WhatsApp do dono têm esses poderes; o Jarvis do vendedor nunca vê números da plataforma.
+- **Entende a intenção, não a frase decorada:** cada pessoa fala de um jeito. Antes de desistir (ou de gastar IA), ele
+  tira o que não muda o pedido ("você pode", "por favor", "aí"), troca sinônimos ("bloqueia" = suspender, "grana" =
+  dinheiro, "coloca o site no ar" = publicar, "manda um zap" = mensagem), entende reclamações ("tá falando muito
+  rápido" → mais devagar) e compara a frase por semelhança com tudo o que sabe fazer (mesmo radical, erro de digitação
+  ou de voz). Se tiver certeza, faz; se ficar em dúvida, pergunta "Você quis dizer…?" e, no "sim", **aprende** a frase
+  para as próximas vezes (aparece em "meus atalhos"). Ações continuam pedindo confirmação.
 - **Voz melhor:** prefere as vozes naturais do aparelho, tom ajustável (Ajustes ou "voz mais grave"), entende o nome
   dele mesmo quando o reconhecimento erra ("jarbas", "javis"), escolhe a melhor entre 3 interpretações do que você
   falou e lê datas, horas, porcentagens e valores como uma pessoa ("3 de dezembro às 9 horas", "15 por cento").

@@ -71,7 +71,7 @@ function jp_ambiguo($tipo, $varios, $refazer) {
     return ['texto' => "Encontrei mais de um $tipo, " . jp_t() . ': ' . implode('; ', $nomes) . '. Qual deles? Repita o pedido com o nome completo.',
         'cartoes' => [['titulo' => 'Qual deles?', 'itens' => array_map(fn($n) => ['texto' => $n, 'link' => ''], $nomes)]]];
 }
-function jp_nao_achei($tipo, $busca) { return ['texto' => "Não encontrei nenhum $tipo chamado \"" . mb_strimwidth($busca, 0, 60, '…') . '", ' . jp_t() . '. Confira o nome e tente de novo.']; }
+function jp_nao_achei($tipo, $busca) { return ['texto' => "Não encontrei nenhum $tipo chamado \"" . mb_strimwidth($busca, 0, 60, '…') . '", ' . jp_t() . '. Confira o nome e tente de novo.', 'nao_achei' => true]; }
 
 // Pede confirmação: a ação fica guardada no servidor e roda no "sim"
 function jp_confirmar($pergunta, $acao, $texto = '') {
@@ -272,6 +272,7 @@ function jarvis_poderes($norm, $orig) {
 
     // --- lembretes ---
     if (preg_match('/^(me )?(lembr\w*|avis\w*)( me)?\b/u', $n) && !preg_match('/^lembr\w*(-| )se\b/u', $n) && ($quando = jp_quando($n))) {
+        $orig = preg_replace('/\b((?:lembr|avis)\w*)\s+de\s+mim\b/iu', '$1', (string)$orig); // "lembra de mim amanhã…"
         $txt = jp_orig($orig, '/\b(?:de|que|para|pra)\s+(.{2,200}?)(?:\s+(?:em|daqui a|daqui|amanh[ãa]|hoje|depois de amanh[ãa]|dia \d{1,2}(?:\/\d{1,2})?|[àa]s\s+\d{1,2}).*)?$/iu');
         if ($txt === '' || preg_match('/^(daqui|em \d)/iu', $txt)) $txt = jp_orig($orig, '/(?:minutos?|min|horas?|h|dias?|amanh[ãa]|hoje|\d{1,2}(?:h|:\d{2})?)\s+(?:de|que|para|pra)\s+(.{2,200})$/iu');
         if ($txt === '') return ['texto' => "Lembrar de quê, $t? Diga, por exemplo: \"me lembra amanhã às 9 de ligar para o João\"."];
@@ -417,6 +418,17 @@ function jp_ajustes_proprios($n, $orig) {
     }
     if (preg_match('/^(ativ\w*|lig\w*|volt\w* a usar) (a |sua )?voz$|^pode falar$|^modo voz$/u', $n)) { jp_gravar_cfg('perfil:voz', true); return ['texto' => "Voz ligada, $t.", 'controle' => 'voz_ligar']; }
     if (preg_match('/^(desativ\w*|deslig\w*|tir\w*) (a |sua )?voz$|^modo (texto|silencioso)$|^so escreve$/u', $n)) { jp_gravar_cfg('perfil:voz', false); return ['texto' => 'Voz desligada. Sigo por escrito.', 'controle' => 'voz_desligar']; }
+    if (preg_match('/\b(fal\w*|voz) mais (alto|baixo)\b|\b(aument\w*|abaix\w*|diminu\w*|sobe|baixa) (o )?volume\b|^volume\b/u', $n))
+        return ['texto' => "O volume é o do aparelho, $t: use os botões de volume do celular ou do computador. Eu já falo no máximo que o navegador permite."];
+    // "melhora a sua voz", "voz mais natural", "sua voz está robótica"…: escolhe a voz mais natural do aparelho
+    // e volta tom e velocidade ao natural (tom abaixo de 1 deixa as vozes do celular com cara de robô)
+    if (preg_match('/\bvoz\b/u', $n) && preg_match('/\b(melhor\w*|natural|naturais|humana|bonita|realista|robotic\w*|robo|ruim|estranha|feia|chata|artificial|metalica|esquisita|perfeit\w*|aprimor\w*|caprich\w*)\b/u', $n)
+        && !preg_match('/\b(grave|grossa|aguda|fina|devagar|rapid\w*|masculina|feminina)\b/u', $n)) {
+        jp_gravar_cfg('perfil:tom', 1.0); jp_gravar_cfg('perfil:velocidade', 1.0);
+        return ['texto' => "Pronto, $t. Escolhi a voz mais natural deste aparelho e deixei tom e ritmo naturais. Se ainda não gostar, diga \"troca a voz\" para ouvir a próxima, ou \"voz feminina\" / \"voz masculina\".",
+            'falar' => "Pronto, $t. Escolhi a voz mais natural deste aparelho. Ficou melhor assim?",
+            'controle' => 'voz_melhor', 'cfg' => ['tom' => 1.0, 'velocidade' => 1.0]];
+    }
     if (preg_match('/^(quem e voce|qual e o seu nome)$/u', $n)) return null; // social
     return null;
 }
@@ -470,9 +482,11 @@ function jp_cmd_empresa($n, $orig) {
         $base = $e['um']['vencimento'] ? strtotime($e['um']['vencimento']) : strtotime('today');
         return jp_confirmar('Confirma prorrogar o vencimento de ' . $e['um']['nome'] . " em $dias dia(s), para " . date('d/m/Y', strtotime("+$dias days", $base)) . '?', ['tipo' => 'empresa_vencimento', 'id' => (int)$e['um']['id'], 'dias' => $dias]);
     }
-    if (preg_match('/^(mand\w*|envi\w*|escrev\w*) (uma )?mensagem (para|pro|pra) (a |o )?(.{2,80}?)\s*[:,]\s*(.{3,800})$/u', $n, $x) || preg_match('/^(mand\w*|envi\w*|escrev\w*) (para|pro|pra) (a |o )?(.{2,80}?)\s*[:,]\s*(.{3,800})$/u', $n, $x)) {
+    // separador da mensagem: ":" ou "," ou "falando/dizendo/avisando (que)"
+    $sep = '(?:\s*[:,]\s*|\s+(?:falando|dizendo|avisando|escrevendo|com a mensagem|que diz)(?: que)?\s+)';
+    if (preg_match('/^(mand\w*|envi\w*|escrev\w*) (uma )?mensagem (para|pro|pra) (a |o )?(.{2,80}?)' . $sep . '(.{3,800})$/u', $n, $x) || preg_match('/^(mand\w*|envi\w*|escrev\w*) (para|pro|pra) (a |o )?(.{2,80}?)' . $sep . '(.{3,800})$/u', $n, $x)) {
         $busca = count($x) === 7 ? $x[5] : $x[4];
-        $msg = preg_match('/[:,]\s*(.{3,800})$/u', trim((string)$orig), $mm) ? trim($mm[1]) : '';
+        $msg = preg_match('/(?:[:,]|\b(?:falando|dizendo|avisando|escrevendo|com a mensagem|que diz)(?: que)?)\s*(.{3,800})$/iu', trim((string)$orig), $mm) ? trim($mm[1]) : '';
         $alvo = null; $tipoAlvo = '';
         $e = jp_achar_empresa($busca);
         if (isset($e['um'])) { $alvo = $e['um']; $tipoAlvo = 'cliente'; }
@@ -484,7 +498,7 @@ function jp_cmd_empresa($n, $orig) {
         return jp_confirmar('Confirma enviar para ' . $alvo['nome'] . ': "' . mb_strimwidth($msg, 0, 200, '…') . '"?', ['tipo' => 'mensagem', 'alvo' => $tipoAlvo, 'id' => (int)$alvo['id'], 'msg' => mb_substr($msg, 0, 800)]);
     }
     if (preg_match('/^(como (esta|ta|vai|anda)|resumo|ficha|dados|situacao|informac\w+|me fala) (d[aeo]|sobre|com) (a |o )?(.{2,80})$/u', $n, $x)
-        || (preg_match('/^como (esta|ta|vai|anda) ()(a|o) ()(.{2,80})$/u', $n, $x) && !preg_match('/^(whats\w*|zap|dinheiro|caixa|financeiro|radar|sistema|piloto|plataforma|negocio|tempo|clima|conector|banco|site|meu dia|dia)$/u', $x[5]))) {
+        || (preg_match('/^como (esta|ta|vai|anda) ()(a|o) ()(.{2,80})$/u', $n, $x) && !preg_match('/^(whats\w*|zap|dinheiro|caixa|financeiro|radar|sistema|piloto|plataforma|negocio|tempo|clima|conector|banco|site|meu dia|dia|grana|coisa|coisas|vida|situacao|agenda|semana|mes|ano)$/u', $x[5]))) {
         $x[6] = $x[5];
         $e = jp_achar_empresa($x[6]);
         if (isset($e['um'])) return jp_resumo_empresa((int)$e['um']['id']);
@@ -493,7 +507,6 @@ function jp_cmd_empresa($n, $orig) {
         $v = jp_achar_vendedor($x[6]);
         if (isset($v['um'])) return jp_resumo_vendedor((int)$v['um']['id']);
         if (isset($e['varios'])) return jp_ambiguo('cliente', $e['varios'], '');
-        if ($alvo2 !== $alvo) return jp_nao_achei('cliente', $alvo2); // pediu cadastro/ficha de alguém que não existe
         return null;
     }
     return null;

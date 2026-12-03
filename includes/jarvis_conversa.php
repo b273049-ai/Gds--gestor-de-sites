@@ -122,16 +122,18 @@ function jarvis_seguir_sugerir($intencao, $resp) {
 // "sim" / "não" para a pergunta que ficou no ar. Devolve a resposta pronta, ou null se não for o caso.
 function jarvis_responder_seguir($norm) {
     $sim = preg_match('/^(sim|s|pode|pode sim|pode ser|claro|claro que sim|manda|mande|bora|vamos|vamo|faz|faca|faz isso|faca isso|isso|isso mesmo|ok|okay|beleza|blz|quero|quero sim|por favor|vai|vai la|positivo|afirmativo|com certeza|uhum|aham|prossiga|continue|segue|sim por favor|pode mandar|pode fazer|mostra|mostre|abre|abra|pode abrir)( (sim|por favor|jarvis|ai|la|entao))*[.!]*$/u', $norm);
-    $nao = !$sim && preg_match('/^(nao|n|agora nao|nao obrigado|deixa|deixa pra la|deixa para la|depois|mais tarde|negativo|dispenso|nem precisa|nao precisa|tudo bem nao)\b/u', $norm);
+    $nao = !$sim && preg_match('/^(nao|n|agora nao|nao obrigado|deixa$|deixa pra la|deixa para la|deixa quieto|depois|mais tarde|negativo|dispenso|nem precisa|nao precisa|tudo bem nao)\b/u', $norm);
     if (!$sim && !$nao) return null;
     $s = jarvis_seguir_atual(); $t = jarvis_perfil()['tratamento'];
+    // sem pergunta no ar, uma frase comprida ("deixa a voz mais natural") é um pedido, não um sim/não
+    if (!$s && substr_count(trim($norm), ' ') >= 2) return null;
     jarvis_seguir_guardar(null);
     if ($nao && $s && !empty($s['acao'])) return ['texto' => "Cancelado, $t. Não mexi em nada.", 'intencao' => 'nao'];
     if ($nao) return ['texto' => jarvis_sortear(["Como quiser, $t.", "Sem problemas, $t. Fico de olho.", "Tudo bem. Se mudar de ideia, é só pedir.", "Entendido. Estarei aqui."]), 'intencao' => 'nao'];
     if (!$s) return ['texto' => jarvis_sortear(["Sim para quê, $t? Não deixei nenhuma pergunta no ar.", "Concordo, $t. Só não sei com o quê. O que deseja?"]), 'intencao' => 'sim'];
     if (!empty($s['acao']) && is_array($s['acao'])) return ['executar' => $s['acao']];
     if (!empty($s['abrir']) && jarvis_link_seguro($s['abrir'])) return ['texto' => jarvis_sortear(["Abrindo, $t.", "Agora mesmo.", "Já levo o senhor até lá."]), 'abrir' => $s['abrir'], 'intencao' => 'abrir'];
-    if (!empty($s['comando'])) return ['repetir' => (string)$s['comando']];
+    if (!empty($s['comando'])) return ['repetir' => (string)$s['comando']] + (!empty($s['aprender']) ? ['aprender' => (string)$s['aprender']] : []);
     return null;
 }
 
