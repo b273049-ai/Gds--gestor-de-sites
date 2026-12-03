@@ -7,7 +7,7 @@ $erro = '';
 // Já está logado (ou o aparelho está lembrado)? Vai direto pro painel
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' && empty($_SESSION['usuario_id'])) gds_lembrar_restaurar();
 if (!empty($_SESSION['usuario_id']) && $_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Location: ' . (($_SESSION['role'] ?? '') === 'admin' ? '/admin/index.php' : '/empresa/index.php')); exit;
+    header('Location: ' . gds_painel_inicio($_SESSION['role'] ?? '')); exit;
 }
 
 $MAX_TENTATIVAS = 5;
@@ -53,11 +53,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $upd->execute([$usuario['id']]);
                 if (!empty($_POST['lembrar'])) gds_lembrar_criar($usuario['id']);
 
-                if ($usuario['role'] === 'admin') {
-                    header('Location: /admin/index.php');
-                } else {
-                    header('Location: /empresa/index.php');
-                }
+                header('Location: ' . gds_painel_inicio($usuario['role']));
                 exit;
             } else {
                 if ($tent) {

@@ -55,11 +55,20 @@ function jarvis_reais_falados($t) {
 }
 
 // ---------- próximo passo (pergunta no ar) ----------
+// O estado da conversa é do dono (configuração) ou, no Jarvis do vendedor, da sessão de cada vendedor
+function jarvis_estado_ler($chave) {
+    if (($_SESSION['role'] ?? '') === 'vendedor') return (string)($_SESSION['jv_' . $chave] ?? '');
+    return (string)get_config($chave, '');
+}
+function jarvis_estado_gravar($chave, $valor) {
+    if (($_SESSION['role'] ?? '') === 'vendedor') { if (session_status() === PHP_SESSION_ACTIVE) $_SESSION['jv_' . $chave] = $valor; return; }
+    set_config($chave, $valor);
+}
 function jarvis_seguir_guardar($seguir) {
-    set_config('jarvis_seguir', $seguir ? json_encode($seguir + ['em' => time()], JSON_UNESCAPED_UNICODE) : '');
+    jarvis_estado_gravar('jarvis_seguir', $seguir ? json_encode($seguir + ['em' => time()], JSON_UNESCAPED_UNICODE) : '');
 }
 function jarvis_seguir_atual() {
-    $s = json_decode((string)get_config('jarvis_seguir', ''), true);
+    $s = json_decode(jarvis_estado_ler('jarvis_seguir'), true);
     if (!is_array($s) || time() - (int)($s['em'] ?? 0) > JARVIS_SEGUIR_MIN * 60) return null;
     return $s;
 }
@@ -107,10 +116,10 @@ function jarvis_responder_seguir($norm) {
 
 function jarvis_sortear($opcoes) {
     // evita repetir a mesma frase duas vezes seguidas
-    $ult = (string)get_config('jarvis_ultima_frase', '');
+    $ult = jarvis_estado_ler('jarvis_ultima_frase');
     $livres = array_values(array_filter($opcoes, fn($o) => $o !== $ult)) ?: $opcoes;
     $f = $livres[array_rand($livres)];
-    if (count($opcoes) > 1) set_config('jarvis_ultima_frase', $f);
+    if (count($opcoes) > 1) jarvis_estado_gravar('jarvis_ultima_frase', $f);
     return $f;
 }
 
@@ -128,7 +137,9 @@ function jarvis_social($norm) {
             ? ["Todos os sistemas operando dentro do normal, $t. E com o senhor?", "Melhor agora que o senhor chegou, $t. O que vamos resolver hoje?", "Funcionando a cem por cento, $t. Diferente do Wi-Fi de algumas pessoas."]
             : ["Tudo ótimo, $t! E aí, o que vamos fazer hoje?", "De boa, $t! Bora trabalhar?"]],
         ['/^(quem (e|eh) voce|o que voce (e|faz)|qual (e )?(o )?seu nome|se apresenta|apresente-se|como voce se chama)$/u',
-            ["Sou $nome, $t. Cuido dos números, das vendas, das cobranças e do radar de tendências da plataforma, e falo com o senhor quando algo precisa de atenção. Diga \"ajuda\" para ver tudo o que eu faço."]],
+            ($_SESSION['role'] ?? '') === 'vendedor'
+                ? ["Sou $nome, $t, seu copiloto de vendas. Acompanho os seus leads, quem chamar hoje, quanto você já ganhou e ajudo a responder o cliente. Diga \"ajuda\" para ver tudo o que eu faço."]
+                : ["Sou $nome, $t. Cuido dos números, das vendas, das cobranças e do radar de tendências da plataforma, e falo com o senhor quando algo precisa de atenção. Diga \"ajuda\" para ver tudo o que eu faço."]],
         ['/^(bom trabalho|mandou bem|muito bem|excelente|perfeito|show|top|otimo|incrivel|sensacional|arrasou)( (jarvis|cara))*$/u', $formal
             ? ["Obrigado, $t. Faço o que posso com os dados que tenho.", "Fico lisonjeado, $t.", "Anotado no meu currículo, $t."]
             : ["Valeu, $t! Bora pra próxima.", "Opa, obrigado!"]],

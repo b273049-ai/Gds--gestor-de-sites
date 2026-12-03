@@ -49,7 +49,13 @@ function exigir_login($role = null) {
     }
     // Alguém mudou alguma coisa no painel: o site em cache é refeito na próxima visita
     // (a empresa refaz só o dela; o admin, que mexe em qualquer empresa, refaz todos)
-    if ($ehPost || $temAcaoGet) gds_cache_invalidar(($_SESSION['role'] ?? '') === 'admin' ? 0 : (int)empresa_id_atual());
+    // (o vendedor não mexe em site nenhum: não invalida o cache de ninguém)
+    if (($ehPost || $temAcaoGet) && ($_SESSION['role'] ?? '') !== 'vendedor') gds_cache_invalidar(($_SESSION['role'] ?? '') === 'admin' ? 0 : (int)empresa_id_atual());
+}
+
+// Tela inicial de cada papel (login, "manter conectado" e o app abrem aqui)
+function gds_painel_inicio($role) {
+    return ['admin' => '/admin/index.php', 'vendedor' => '/vendedor/index.php'][$role] ?? '/empresa/index.php';
 }
 
 // Telas do painel não abrem dentro de iframe de ninguém (nem de um site da própria plataforma, que é
@@ -283,7 +289,7 @@ function slugify($texto) {
 function slug_unico($tabela, $base, $ignorarId = null) {
     global $pdo;
     // Nomes de pastas reais da plataforma não podem virar endereço de site (nunca abririam)
-    $reservados = ['admin', 'empresa', 'site', 'assets', 'includes', 'config', 'sql', 'login', 'logout', 'install', 'index'];
+    $reservados = ['admin', 'empresa', 'vendedor', 'jarvis', 'app', 'site', 'assets', 'includes', 'config', 'sql', 'login', 'logout', 'install', 'index'];
     $slug = in_array($base, $reservados, true) ? $base . '-site' : $base;
     $base = $slug; $n = 2;
     while (true) {

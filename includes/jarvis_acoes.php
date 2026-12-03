@@ -36,10 +36,11 @@ function jarvis_acoes_gerar() {
     $q = function ($sql) use ($pdo) { try { return $pdo->query($sql)->fetchAll(); } catch (PDOException $e) { return []; } };
     // 1) Régua de cobrança (etapa 8): 3 dias antes, no dia, 3 e 7 dias depois e negociação — cada degrau uma vez
     require_once __DIR__ . '/jarvis_dinheiro.php';
+    require_once __DIR__ . '/vendedores.php';
     $novas += jd_regua_gerar();
     // 2) Leads quentes ainda não chamados depois do sinal
     foreach ($q("SELECT id, nome, whatsapp, quer_site_em, previa_aberta_em FROM prospects
-                 WHERE COALESCE(status,'novo') NOT IN ('fechado','descartado','cliente') AND COALESCE(whatsapp,'') <> ''
+                 WHERE COALESCE(status,'novo') NOT IN ('fechado','descartado','cliente') AND COALESCE(whatsapp,'') <> ''" . vend_filtro_livre() . "
                    AND (quer_site_em IS NOT NULL OR previa_aberta_em > NOW() - INTERVAL '3 days')
                    AND (contatado_em IS NULL OR contatado_em < COALESCE(quer_site_em, previa_aberta_em))
                  ORDER BY (quer_site_em IS NOT NULL) DESC, COALESCE(quer_site_em, previa_aberta_em) DESC LIMIT 15") as $r) {
