@@ -207,7 +207,7 @@ if ($a['tipo'] === 'ponte') {
         <details style="margin-top:18px" open data-tipo="ponte"><summary class="link" style="cursor:pointer">Passo a passo: conector no celular Android ou no computador (grátis)</summary>
             <p class="dica">O conector fica num aparelho sempre ligado e <strong>busca</strong> as mensagens aqui no site a cada poucos segundos. Não precisa de outra hospedagem.</p>
             <?php $siteBase = rtrim(get_config('plataforma_url', '') ?: site_url_base_admin(), '/');
-                $cmdSempre = 'apt update && apt -y -o Dpkg::Options::=--force-confnew full-upgrade && apt -y install nodejs-lts curl unzip termux-api && curl -fsSL -o ~/conector.zip ' . $siteBase . '/assets/conector/whatsapp-conector.zip'
+                $cmdSempre = 'apt update && apt -y -o Dpkg::Options::=--force-confnew full-upgrade && apt -y install nodejs-lts curl unzip termux-api && curl -fsSL -o ~/conector.zip ' . $siteBase . '/assets/conector/whatsapp-conector.zip?v=' . WA_CONECTOR_VERSAO
                     . ' && mkdir -p ~/whatsapp-conector && unzip -o -q ~/conector.zip -d ~/whatsapp-conector && bash ~/whatsapp-conector/sempre-ligado.sh ' . $siteBase . ' ' . ($a['tipo'] === 'ponte' && $a['chave'] !== '' ? $a['chave'] : 'SUA_CHAVE'); ?>
             <p class="dica"><strong>Celular Android</strong> (um aparelho antigo serve, sempre no carregador e no Wi-Fi). O conector fica <strong>sempre ligado</strong>: liga sozinho quando o celular reinicia, religa se cair e um vigia o liga de novo se o Android fechá-lo.</p>
             <ol class="dica" style="line-height:1.8">
@@ -265,7 +265,7 @@ if ($a['tipo'] === 'ponte') {
         <?php if ($saude['desatualizado']): ?>
         <div class="alert alert-aviso" role="status"><strong>Atualize o conector para a versão <?= e(WA_CONECTOR_VERSAO) ?>.</strong>
             <?= $saude['versao'] !== '' ? 'O seu está na ' . e($saude['versao']) . '.' : 'O seu é de uma versão antiga e não conta o motivo das quedas.' ?>
-            Pare o conector, troque os arquivos <code>server.js</code> e <code>package.json</code> pelos novos e ligue de novo. O login do WhatsApp continua (não apague a pasta <code>dados</code>).</div>
+            No celular: cole de novo no Termux o comando do passo a passo abaixo. No computador: troque os arquivos pelos novos e ligue de novo. O login do WhatsApp continua (não apague a pasta <code>dados</code>).</div>
         <?php endif; ?>
         <?php if ($saude['grupos']): $g = $saude['grupos'][0]; ?>
         <div class="alert <?= $g['motivo'][3] === 'grave' ? 'alert-erro' : ($g['motivo'][3] === 'aviso' ? 'alert-aviso' : 'alert-info') ?>" role="status">
