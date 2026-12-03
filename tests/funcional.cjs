@@ -1,0 +1,625 @@
+// Suíte FUNCIONAL / REGRESSÃO do GDS: todas as telas abrem sem erro de PHP, fluxos públicos gravam no banco,
+// suspensão/reativação, prévia e o seletor do Estúdio IA (postMessage) funcionando, responsividade básica.
+// Uso: tests/ambiente/subir.sh && node tests/funcional.cjs
+const L = require('./lib.cjs');
+const { FIX, sql, teste, exigir, sessao, csrfDe, paginas, BASE } = L;
+const A = FIX.A, B = FIX.B;
+const ERRO_PHP = /(Fatal error|Parse error|Warning: |Notice: |Deprecated: |Uncaught |SQLSTATE)/;
+const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
+
+(async () => {
+  console.log('== Telas do painel ==');
+  for (const [papel, email, dir, extra] of [['admin', FIX.admin.email, 'admin', `?empresa_id=${A.empresa_id}`], ['empresa A (agendamento)', A.email, 'empresa', ''], ['empresa B (delivery)', B.email, 'empresa', ''], ['vendedor', FIX.V1.email, 'vendedor', '']]) {
+    await teste('telas', `${papel}: todas as telas de ${dir}/ abrem sem erro de PHP`, async () => {
+      const c = await sessao(email); const ruins = [];
+      // APIs (só POST) e telas de impressão (exigem ?id=) respondem 404/405 sem parâmetro: é o esperado
+      const especiais = { 'ia_endpoint.php': [405], 'ia_estudio_api.php': [404, 405], 'comanda_imprimir.php': [404], 'pedido_imprimir.php': [404] };
+      for (const p of paginas(dir)) {
+        const r = await c.get(`/${dir}/${p}${extra}`); const t = await r.text();
+        if ((especiais[p] || []).includes(r.status())) continue;
+        // 302 é aceitável (módulo desligado para o ramo, ou tela que só redireciona); 200 não pode ter erro
+        if (r.status() >= 400 && r.status() !== 403) ruins.push(`${p}=${r.status()}`);
+        else if (ERRO_PHP.test(t)) ruins.push(`${p}: ${(t.match(ERRO_PHP) || [])[0]} ${(t.match(/(?:Warning|Notice|Fatal error|Deprecated)[^<]{0,160}/) || [''])[0]}`);
+      }
+      exigir(!ruins.length, ruins.join(' | '));
+      return { detalhe: paginas(dir).length + ' telas' };
+    });
+  }
+
+  await teste('telas', 'impressão de pedido da própria empresa abre (controle positivo do 404)', async () => {
+    const c = await sessao(B.email); const r = await c.get(`/empresa/pedido_imprimir.php?id=${B.pedido_id}`);
+    exigir(r.status() === 200 && /SEGREDO_B/.test(await r.text()), 'a empresa não abriu o próprio pedido: ' + r.status());
+  });
+
+  console.log('== Site público e fluxos ==');
+  await teste('site', 'sites A e B abrem (200) sem erro de PHP; slug inexistente dá 404', async () => {
+    const c = await L.request.newContext({ baseURL: BASE });
+    for (const s of [A.slug, B.slug]) { const r = await c.get('/' + s); exigir(r.status() === 200 && !ERRO_PHP.test(await r.text()), s + ' falhou ' + r.status()); }
+    exigir((await c.get('/nao-existe-xyz')).status() === 404, 'slug inexistente não deu 404');
+  });
+  await teste('site', 'contato pelo site grava o lead da empresa certa', async () => {
+    const c = await L.request.newContext({ baseURL: BASE, maxRedirects: 0 });
+    const antes = +sql(`SELECT count(*) FROM leads WHERE empresa_id=${B.empresa_id}`);
+    const r = await c.post('/' + B.slug, { form: { enviar_lead: 1, nome: 'Cliente Funcional', mensagem: 'Quero pedir', telefone: '11966665555', gds_t: agoraMenos(30) } });
+    exigir(r.status() === 303, 'sem redirecionamento PRG: ' + r.status());
+    exigir(+sql(`SELECT count(*) FROM leads WHERE empresa_id=${B.empresa_id}`) === antes + 1, 'lead não gravado');
+    exigir(sql(`SELECT count(*) FROM leads WHERE empresa_id=${A.empresa_id} AND nome='Cliente Funcional'`) === '0', 'lead caiu na empresa errada');
+  });
+  await teste('site', 'anti-spam: campo invisível preenchido finge sucesso e não grava', async () => {
+    const c = await L.request.newContext({ baseURL: BASE, maxRedirects: 0 });
+    const antes = sql(`SELECT count(*) FROM leads WHERE empresa_id=${B.empresa_id}`);
+    await c.post('/' + B.slug, { form: { enviar_lead: 1, nome: 'Robo', mensagem: 'spam', telefone: '11966665555', site_url_confirm: 'http://spam', gds_t: agoraMenos(30) } });
+    exigir(sql(`SELECT count(*) FROM leads WHERE empresa_id=${B.empresa_id}`) === antes, 'robô gravou lead');
+  });
+  await teste('site', 'horários livres (JSON) respondem para a empresa de agendamento', async () => {
+    const c = await L.request.newContext({ baseURL: BASE });
+    const d = new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 10);
+    const r = await c.get(`/site/horarios.php?e=${A.empresa_id}&data=${d}&duracao=30`); const j = await r.json();
+    exigir(Array.isArray(j.livres) && Array.isArray(j.ocupados), 'formato inesperado ' + JSON.stringify(j).slice(0, 120));
+  });
+  await teste('site', 'robots.txt bloqueia painel e sitemap.xml lista os sites publicados', async () => {
+    const c = await L.request.newContext({ baseURL: BASE });
+    const rb = await (await c.get('/robots.txt')).text(); exigir(/Disallow: \/admin\//.test(rb) && /Disallow: \/empresa\//.test(rb), 'robots sem bloqueio');
+    const sm = await (await c.get('/sitemap.xml')).text(); exigir(sm.includes(A.slug) && sm.includes(B.slug), 'sitemap sem os sites');
+  });
+
+  console.log('== Administração de clientes ==');
+  await teste('admin', 'suspender a empresa tira o site do ar; reativar volta', async () => {
+    const c = await L.request.newContext({ baseURL: BASE });
+    sql(`UPDATE empresas SET status='suspenso' WHERE id=${B.empresa_id}`);
+    try { const t = await (await c.get('/' + B.slug)).text(); exigir(!/Empresa B Teste<\/h1>|SEGREDO_B/.test(t) || /indispon|suspens|fora do ar/i.test(t), 'site suspenso continuou no ar'); }
+    finally { sql(`UPDATE empresas SET status='ativo' WHERE id=${B.empresa_id}`); }
+    exigir((await c.get('/' + B.slug)).status() === 200, 'site não voltou após reativar');
+  });
+  await teste('admin', 'admin edita empresa (status/plano) pelo formulário e grava', async () => {
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, `/admin/empresa_editar.php?id=${B.empresa_id}`);
+    const plano = sql('SELECT id FROM planos LIMIT 1');
+    const r = await ad.post(`/admin/empresa_editar.php?id=${B.empresa_id}`, { form: { csrf_token: t, salvar: 1, nome: 'Empresa B Teste', email: 'empresab@teste.local', slug: B.slug, status: 'ativo', plano_id: plano, vencimento: '2027-01-31', telefone: '', whatsapp: '11999990002', endereco: '' } });
+    exigir(r.status() < 400, 'POST falhou ' + r.status());
+    exigir(sql(`SELECT vencimento FROM empresas WHERE id=${B.empresa_id}`) === '2027-01-31', 'vencimento não gravou');
+  });
+
+  console.log('== Jarvis (sem IA) ==');
+  const jv = async (c, t, texto) => (await c.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'falar', texto }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+  await teste('jarvis', 'tela abre e comandos do negócio respondem sem IA com dados reais', async () => {
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('jarvis_perfil', '{\"ia\":\"nunca\"}') ON CONFLICT (chave) DO UPDATE SET valor='{\"ia\":\"nunca\"}'");
+    const ad = await sessao(FIX.admin.email); const r0 = await ad.get('/admin/jarvis.php'); const h = await r0.text();
+    exigir(r0.status() === 200 && !ERRO_PHP.test(h), 'tela não abriu ' + r0.status());
+    const t = await csrfDe(ad, '/admin/jarvis.php');
+    for (const [frase, intencao] of [['Como estamos?', 'resumo'], ['quem eu preciso cobrar', 'cobrar'], ['leads quentes', 'leads'], ['quanto entrou este mês?', 'dinheiro'], ['clientes em risco', 'risco'], ['ajuda', 'ajuda'], ['oi jarvis', 'saudacao']]) {
+      const r = await jv(ad, t, frase);
+      exigir(r.ok && r.intencao === intencao && r.fonte === 'regra' && r.texto, `"${frase}" → ${JSON.stringify(r).slice(0, 160)}`);
+    }
+    exigir(sql("SELECT count(*) FROM jarvis_mensagens") >= 14, 'conversa não foi guardada');
+  });
+  await teste('jarvis', 'conversa por voz: apresentação, "sim" faz o que ele sugeriu, "não" encerra, conversa social e fala natural', async () => {
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('jarvis_perfil', '{\"ia\":\"nunca\",\"tratamento\":\"Breno\"}') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor");
+    sql("DELETE FROM configuracoes WHERE chave='jarvis_seguir'");
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php');
+    const h = await (await ad.get('/admin/jarvis.php')).text();
+    exigir(/id="jvzNucleo"/.test(h) && /jarvis-voz\.js\?v=\d+/.test(h) && /jarvis-voz\.css\?v=\d+/.test(h), 'tela de voz não montou');
+    const b = await (await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'briefing' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+    exigir(b.ok && b.intencao === 'briefing' && /Breno/.test(b.texto) && b.seguir && b.seguir.pergunta && b.fala && b.legenda, 'apresentação: ' + JSON.stringify(b).slice(0, 200));
+    exigir(!/R\$|\(s\)|[•*#]/.test(b.fala) && /reais/.test(b.fala), 'fala com símbolos: ' + b.fala);
+    exigir(/R\$/.test(b.legenda), 'legenda deveria mostrar R$: ' + b.legenda);
+    let r = await jv(ad, t, 'oi jarvis'); exigir(r.intencao === 'saudacao' && r.seguir && r.seguir.comando === 'como estamos', 'saudação sem próximo passo: ' + JSON.stringify(r.seguir));
+    r = await jv(ad, t, 'pode'); exigir(r.intencao === 'resumo', '"pode" não fez o resumo: ' + r.intencao);
+    r = await jv(ad, t, 'lista do dia'); exigir(r.seguir && r.seguir.abrir === 'jarvis.php?aba=vendas', 'lista do dia sem sugestão de abrir');
+    r = await jv(ad, t, 'sim'); exigir(r.intencao === 'abrir' && r.abrir === 'jarvis.php?aba=vendas', '"sim" não abriu: ' + JSON.stringify(r).slice(0, 160));
+    r = await jv(ad, t, 'sim'); exigir(r.intencao === 'sim' && !r.abrir, '"sim" sem pergunta no ar não pode agir');
+    r = await jv(ad, t, 'oi jarvis'); r = await jv(ad, t, 'agora não'); exigir(r.intencao === 'nao', '"agora não" não encerrou');
+    r = await jv(ad, t, 'sim'); exigir(r.intencao === 'sim', 'depois do "não", o "sim" não pode repetir a sugestão');
+    for (const [frase, extra] of [['obrigado jarvis', ''], ['tudo bem?', ''], ['quem é você', ''], ['que horas são', ''], ['tchau', 'encerrar'], ['silêncio', 'silenciar']]) {
+      r = await jv(ad, t, frase); exigir(r.intencao === 'social' && r.fonte === 'regra' && r.texto && (r.controle || '') === extra, `"${frase}" → ${JSON.stringify(r).slice(0, 160)}`);
+    }
+    exigir(!/\(s\)|\(ões\)/.test(sql("SELECT string_agg(texto, ' ') FROM jarvis_mensagens WHERE papel='jarvis' AND criado_em > NOW() - INTERVAL '5 minutes'")), 'plural "(s)" ficou no texto');
+    exigir(+sql("SELECT COALESCE(SUM(chamadas),0) FROM jarvis_uso_ia") === 0, 'conversa social gastou IA');
+    sql("DELETE FROM configuracoes WHERE chave='jarvis_seguir'");
+    sql("UPDATE configuracoes SET valor='{\"ia\":\"nunca\"}' WHERE chave='jarvis_perfil'"); // devolve como o teste anterior deixou
+  });
+  await teste('jarvis', 'memória ("lembre-se que…"), ajuste de tratamento ("me chame de…") e IA desligada respondem com honestidade', async () => {
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php');
+    let r = await jv(ad, t, 'lembre-se que meu público é barbearia e pet shop');
+    exigir(r.intencao === 'lembrar' && sql("SELECT texto FROM jarvis_memoria ORDER BY id DESC LIMIT 1") === 'meu público é barbearia e pet shop', 'memória não gravou o texto original: ' + sql("SELECT texto FROM jarvis_memoria ORDER BY id DESC LIMIT 1"));
+    r = await jv(ad, t, 'o que você sabe sobre mim?'); exigir(JSON.stringify(r.cartoes).includes('barbearia'), 'memória não voltou');
+    r = await jv(ad, t, 'me chame de Chefe'); exigir(JSON.parse(sql("SELECT valor FROM configuracoes WHERE chave='jarvis_perfil'")).tratamento === 'Chefe', 'tratamento não mudou');
+    r = await jv(ad, t, 'escreva um poema sobre vendas'); exigir(r.ok && r.fonte === 'regra' && /IA est. desligada/.test(r.texto), 'IA desligada não foi respeitada: ' + r.texto);
+    exigir(+sql("SELECT COALESCE(SUM(chamadas),0) FROM jarvis_uso_ia") === 0, 'gastou IA com a IA desligada');
+  });
+  await teste('jarvis', 'ajustes salvam nome, personalidade e limites (com validação)', async () => {
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php?aba=ajustes');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'ajustes', nome: 'Sexta-Feira<b>', tratamento: 'Patrão', personalidade: 'invalida', voz: '1', velocidade: '9', ia: 'auto', limite_ia_dia: '99999' } });
+    const p = JSON.parse(sql("SELECT valor FROM configuracoes WHERE chave='jarvis_perfil'"));
+    exigir(p.nome === 'Sexta-Feira' && p.tratamento === 'Patrão' && p.velocidade === 1.4 && p.limite_ia_dia === 500 && ['homem_de_ferro', 'parceiro', 'consultor'].includes(p.personalidade), JSON.stringify(p));
+    exigir((await (await ad.get('/admin/index.php')).text()).includes('Sexta-Feira'), 'menu não usa o nome configurado');
+    sql("DELETE FROM configuracoes WHERE chave='jarvis_perfil'");
+  });
+  await teste('jarvis', 'Jarvis Pro: consultas, ação com confirmação + desfazer, ajustes nele mesmo, utilitários e aba Comandos (sem IA)', async () => {
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('jarvis_perfil', '{\"ia\":\"nunca\"}') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor");
+    sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_seguir','jarvis_desfazer','jarvis_atalhos','jarvis_lembretes')");
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php');
+    const h = await (await ad.get('/admin/jarvis.php?aba=comandos')).text();
+    const total = +((h.match(/class="jc-total">([\d.]+)</) || [])[1] || '0').replace(/\./g, '');
+    exigir(total >= 5000 && !/Warning|Fatal error|Notice/.test(h), 'aba Comandos: total ' + total);
+    // consultas
+    for (const [f, re] of [['leads novos por cidade nos últimos 30 dias', /Campinas|cidade/i], ['receita do mês passado por plano', /mês passado/], ['clientes novos mês a mês este ano', /mês a mês|Não houve/], ['compare os pedidos desta semana com a passada', /semana/]]) {
+      const r = await jv(ad, t, f); exigir(r.intencao === 'consulta' && re.test(r.texto), `consulta "${f}": ${r.intencao} ${r.texto}`);
+    }
+    // ação: pede confirmação, executa no "sim", desfaz
+    const venc = () => sql(`SELECT COALESCE(vencimento::text,'') FROM empresas WHERE id=${FIX.A.empresa_id}`);
+    const v0 = venc();
+    let r = await jv(ad, t, 'prorroga o vencimento da Empresa A Teste em 10 dias'); exigir(r.intencao === 'confirmar' && venc() === v0, 'não pediu confirmação: ' + r.intencao);
+    r = await jv(ad, t, 'sim'); exigir(venc() !== v0, '"sim" não prorrogou: ' + r.texto);
+    r = await jv(ad, t, 'desfazer'); exigir(venc() === v0 && /Desfeito/.test(r.texto), 'desfazer não voltou: ' + venc());
+    // navegação e ajustes nele mesmo
+    r = await jv(ad, t, 'abrir o financeiro'); exigir(r.abrir === 'financeiro.php', 'não abriu o financeiro');
+    r = await jv(ad, t, 'voz mais grave'); exigir(r.controle === 'recarregar_cfg' && r.cfg.tom < 0.92, 'tom não mudou');
+    r = await jv(ad, t, 'seu nome agora é Sexta-feira'); exigir(JSON.parse(sql("SELECT valor FROM configuracoes WHERE chave='jarvis_perfil'")).nome === 'Sexta-feira', 'nome não mudou');
+    r = await jv(ad, t, 'quando eu disser bom dia equipe, faça resumo'); r = await jv(ad, t, 'bom dia equipe'); exigir(r.intencao === 'resumo', 'atalho não rodou: ' + r.intencao);
+    r = await jv(ad, t, 'me lembra em 30 minutos de ligar para o João'); exigir(r.timer && r.timer.segundos > 1700 && JSON.parse(sql("SELECT valor FROM configuracoes WHERE chave='jarvis_lembretes'")).length === 1, 'lembrete não agendou');
+    // utilitários
+    for (const [f, re] of [['quanto é 15% de 300?', /45/], ['converter 5 km em milhas', /3,11/], ['(250 + 80) * 3', /990/], ['valida o CPF 529.982.247-25', /válido/], ['1000 em 12x com 2% ao mês', /94,56/]]) {
+      r = await jv(ad, t, f); exigir(r.intencao === 'utilitario' && re.test(r.texto), `utilitário "${f}": ${r.texto}`);
+    }
+    exigir(+sql("SELECT COALESCE(SUM(chamadas),0) FROM jarvis_uso_ia") === 0, 'Jarvis Pro gastou IA');
+    sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_perfil','jarvis_seguir','jarvis_desfazer','jarvis_atalhos','jarvis_lembretes')");
+    return { detalhe: total + ' capacidades sem IA' };
+  });
+  await teste('jarvis', 'entende a intenção, não a frase decorada: jeitos diferentes de pedir, "você quis dizer…?" e aprende no "sim"', async () => {
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('jarvis_perfil', '{\"ia\":\"nunca\"}') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor");
+    sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_seguir','jarvis_desfazer','jarvis_atalhos')");
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php');
+    const casos = [
+      ['pedi pra melhorar a voz', r => r.controle === 'voz_melhor'], ['sua voz tá muito robótica', r => r.controle === 'voz_melhor'], ['deixa a voz mais natural', r => r.controle === 'voz_melhor'],
+      ['arruma essa voz', r => r.controle === 'voz_melhor'], ['coloca uma voz de homem', r => r.controle === 'voz_trocar' && r.genero === 'm'], ['engrossa essa voz', r => r.controle === 'recarregar_cfg' && r.cfg.tom < 1],
+      ['tá falando muito rápido', r => /Velocidade/.test(r.texto) && r.cfg.velocidade < 1], ['como anda o negócio', r => r.intencao === 'resumo'], ['como tá a grana', r => r.intencao === 'dinheiro'],
+      ['tem algum interessado pra eu chamar?', r => r.intencao === 'leads'], ['algum cliente insatisfeito?', r => r.intencao === 'risco'], ['quem tá me devendo', r => r.intencao === 'cobrar'],
+      ['leva eu pro financeiro', r => r.abrir === 'financeiro.php'], ['me mostra o financeiro', r => r.abrir === 'financeiro.php'], ['abre aí a tela do whatsapp', r => r.abrir === 'whatsapp.php'],
+      ['tem algum feriado chegando?', r => r.intencao === 'utilitario'], ['para de enrolar', r => r.intencao === 'poder'], ['quais são suas funções', r => r.intencao === 'ajuda'],
+      ['bloqueia a Empresa A Teste', r => r.intencao === 'confirmar'], ['não', r => /Cancelado/.test(r.texto)],
+      ['estende o prazo da Empresa A Teste em 5 dias', r => r.intencao === 'confirmar'], ['não', r => /Cancelado/.test(r.texto)],
+      ['abacaxi voador', r => r.intencao === 'conversa'],
+    ];
+    const falhas = [];
+    for (const [f, ok] of casos) { const r = await jv(ad, t, f); if (!ok(r)) falhas.push(`${f} → ${r.intencao} ${(r.texto || '').slice(0, 80)}`); }
+    exigir(!falhas.length, falhas.join(' | '));
+    // dúvida: pergunta, "sim" faz e aprende; da próxima vez faz direto
+    let r = await jv(ad, t, 'quais os melhores contatos pra hoje'); exigir(r.intencao === 'sugestao' && /quis dizer "leads quentes"/.test(r.texto), 'não perguntou: ' + r.intencao + ' ' + r.texto);
+    r = await jv(ad, t, 'sim'); exigir(r.intencao === 'leads', '"sim" não fez o que sugeriu: ' + r.intencao);
+    r = await jv(ad, t, 'quais os melhores contatos pra hoje'); exigir(r.intencao === 'leads', 'não aprendeu a frase: ' + r.intencao);
+    r = await jv(ad, t, 'quero ver a tela de vendedores'); exigir(r.abrir === 'vendedores.php', 'não abriu vendedores');
+    // ação nunca roda direto pela semelhança: continua pedindo o "sim" da ação
+    exigir(sql(`SELECT status FROM empresas WHERE id=${FIX.A.empresa_id}`) === 'ativo', 'empresa mudou sem confirmação');
+    exigir(+sql("SELECT COALESCE(SUM(chamadas),0) FROM jarvis_uso_ia") === 0, 'gastou IA');
+    sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_perfil','jarvis_seguir','jarvis_desfazer','jarvis_atalhos')");
+    return { detalhe: casos.length + ' jeitos de pedir' };
+  });
+
+  console.log('== Jarvis: radar de tendências (fontes simuladas) ==');
+  await teste('jarvis', 'radar coleta as fontes gratuitas, ranqueia por nicho (sem IA) e responde ao comando "radar"', async () => {
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('jarvis_youtube_key', 'AIzaTESTE_chave_de_teste_123456') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor");
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php?aba=radar');
+    const r = await (await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'radar_atualizar' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+    exigir(r.ok && r.itens >= 8, 'coleta falhou: ' + JSON.stringify(r).slice(0, 200));
+    exigir(r.fontes.trends_BR >= 3 && r.fontes.trends_US >= 3 && r.fontes.noticias >= 2 && r.fontes.hn === 1 && r.fontes.youtube === 1, 'fontes: ' + JSON.stringify(r.fontes));
+    const top = sql("SELECT titulo || ' | ' || COALESCE(nicho,'-') FROM jarvis_trends ORDER BY pontos DESC LIMIT 1");
+    exigir(/instagram/i.test(top) && /Marketing/.test(top), 'o assunto do nicho deveria liderar: ' + top);
+    exigir(sql("SELECT COALESCE(nicho,'-') FROM jarvis_trends WHERE titulo LIKE 'final do campeonato%'") === '-', 'futebol não deveria cair num nicho');
+    exigir(sql("SELECT count(*) FROM jarvis_trends WHERE link LIKE 'javascript%'") === '0', 'link javascript: gravado');
+    exigir(sql("SELECT count(*) FROM jarvis_trends WHERE titulo = 'Pequenos negócios apostam em vendas pelo WhatsApp'") === '1', 'nome do jornal (com hífen) ficou no título');
+    exigir(!/root:/.test(sql("SELECT string_agg(titulo, ' ') FROM jarvis_trends")), 'XXE: arquivo do servidor entrou no título');
+    const c = await (await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'falar', texto: 'o que está em alta hoje?' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+    exigir(c.intencao === 'radar' && c.fonte === 'regra' && /Radar de hoje/.test(c.texto) && c.cartoes.length >= 1, 'comando radar: ' + JSON.stringify(c).slice(0, 200));
+    const h = await (await ad.get('/admin/jarvis.php?aba=radar')).text(); exigir(!ERRO_PHP.test(h) && /novo algoritmo do instagram/.test(h), 'aba Radar não mostrou');
+  });
+  await teste('jarvis', 'rotina da manhã: respeita o horário, roda uma vez por dia e guarda o resumo na conversa', async () => {
+    sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_radar_dia')");
+    sql(`INSERT INTO configuracoes (chave, valor) VALUES ('jarvis_perfil', '{"radar":true,"radar_hora":"23:59","radar_whatsapp":false}') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor`);
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('cron_chave', 'chave-teste-cron') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor");
+    const ctx = await L.request.newContext({ baseURL: BASE });
+    const cron = async () => JSON.parse(await (await ctx.get('/cron.php?chave=chave-teste-cron')).text()).jarvis_radar;
+    const agora = new Date(); const hhmm = n => String(n).padStart(2, '0');
+    let r = await cron(); exigir(typeof r === 'string' && /aguardando/.test(r), 'rodou antes do horário: ' + JSON.stringify(r));
+    sql(`UPDATE configuracoes SET valor='{"radar":true,"radar_hora":"00:00","radar_whatsapp":false}' WHERE chave='jarvis_perfil'`);
+    const antes = +sql("SELECT count(*) FROM jarvis_mensagens WHERE intencao='radar'");
+    r = await cron(); exigir(r && r.itens >= 8, 'não rodou no horário: ' + JSON.stringify(r));
+    exigir(+sql("SELECT count(*) FROM jarvis_mensagens WHERE intencao='radar'") === antes + 1, 'resumo não foi para a conversa');
+    r = await cron(); exigir(r === 'feito hoje', 'rodou duas vezes no mesmo dia: ' + JSON.stringify(r));
+    sql("DELETE FROM configuracoes WHERE chave='jarvis_perfil'");
+  });
+  await teste('jarvis', 'ajustes do radar: horário, nichos por botões e chave do YouTube mascarada', async () => {
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php?aba=ajustes');
+    await ad.post('/admin/jarvis.php', { multipart: { csrf_token: t, acao: 'ajustes', nome: 'Jarvis', tratamento: 'chefe', personalidade: 'parceiro', radar: '1', radar_hora: '06:45', radar_whatsapp: '1', velocidade: '1', ia: 'auto', limite_ia_dia: '10',
+      'nicho_nome[]': 'Moda feminina', 'nicho_palavras[]': 'moda, vestido, look do dia', jarvis_youtube_key: 'AIzaNOVA_chave_teste_9876543210' } });
+    const p = JSON.parse(sql("SELECT valor FROM configuracoes WHERE chave='jarvis_perfil'"));
+    exigir(p.radar_hora === '06:45' && p.radar === true && p.nichos && p.nichos[0].nome === 'Moda feminina' && /look do dia/.test(p.nichos[0].palavras), JSON.stringify(p));
+    exigir(sql("SELECT valor FROM configuracoes WHERE chave='jarvis_youtube_key'") === 'AIzaNOVA_chave_teste_9876543210', 'chave não salvou');
+    const h = await (await ad.get('/admin/jarvis.php?aba=ajustes')).text();
+    exigir(!h.includes('AIzaNOVA_chave_teste_9876543210') && /AIza••••••••3210/.test(h), 'chave do YouTube apareceu inteira na tela');
+    sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_perfil','jarvis_youtube_key')");
+  });
+
+  console.log('== Jarvis: roteiros ==');
+  await teste('jarvis', 'roteiro pelo comando (formato e tema detectados, sem IA) e pelo formulário, com pacote completo', async () => {
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php');
+    const r = await (await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'falar', texto: 'Jarvis, faz um roteiro de carrossel sobre agendamento online para barbearias' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+    exigir(r.intencao === 'roteiro' && r.fonte === 'regra' && /SLIDES:/.test(r.texto) && /GANCHOS:/.test(r.texto), 'comando: ' + JSON.stringify(r).slice(0, 220));
+    const row = sql("SELECT formato || '|' || tema FROM jarvis_roteiros ORDER BY id DESC LIMIT 1");
+    exigir(row === 'carrossel|agendamento online para barbearias', 'formato/tema: ' + row);
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'roteiro_criar', tema: 'Vendas pelo WhatsApp em 2027', formato: 'reels', duracao: '60-90' } });
+    const c = JSON.parse(sql("SELECT conteudo FROM jarvis_roteiros ORDER BY id DESC LIMIT 1"));
+    exigir(c.ganchos.length === 3 && c.cenas.length >= 6 && c.legenda && c.hashtags.length >= 3 && c.capa.titulo && c.audio && /QUERO|Comenta/.test(c.cta), 'pacote incompleto: ' + JSON.stringify(c).slice(0, 200));
+    for (const f of ['stories', 'youtube']) {
+      await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'roteiro_criar', tema: 'Tema de teste ' + f, formato: f } });
+      const k = JSON.parse(sql("SELECT conteudo FROM jarvis_roteiros ORDER BY id DESC LIMIT 1"));
+      exigir(f === 'stories' ? k.stories.length === 5 : k.capitulos.length >= 5, 'formato ' + f + ' incompleto');
+    }
+    const h = await (await ad.get('/admin/jarvis.php?aba=roteiros')).text(); exigir(!ERRO_PHP.test(h) && /Vendas pelo WhatsApp em 2027/.test(h), 'aba Roteiros');
+  });
+  await teste('jarvis', 'aprovar põe o roteiro PRONTO no plano de marketing (sem gastar IA); não aprova duas vezes; recusar funciona', async () => {
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php?aba=roteiros');
+    const id = sql("SELECT id FROM jarvis_roteiros WHERE formato='reels' AND status='rascunho' ORDER BY id DESC LIMIT 1");
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'roteiro_aprovar', id } });
+    // "amanhã" no fuso da plataforma (São Paulo); o psql do teste roda em UTC e, entre 21h e 0h, o CURRENT_DATE dele já é o dia seguinte
+    const item = sql(`SELECT i.status || '|' || i.tipo || '|' || p.nome || '|' || (i.data > (NOW() AT TIME ZONE 'America/Sao_Paulo')::date)::text FROM jarvis_roteiros r JOIN marketing_itens i ON i.id = r.marketing_item_id JOIN marketing_planos p ON p.id = i.plano_id WHERE r.id = ${id}`);
+    exigir(item === 'pronto|reels|Roteiros do Jarvis|true', 'item no plano: ' + item);
+    const post = JSON.parse(sql(`SELECT post FROM marketing_itens i JOIN jarvis_roteiros r ON r.marketing_item_id = i.id WHERE r.id = ${id}`));
+    exigir(post.legenda && post.roteiro.length >= 5 && post.origem === 'jarvis', 'post incompleto');
+    const n = sql('SELECT count(*) FROM marketing_itens');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'roteiro_aprovar', id } });
+    exigir(sql('SELECT count(*) FROM marketing_itens') === n, 'aprovou duas vezes');
+    const id2 = sql("SELECT id FROM jarvis_roteiros WHERE status='rascunho' ORDER BY id DESC LIMIT 1");
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'roteiro_recusar', id: id2 } });
+    exigir(sql(`SELECT status FROM jarvis_roteiros WHERE id=${id2}`) === 'recusado', 'recusar não funcionou');
+    exigir(+sql("SELECT COALESCE(SUM(chamadas),0) FROM jarvis_uso_ia") === 0, 'gastou IA sem IA configurada');
+  });
+
+  console.log('== Jarvis: ações com aprovação ==');
+  await teste('jarvis', 'sugere cobrança, lead quente e site em rascunho pelos dados reais, sem duplicar', async () => {
+    sql(`INSERT INTO pagamentos_assinaturas (empresa_id, valor, vencimento, status) VALUES (${B.empresa_id}, 49.90, CURRENT_DATE - 5, 'atrasado')`);
+    // pré-condições explícitas: a suíte de segurança (que roda antes no mesmo banco) mexe no cadastro da Empresa A
+    sql(`UPDATE empresas SET status='ativo', whatsapp='11999990001' WHERE id=${A.empresa_id}`);
+    sql(`UPDATE sites SET publicado=false WHERE empresa_id=${A.empresa_id}`);
+    sql("INSERT INTO prospects (nome, categoria, cidade, whatsapp, status, quer_site_em, origem_id) VALUES ('Padaria Lead Quente', 'Padaria', 'Jundiaí', '11955554444', 'novo', NOW(), 'g:lead-quente')");
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php?aba=aprovacoes');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'acoes_gerar' } });
+    const tipos = sql("SELECT string_agg(DISTINCT tipo, ',' ORDER BY tipo) FROM jarvis_acoes WHERE status='aguardando'");
+    exigir(/cobranca/.test(tipos) && /lead/.test(tipos) && /rascunho/.test(tipos), 'tipos sugeridos: ' + tipos);
+    const n = sql('SELECT count(*) FROM jarvis_acoes');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'acoes_gerar' } });
+    exigir(sql('SELECT count(*) FROM jarvis_acoes') === n, 'duplicou sugestões');
+    const c = await (await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'falar', texto: 'o que tem para aprovar?' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+    exigir(c.intencao === 'aprovacoes' && c.cartoes[0].itens.length >= 3, 'comando: ' + JSON.stringify(c).slice(0, 200));
+    const h = await (await ad.get('/admin/jarvis.php?aba=aprovacoes')).text(); exigir(!ERRO_PHP.test(h) && /Padaria Lead Quente/.test(h) && /Aprovações \(\d+\)/.test(h), 'aba Aprovações');
+  });
+  await teste('jarvis', 'aprovar (mensagem editada, sem WhatsApp → link pronto), lead marcado como contatado, sem envio duplo; recusar', async () => {
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php?aba=aprovacoes');
+    const id = sql("SELECT id FROM jarvis_acoes WHERE tipo='lead' AND status='aguardando' AND alvo_nome='Padaria Lead Quente' LIMIT 1");
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'acao_aprovar', id, mensagem: 'Oi! Mensagem editada pelo dono.' } });
+    const row = sql(`SELECT status || '|' || mensagem || '|' || resultado FROM jarvis_acoes WHERE id=${id}`);
+    exigir(row.startsWith('manual|Oi! Mensagem editada pelo dono.|https://wa.me/5511955554444?text='), 'aprovação: ' + row);
+    exigir(sql("SELECT status FROM prospects WHERE origem_id='g:lead-quente'") === 'contatado' && sql("SELECT (contatado_em IS NOT NULL)::text FROM prospects WHERE origem_id='g:lead-quente'") === 'true', 'lead não foi marcado');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'acao_aprovar', id } });
+    exigir(sql(`SELECT mensagem FROM jarvis_acoes WHERE id=${id}`) === 'Oi! Mensagem editada pelo dono.', 'reprocessou uma ação já decidida');
+    const h = await (await ad.get('/admin/jarvis.php?aba=aprovacoes')).text(); exigir(/Abrir no WhatsApp/.test(h), 'botão do link pronto não apareceu');
+    const id2 = sql("SELECT id FROM jarvis_acoes WHERE status='aguardando' LIMIT 1");
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'acao_recusar', id: id2 } });
+    exigir(sql(`SELECT status FROM jarvis_acoes WHERE id=${id2}`) === 'recusada', 'recusar falhou');
+  });
+
+  console.log('== Jarvis: aprendizado e resultados ==');
+  await teste('jarvis', 'aprendizado: aprovar sobe o nicho no radar, recusar desce (sem IA)', async () => {
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php?aba=radar');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'radar_atualizar' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+    const antes = +sql("SELECT pontos FROM jarvis_trends WHERE titulo LIKE 'Barbearias usam agendamento%'");
+    const trendRamo = sql("SELECT id FROM jarvis_trends WHERE titulo LIKE 'Barbearias usam agendamento%'");
+    const trendMkt = sql("SELECT id FROM jarvis_trends WHERE titulo = 'novo algoritmo do instagram reels'");
+    const antesMkt = +sql(`SELECT pontos FROM jarvis_trends WHERE id=${trendMkt}`);
+    for (let i = 0; i < 3; i++) {
+      await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'roteiro_criar', tema: 'Barbearia tema ' + i, formato: 'carrossel', trend_id: trendRamo } });
+      await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'roteiro_aprovar', id: sql('SELECT max(id) FROM jarvis_roteiros') } });
+      await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'roteiro_criar', tema: 'Instagram tema ' + i, formato: 'reels', trend_id: trendMkt } });
+      await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'roteiro_recusar', id: sql('SELECT max(id) FROM jarvis_roteiros') } });
+    }
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'radar_atualizar' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+    const depois = +sql("SELECT pontos FROM jarvis_trends WHERE titulo LIKE 'Barbearias usam agendamento%'");
+    const depoisMkt = +sql("SELECT pontos FROM jarvis_trends WHERE titulo = 'novo algoritmo do instagram reels'");
+    // o bônus tem limite de ±15: o nicho aprovado sobe até +15; o recusado desce até chegar a −15 (pode já ter começado negativo)
+    exigir(depois === antes + 15, `nicho aprovado deveria subir 15: ${antes}→${depois}`);
+    exigir(depoisMkt < antesMkt && antesMkt - depoisMkt <= 15, `nicho recusado deveria descer (máx. 15): ${antesMkt}→${depoisMkt}`);
+    const ab = await (await ad.get('/admin/jarvis.php?aba=resultados')).text();
+    exigir(/Marketing e criadores<small>nicho · desce 15 pontos no radar/.test(ab) && /Ramos dos clientes<small>nicho · sobe 15 pontos no radar/.test(ab), 'aba Resultados não mostra o aprendizado com o limite');
+    const f = await (await ad.get('/admin/jarvis.php?aba=roteiros')).text();
+    exigir(/value="carrossel" checked/.test(f), 'formato preferido (carrossel) não veio marcado');
+  });
+  await teste('jarvis', 'resultados: lead chamado que virou cliente e cobrança paga depois do lembrete entram nas vendas geradas', async () => {
+    sql("UPDATE prospects SET status='cliente' WHERE origem_id='g:lead-quente'");
+    const pa = sql(`SELECT id FROM pagamentos_assinaturas WHERE empresa_id=${B.empresa_id} ORDER BY id DESC LIMIT 1`);
+    const ac = sql(`SELECT id FROM jarvis_acoes WHERE tipo='cobranca' AND ref_id=${pa}`);
+    sql(`UPDATE jarvis_acoes SET status='manual', decidido_em=NOW() - INTERVAL '1 hour' WHERE id=${ac}`);
+    sql(`UPDATE pagamentos_assinaturas SET status='pago', pago_em=NOW() WHERE id=${pa}`);
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php');
+    const r = await (await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'falar', texto: 'o que funcionou essa semana?' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+    exigir(r.intencao === 'resultados' && /1 lead virou cliente \(Padaria Lead Quente\)/.test(r.texto) && /1 cobrança paga.*R\$ 49,90/.test(r.texto), 'relatório: ' + r.texto.slice(0, 400));
+    const h = await (await ad.get('/admin/jarvis.php?aba=resultados')).text();
+    exigir(!ERRO_PHP.test(h) && /Placar das trends/.test(h) && /Ramos dos clientes/.test(h) && /R\$ 49,90/.test(h), 'aba Resultados');
+  });
+
+  console.log('== Jarvis: WhatsApp (texto e áudio do dono) e concorrentes ==');
+  await teste('jarvis', 'WhatsApp: mensagem do DONO vai para o Jarvis (não para a prospecção); de outro número não; áudio pedido ao conector', async () => {
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('wa_api_tipo','ponte'),('wa_api_chave','chave-ponte-teste'),('wa_plataforma_ativo','1'),('prosp_whatsapp_alerta','11988887777') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor");
+    const ctx = await L.request.newContext({ baseURL: BASE });
+    const antes = +sql("SELECT count(*) FROM jarvis_mensagens WHERE papel='dono'");
+    const r = await (await ctx.post('/api/whatsapp_ponte.php', { headers: { 'X-GDS-Chave': 'chave-ponte-teste', 'Content-Type': 'application/json' },
+      data: JSON.stringify({ chave: 'chave-ponte-teste', estados: {}, resultados: [], recebidas: [
+        { instancia: 'gds-plataforma', numero: '5511988887777', texto: 'Jarvis, quem eu preciso cobrar?', nome: 'Dono', id: 'm1', em: Math.floor(Date.now() / 1000) },
+        { instancia: 'gds-plataforma', numero: '5511900001111', texto: 'oi, quero saber o preço', nome: 'Outro', id: 'm2', em: Math.floor(Date.now() / 1000) },
+        { instancia: 'gds-plataforma', numero: '5511988887777', texto: '[áudio]', audio: 'AAAA', mime: 'audio/ogg; codecs=opus', nome: 'Dono', id: 'm3', em: Math.floor(Date.now() / 1000) }] }) })).json();
+    exigir(r.ok && r.ouvir.includes('gds-plataforma') && r.audio_de.includes('5511988887777'), 'resposta da ponte: ' + JSON.stringify(r).slice(0, 200));
+    await new Promise(s => setTimeout(s, 1500));
+    exigir(+sql("SELECT count(*) FROM jarvis_mensagens WHERE papel='dono'") === antes + 1, 'a mensagem do dono não chegou ao Jarvis (ou a de outro número chegou)');
+    exigir(sql("SELECT texto FROM jarvis_mensagens WHERE papel='dono' ORDER BY id DESC LIMIT 1") === 'Jarvis, quem eu preciso cobrar?', 'texto errado');
+    exigir(sql("SELECT intencao FROM jarvis_mensagens WHERE papel='jarvis' ORDER BY id DESC LIMIT 1") === 'cobrar', 'o Jarvis não respondeu com o comando certo');
+    exigir(+sql("SELECT count(*) FROM jarvis_historico WHERE detalhe LIKE 'Áudio não transcrito%'") >= 1, 'áudio sem IA deveria ser avisado (sem gastar e sem quebrar)');
+  });
+  await teste('jarvis', 'concorrentes: recusa endereço interno, lê notícias e acusa a notícia nova; comparação de site acusa preço e seção', async () => {
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php?aba=concorrentes');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'conc_adicionar', nome: 'Interno', site: 'http://127.0.0.1:8090/' } });
+    exigir(sql("SELECT count(*) FROM jarvis_concorrentes WHERE nome='Interno'") === '0', 'aceitou site interno (SSRF)');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'conc_adicionar', nome: 'Agência Rival', instagram: '@rival.oficial' } });
+    exigir(+sql("SELECT jsonb_array_length((retrato::jsonb)->'noticias') FROM jarvis_concorrentes WHERE nome='Agência Rival'") >= 1, 'primeira leitura sem notícias');
+    sql(`UPDATE jarvis_concorrentes SET retrato = jsonb_set(retrato::jsonb, '{noticias}', ((retrato::jsonb)->'noticias') - 0)::text WHERE nome='Agência Rival'`);
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'conc_verificar' } });
+    exigir(/Notícia nova/.test(sql("SELECT mudancas FROM jarvis_concorrentes WHERE nome='Agência Rival'")), 'não acusou a notícia nova');
+    const h = await (await ad.get('/admin/jarvis.php?aba=concorrentes')).text(); exigir(!ERRO_PHP.test(h) && /Agência Rival/.test(h) && /@rival\.oficial/.test(h), 'aba Concorrentes');
+    const out = require('child_process').execFileSync('php', ['-r', `require "config/db.php"; require "includes/migracoes.php"; require "includes/ia_helper.php"; require "includes/jarvis_concorrentes.php";
+      $a = ['site' => ['titulo' => 'A', 'descricao' => '', 'secoes' => ['Planos'], 'precos' => ['R$ 99,90'], 'hash' => 'x', 'tamanho' => 100], 'noticias' => []];
+      $b = ['site' => ['titulo' => 'A', 'descricao' => '', 'secoes' => ['Planos', 'Promoção de Natal'], 'precos' => ['R$ 79,90'], 'hash' => 'y', 'tamanho' => 120], 'noticias' => []];
+      echo json_encode(jc_comparar($a, $b), JSON_UNESCAPED_UNICODE);`], { cwd: require('path').join(__dirname, '..', 'gds'), encoding: 'utf8', env: { ...process.env, GDS_DB_HOST: '/tmp', GDS_DB_PORT: process.env.GDS_DB_PORT || '5434', GDS_DB_NAME: 'gds_teste', GDS_DB_USER: 'postgres', GDS_DB_PASS: '', GDS_DB_SSLMODE: 'disable' } });
+    exigir(/Seção nova: Promoção de Natal/.test(out) && /agora aparecem: R\$ 79,90/.test(out) && /saíram: R\$ 99,90/.test(out), 'comparação: ' + out);
+  });
+
+  console.log('== Jarvis: vendas (etapa 7) ==');
+  await teste('jarvis', 'vendas: funil, lista do dia, quem sumiu, follow-up/reativar/fechar com aprovação e comandos sem IA', async () => {
+    sql("UPDATE configuracoes SET valor='0' WHERE chave='prosp_auto'");
+    sql("INSERT INTO prospects (nome, categoria, cidade, whatsapp, status, pontuacao, score_ia, origem_id) VALUES ('Barbearia Lista Dia', 'Barbearia', 'Itu', '11944443333', 'novo', 88, 91, 'g:lista-dia')");
+    sql("INSERT INTO prospects (nome, categoria, cidade, whatsapp, status, passo, contatado_em, ultimo_envio_em, proximo_contato, origem_id) VALUES ('Pet Sumiu', 'Pet shop', 'Itu', '11944442222', 'contatado', 1, NOW() - INTERVAL '10 days', NOW() - INTERVAL '10 days', CURRENT_DATE - 1, 'g:sumiu')");
+    sql("INSERT INTO prospects (nome, categoria, cidade, whatsapp, status, passo, contatado_em, ultimo_envio_em, origem_id) VALUES ('Oficina Fria', 'Oficina', 'Sorocaba', '11944441111', 'contatado', 3, NOW() - INTERVAL '45 days', NOW() - INTERVAL '45 days', 'g:frio')");
+    sql("INSERT INTO prospects (nome, categoria, cidade, whatsapp, status, contatado_em, respondeu_em, origem_id) VALUES ('Salão Respondeu', 'Salão', 'Itu', '11944440000', 'respondeu', NOW() - INTERVAL '2 days', date_trunc('day', NOW()) + INTERVAL '10 hours', 'g:respondeu')");
+    sql("INSERT INTO prospects (nome, categoria, cidade, whatsapp, status, origem_id) VALUES ('Doceria Aceitou', 'Doceria', 'Itu', '11944449999', 'negociando', 'g:aceitou')");
+    const pFechar = sql("SELECT id FROM prospects WHERE origem_id='g:aceitou'");
+    sql(`INSERT INTO comercial_propostas (prospect_id, token, titulo, conteudo, valor, aceita_em) VALUES (${pFechar}, 'a1b2c3d4e5f6a7b8c9d0e1f2', 'Proposta Doceria', '{}', 79.9, NOW())`);
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php?aba=vendas');
+    const h = await (await ad.get('/admin/jarvis.php?aba=vendas')).text();
+    exigir(!ERRO_PHP.test(h) && /Funil \(30 dias\)/.test(h) && /Barbearia Lista Dia/.test(h) && /Pet Sumiu/.test(h), 'aba Vendas');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'acoes_gerar' } });
+    const tipos = sql("SELECT string_agg(DISTINCT tipo, ',' ORDER BY tipo) FROM jarvis_acoes WHERE status='aguardando'");
+    exigir(/followup/.test(tipos) && /reativar/.test(tipos) && /fechar/.test(tipos), 'ações de vendas: ' + tipos);
+    // preparar o 1º contato do lead da lista e aprovar (sem WhatsApp → link pronto) avança a cadência
+    const idL = sql("SELECT id FROM prospects WHERE origem_id='g:lista-dia'");
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'venda_preparar', id: idL } });
+    const ac = sql(`SELECT id FROM jarvis_acoes WHERE tipo='contato' AND ref_id=${idL} AND status='aguardando'`);
+    exigir(ac, 'primeiro contato não foi preparado');
+    exigir(/Barbearia Lista Dia/.test(sql(`SELECT mensagem FROM jarvis_acoes WHERE id=${ac}`)), 'mensagem sem o nome do lead');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'acao_aprovar', id: ac } });
+    exigir(sql(`SELECT passo || '|' || (contatado_em IS NOT NULL) || '|' || status FROM prospects WHERE id=${idL}`) === '1|true|contatado', 'cadência não avançou: ' + sql(`SELECT passo || '|' || status FROM prospects WHERE id=${idL}`));
+    // fechar: cria o cliente (empresa + site) pelo fechamento da vendedora IA
+    const af = sql(`SELECT id FROM jarvis_acoes WHERE tipo='fechar' AND ref_id=${pFechar}`);
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'acao_aprovar', id: af } });
+    const rf = sql(`SELECT status || '|' || COALESCE(resultado,'') FROM jarvis_acoes WHERE id=${af}`);
+    exigir(rf.startsWith('executada|Cliente criado') && sql(`SELECT (empresa_id IS NOT NULL)::text FROM prospects WHERE id=${pFechar}`) === 'true', 'fechar: ' + rf);
+    // comandos
+    const fala = async (texto) => (await (await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'falar', texto }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json());
+    let c = await fala('como estão as vendas?'); exigir(c.intencao === 'vendas' && /Previsão do mês/.test(c.texto), 'vendas: ' + JSON.stringify(c).slice(0, 160));
+    c = await fala('quem sumiu?'); exigir(c.intencao === 'sumiram' && /Pet Sumiu/.test(JSON.stringify(c.cartoes)), 'sumiram: ' + JSON.stringify(c).slice(0, 160));
+    c = await fala('o cliente disse que tá caro'); exigir(c.intencao === 'objecao' && /Quanto custa/.test(c.texto), 'objeção: ' + JSON.stringify(c).slice(0, 160));
+    c = await fala('simular preço 100 com 10% de desconto'); exigir(c.intencao === 'simular' && /R\$\s?90,00/.test(c.texto), 'simular: ' + c.texto);
+    exigir(+sql("SELECT COALESCE(SUM(chamadas),0) FROM jarvis_uso_ia") === 0, 'gastou IA nos comandos de vendas');
+  });
+  await teste('comercial', 'proposta vira contrato: aceite exige nome e concordância e grava quem, quando e a cópia dos termos', async () => {
+    sql("INSERT INTO prospects (nome, whatsapp, status, origem_id) VALUES ('Lead Contrato', '11933332222', 'novo', 'g:contrato')");
+    const pid = sql("SELECT id FROM prospects WHERE origem_id='g:contrato'");
+    const tk = 'c0ffee00c0ffee00c0ffee00c0ffee00';
+    sql(`INSERT INTO comercial_propostas (prospect_id, token, titulo, conteudo, valor) VALUES (${pid}, '${tk}', 'Proposta Contrato', '{"plano":{"nome":"Essencial","valor":59.9,"ciclo":"mensal"}}', 59.9)`);
+    const ctx = await L.request.newContext({ baseURL: BASE, maxRedirects: 0 });
+    const pg = await (await ctx.get('/site/proposta.php?t=' + tk)).text();
+    exigir(!ERRO_PHP.test(pg) && /Termos do serviço/.test(pg) && /R\$ 59,90 por mês/.test(pg), 'página sem os termos');
+    await ctx.post('/site/proposta.php', { form: { t: tk, aceitar: '1', nome: 'Zé' } });
+    exigir(sql(`SELECT (aceita_em IS NULL)::text FROM comercial_propostas WHERE token='${tk}'`) === 'true', 'aceitou sem nome completo e sem concordar');
+    const r = await ctx.post('/site/proposta.php', { form: { t: tk, aceitar: '1', nome: 'Maria <b>Silva</b>', doc: '123.456.789-09', concordo: '1' } });
+    exigir(r.status() === 303, 'aceite válido não redirecionou: ' + r.status());
+    const row = sql(`SELECT aceite_nome || '|' || aceite_doc || '|' || (aceita_em IS NOT NULL) || '|' || (termos LIKE '%R$ 59,90 por mês%') FROM comercial_propostas WHERE token='${tk}'`);
+    exigir(row === 'Maria Silva|12345678909|true|true', 'aceite gravado: ' + row);
+    const depois = await (await ctx.get('/site/proposta.php?t=' + tk)).text();
+    exigir(/Aceito por Maria Silva em/.test(depois) && !/<b>Silva/.test(depois), 'página depois do aceite');
+  });
+
+  console.log('== Jarvis: dinheiro (etapa 8) ==');
+  await teste('jarvis', 'dinheiro: despesas por texto e no painel, custo fixo, lucro, régua de cobrança, segunda via e reajuste sem IA', async () => {
+    const nomeB = sql(`SELECT nome FROM empresas WHERE id=${B.empresa_id}`);
+    sql(`UPDATE empresas SET status='ativo', whatsapp='11988887777' WHERE id=${B.empresa_id}`);
+    sql(`INSERT INTO pagamentos_assinaturas (empresa_id, valor, vencimento, status) VALUES (${B.empresa_id}, 59.90, CURRENT_DATE + 2, 'pendente')`);
+    const paAntes = sql(`SELECT id FROM pagamentos_assinaturas WHERE empresa_id=${B.empresa_id} AND vencimento = CURRENT_DATE + 2 ORDER BY id DESC LIMIT 1`);
+    sql(`INSERT INTO pagamentos_assinaturas (empresa_id, valor, vencimento, status, pago_em) VALUES (${B.empresa_id}, 100, CURRENT_DATE, 'pago', NOW())`);
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php?aba=dinheiro');
+    const fala = async (texto) => (await (await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'falar', texto }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json());
+    // despesa pela conversa (categoria descoberta) e custo fixo pelo painel
+    let c = await fala('gastei 50 de anúncio no Instagram'); exigir(c.intencao === 'despesa' && /R\$\s?50,00/.test(c.texto), 'despesa: ' + JSON.stringify(c).slice(0, 160));
+    exigir(sql("SELECT categoria || '|' || valor || '|' || origem FROM jarvis_despesas WHERE NOT fixa ORDER BY id DESC LIMIT 1") === 'anuncio|50.00|conversa', 'despesa gravada: ' + sql("SELECT categoria || '|' || valor FROM jarvis_despesas ORDER BY id DESC LIMIT 1"));
+    c = await fala('paguei 29,90 da Hostinger por mês'); exigir(sql("SELECT categoria || '|' || valor || '|' || fixa FROM jarvis_despesas ORDER BY id DESC LIMIT 1") === 'hospedagem|29.90|true', 'custo fixo pela conversa');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'despesa_adicionar', descricao: 'Supabase', valor: '20', categoria: '', fixa: '1' } });
+    exigir(sql("SELECT categoria || '|' || fixa FROM jarvis_despesas WHERE descricao='Supabase'") === 'hospedagem|true', 'custo fixo pelo painel');
+    // aba e números: 100 entrou, 99,90 de despesa no mês → lucro 0,10
+    const h = await (await ad.get('/admin/jarvis.php?aba=dinheiro&reajuste=10')).text();
+    exigir(!ERRO_PHP.test(h) && /Lucro do mês/.test(h) && /Previsão de caixa/.test(h) && /Pagando abaixo da tabela/.test(h) && /Com o reajuste/.test(h), 'aba Dinheiro');
+    c = await fala('como está o dinheiro?');
+    const mm = c.texto.match(/entraram R\$\s?([\d.]+,\d{2}) e saíram R\$\s?([\d.]+,\d{2}) em despesas: lucro de ([-−]?)R\$\s?([\d.]+,\d{2})/);
+    const num = (x) => +x.replace(/\./g, '').replace(',', '.');
+    exigir(c.intencao === 'dinheiro' && mm && mm[2] === '99,90' && Math.abs(num(mm[1]) - num(mm[2]) - (mm[3] ? -1 : 1) * num(mm[4])) < 0.01, 'dinheiro: ' + c.texto);
+    // régua: vence em 2 dias → lembrete; idempotente
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'acoes_gerar' } });
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'acoes_gerar' } });
+    exigir(sql(`SELECT COUNT(*) || '|' || MIN(tipo) FROM jarvis_acoes WHERE chave='cobranca:${paAntes}:antes'`) === '1|lembrete', 'régua: lembrete antes do vencimento');
+    // segunda via pela conversa vai para aprovação (não envia sozinha)
+    c = await fala('manda a segunda via da ' + nomeB); exigir(c.intencao === 'segunda_via' && /Aprovações/.test(c.texto), 'segunda via: ' + c.texto);
+    exigir(sql("SELECT status FROM jarvis_acoes WHERE tipo='segunda_via' ORDER BY id DESC LIMIT 1") === 'aguardando', 'segunda via não ficou aguardando aprovação');
+    c = await fala('e se eu subir 10%?'); exigir(c.intencao === 'reajuste' && /Subindo 10%/.test(c.texto), 'reajuste: ' + c.texto);
+    // apagar avulsa some; desligar fixa mantém o histórico
+    const idAv = sql("SELECT id FROM jarvis_despesas WHERE NOT fixa ORDER BY id DESC LIMIT 1"); const idFx = sql("SELECT id FROM jarvis_despesas WHERE descricao='Supabase'");
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'despesa_remover', id: idAv } });
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'despesa_remover', id: idFx } });
+    exigir(sql(`SELECT COUNT(*) FROM jarvis_despesas WHERE id=${idAv}`) === '0' && sql(`SELECT (encerrada_em IS NOT NULL)::text FROM jarvis_despesas WHERE id=${idFx}`) === 'true', 'remover/desligar despesa');
+    exigir(+sql("SELECT COALESCE(SUM(chamadas),0) FROM jarvis_uso_ia") === 0, 'gastou IA nos comandos de dinheiro');
+    sql("DELETE FROM jarvis_despesas"); sql(`DELETE FROM pagamentos_assinaturas WHERE empresa_id=${B.empresa_id} AND (vencimento = CURRENT_DATE + 2 OR valor = 100)`);
+  });
+
+  console.log('== Vendedores (equipe de vendas) ==');
+  await teste('vendedores', 'vendedor chama no WhatsApp com o nome dele, fecha a venda (cria o cliente) e o admin libera a comissão', async () => {
+    const v1 = await sessao(FIX.V1.email); exigir(v1._ok, 'vendedor não entrou'); const t = await csrfDe(v1, '/vendedor/leads.php'); const l = FIX.V1.lead_id;
+    let r = await v1.post('/vendedor/leads.php', { form: { csrf_token: t, acao: 'chamar', id: l } });
+    const wa = decodeURIComponent(r.headers()['location'] || '');
+    exigir(/^https:\/\/wa\.me\/55\d+\?text=/.test(wa) && /Vendedor/.test(wa), 'link do WhatsApp sem o nome do vendedor: ' + wa.slice(0, 120));
+    exigir(sql(`SELECT status FROM prospects WHERE id=${l}`) === 'contatado', 'não marcou como chamado');
+    r = await v1.post('/vendedor/leads.php', { form: { csrf_token: t, acao: 'fechar', id: l, valor_criacao: '750', plano_id: FIX.plano_basico } });
+    exigir(/f=fechado/.test(r.headers()['location'] || ''), 'venda não foi registrada: ' + r.status());
+    const tela = await (await v1.get('/vendedor/leads.php?f=fechado')).text();
+    exigir(/Venda registrada/.test(tela) && /Senha<\/dt><dd>[A-Za-z0-9]{8,}/.test(tela), 'não mostrou o acesso do cliente');
+    exigir(sql(`SELECT valor_criacao||'|'||comissao||'|'||status FROM vendas_vendedor WHERE prospect_id=${l}`) === '750.00|375.00|aguardando', 'venda gravada errada');
+    exigir(sql(`SELECT e.status FROM prospects p JOIN empresas e ON e.id=p.empresa_id WHERE p.id=${l}`) === 'pendente', 'empresa do cliente não foi criada');
+    const ad = await sessao(FIX.admin.email); const ta = await csrfDe(ad, '/admin/vendedores.php');
+    const vid = sql(`SELECT id FROM vendas_vendedor WHERE prospect_id=${l}`);
+    await ad.post('/admin/vendedores.php', { form: { csrf_token: ta, acao: 'venda', id: vid, para: 'pago' } });
+    exigir(sql(`SELECT status FROM vendas_vendedor WHERE id=${vid}`) === 'pago', 'admin não confirmou o pagamento');
+    const ini = await (await v1.get('/vendedor/index.php')).text();
+    exigir(/Liberada para receber<\/div><div class="value">R\$ 375,00/.test(ini), 'comissão liberada não aparece para o vendedor');
+    exigir(!/Recorrente|MRR|Recebido no mês/.test(ini), 'tela do vendedor mostra o financeiro da plataforma');
+    await ad.post('/admin/vendedores.php', { form: { csrf_token: ta, acao: 'venda', id: vid, para: 'comissao_paga' } });
+    exigir(sql(`SELECT status FROM vendas_vendedor WHERE id=${vid}`) === 'comissao_paga', 'não marcou a comissão como paga');
+  });
+  await teste('vendedores', 'Jarvis do vendedor: apresentação, ganhos, simulador, preços, objeção e "sim" seguem a conversa, sem IA', async () => {
+    const v1 = await sessao(FIX.V1.email); const t = await csrfDe(v1, '/vendedor/jarvis.php');
+    const falar = async (texto) => (await v1.post('/vendedor/jarvis.php', { form: { csrf_token: t, acao: texto === null ? 'briefing' : 'falar', texto: texto || '', voz: '1' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+    let r = await falar(null); exigir(r.ok && /Vendedor/.test(r.fala) && r.seguir, 'apresentação: ' + JSON.stringify(r).slice(0, 200));
+    r = await falar('quanto ganho se fechar 10 sites'); exigir(r.intencao === 'simular' && /2\.500 reais/.test(r.fala), 'simulador: ' + r.fala);
+    r = await falar('sim'); exigir(r.intencao === 'hoje' || /chamar|buscar/i.test(r.texto), '"sim" não seguiu: ' + r.texto);
+    r = await falar('qual a taxa mínima?'); exigir(r.intencao === 'precos' && /500 reais/.test(r.fala) && /69 reais e 90 centavos/.test(r.fala), 'preços: ' + r.fala);
+    r = await falar('o cliente achou caro'); exigir(r.intencao === 'objecao', 'objeção: ' + r.intencao);
+    r = await falar('quanto já ganhei?'); exigir(r.intencao === 'ganhos' && /375 reais/.test(r.texto.replace('R$ 375,00', '375 reais')), 'ganhos: ' + r.texto);
+    r = await falar('como está o dinheiro da plataforma e o MRR?'); exigir(!/recorrente|mrr/i.test(r.texto) || /sua parte|comiss/i.test(r.texto), 'vazou financeiro: ' + r.texto);
+    const pg = await (await v1.get('/vendedor/jarvis.php')).text();
+    exigir(/id="jvzNucleo"/.test(pg) && /quanto ganho se fechar 10 sites/i.test(pg), 'palco ou histórico ausente');
+  });
+  await teste('vendedores', 'kit de vendas: abas, mensagens preenchidas com o lead, proposta com mínimo, meta salva e apresentação do lead', async () => {
+    const v1 = await sessao(FIX.V1.email); const l = FIX.V1.lead2_id; const ruins = [];
+    for (const a of ['roteiros', 'objecoes', 'mensagens', 'calculadora', 'checklist', 'metas']) {
+      const r = await v1.get('/vendedor/kit.php?aba=' + a); const t = await r.text();
+      if (r.status() !== 200 || ERRO_PHP.test(t)) ruins.push(a + '=' + r.status());
+    }
+    exigir(!ruins.length, 'abas com problema: ' + ruins.join(', '));
+    let t = await (await v1.get(`/vendedor/kit.php?aba=mensagens&lead=${l}`)).text();
+    exigir(/Pet LEAD_V1/.test(t) && /\/previa\/[a-f0-9]{20}/.test(t) && /https:\/\/wa\.me\/55\d+\?text=/.test(t), 'mensagens não foram preenchidas com o lead');
+    t = await (await v1.get('/vendedor/kit.php?aba=objecoes')).text();
+    exigir((t.match(/<details class="vk-obj"/g) || []).length >= 15, 'faltam objeções');
+    t = await (await v1.get(`/vendedor/proposta.php?id=${l}&valor=100&plano=999999`)).text();
+    exigir(!ERRO_PHP.test(t) && /R\$ 500,00/.test(t) && /Plano Basico/.test(t) && /Pet LEAD_V1/.test(t), 'proposta não respeitou o mínimo ou o plano');
+    t = await (await v1.get(`/vendedor/apresentar.php?id=${l}`)).text();
+    exigir(!ERRO_PHP.test(t) && /Pet LEAD_V1/.test(t) && /\/previa\//.test(t) && /Investimento/.test(t), 'apresentação do lead incompleta');
+    t = await (await v1.get('/vendedor/apresentar.php?modo=pedido')).text();
+    exigir(/Cardápio digital/.test(t), 'apresentação geral por ramo não mudou os benefícios');
+    const tk = await csrfDe(v1, '/vendedor/kit.php?aba=metas');
+    await v1.post('/vendedor/kit.php', { form: { csrf_token: tk, acao: 'meta', vendas: '8', contatos_dia: '20' } });
+    exigir(sql(`SELECT valor FROM configuracoes WHERE chave='vend_meta_${FIX.V1.id}'`).includes('"vendas":8'), 'meta não salvou');
+    t = await (await v1.get('/vendedor/index.php')).text();
+    exigir(/de 8 venda\(s\)/.test(t) && /Dica do dia/.test(t), 'início sem meta ou dica');
+    t = await (await v1.get('/vendedor/leads.php')).text();
+    exigir(/apresentar\.php\?id=/.test(t) && /proposta\.php\?id=/.test(t), 'botões do kit faltando nos leads');
+    const tj = await csrfDe(v1, '/vendedor/jarvis.php');
+    const r = await (await v1.post('/vendedor/jarvis.php', { form: { csrf_token: tj, acao: 'falar', texto: 'o cliente disse que precisa falar com o sócio' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+    exigir(r.intencao === 'objecao' && /prévia|resumo/i.test(r.texto), 'Jarvis não respondeu a objeção do sócio: ' + r.texto);
+  });
+  await teste('vendedores', 'admin cria o acesso do vendedor (senha mostrada uma vez) e o login abre a área do vendedor', async () => {
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/vendedores.php');
+    await ad.post('/admin/vendedores.php', { form: { csrf_token: t, acao: 'criar', nome: 'Vendedor Novo', email: 'vend.novo@teste.local', telefone: '11999998888' } });
+    const pg = await (await ad.get('/admin/vendedores.php')).text(); const senha = (pg.match(/Senha<\/dt><dd>([A-Za-z0-9]+)/) || [])[1];
+    exigir(senha, 'senha não apareceu');
+    exigir(!/Senha<\/dt>/.test(await (await ad.get('/admin/vendedores.php')).text()), 'senha apareceu de novo');
+    const c = await L.request.newContext({ baseURL: BASE, maxRedirects: 0 });
+    const tk = ((await (await c.get('/login.php')).text()).match(/csrf-token" content="([a-f0-9]+)/) || [])[1];
+    const r = await c.post('/login.php', { form: { csrf_token: tk, email: 'vend.novo@teste.local', senha } });
+    exigir(r.headers()['location'] === '/vendedor/index.php', 'login do vendedor foi para ' + r.headers()['location']);
+  });
+
+  console.log('== App do painel (celular/Android) ==');
+  await teste('app', 'manifesto do painel válido, ícones no ar e login com "manter conectado" marcado no app', async () => {
+    const ctx = await L.request.newContext({ baseURL: BASE });
+    const r = await ctx.get('/app/manifest.php');
+    exigir(r.status() === 200 && /manifest\+json/.test(r.headers()['content-type'] || ''), 'manifesto: ' + r.status());
+    const m = await r.json();
+    exigir(m.start_url === '/login.php?app=1' && m.scope === '/' && m.display === 'standalone', 'manifesto: ' + JSON.stringify(m).slice(0, 200));
+    for (const i of m.icons) exigir((await ctx.get(i.src)).status() === 200, 'ícone fora do ar: ' + i.src);
+    exigir(m.icons.some(i => i.purpose === 'maskable' && i.sizes === '512x512'), 'falta ícone maskable 512');
+    const login = await (await ctx.get('/login.php?app=1')).text();
+    exigir(/rel="manifest" href="\/app\/manifest\.php"/.test(login) && /gds-app\.js/.test(login), 'login sem manifesto/registro do app');
+    exigir(/name="lembrar" value="1" checked/.test(login), 'no app o "manter conectado" deveria vir marcado');
+    exigir(!/name="lembrar" value="1" checked/.test(await (await ctx.get('/login.php')).text()), 'fora do app deveria vir desmarcado');
+    exigir((await ctx.get('/gds-sw.js')).status() === 200, 'service worker fora do ar');
+  });
+
+  console.log('== Prévia e Estúdio IA ==');
+  const br = await L.chromium.launch();
+  const login = async (ctx, email) => { const pg = await ctx.newPage(); await pg.goto(BASE + '/login.php'); await pg.fill('input[name=email]', email); await pg.fill('input[name=senha]', FIX.senha); await Promise.all([pg.waitForNavigation(), pg.click('button[type=submit]')]); return pg; };
+  await teste('estudio', 'seletor de elemento do Estúdio funciona por postMessage com a prévia em sandbox', async () => {
+    sql(`UPDATE sites SET html_gerado=$q$<!DOCTYPE html><html><head><title>A</title></head><body><main><section id="sobre"><h2>Sobre nós</h2><p id="alvo">Texto alvo</p></section>{{AGENDAMENTO}}</main></body></html>$q$, ia_modo_total=true WHERE empresa_id=${A.empresa_id}`);
+    const ctx = await br.newContext({ viewport: { width: 1366, height: 900 } }); const pg = await login(ctx, FIX.admin.email);
+    const erros = []; pg.on('pageerror', e => erros.push(e.message));
+    await pg.goto(`${BASE}/admin/ia_estudio.php?empresa_id=${A.empresa_id}`); await pg.waitForTimeout(1500);
+    exigir(await pg.$('#btnSelecionar'), 'botão Selecionar elemento não existe');
+    await pg.click('#btnSelecionar'); await pg.waitForTimeout(400);
+    const fr = pg.frames().find(f => /preview\.php/.test(f.url())); exigir(fr, 'prévia não carregou');
+    await fr.click('#alvo'); await pg.waitForTimeout(500);
+    const anexo = await pg.evaluate(() => document.body.innerText.includes('Texto alvo'));
+    await ctx.close();
+    exigir(!erros.length, 'erro de JS: ' + erros.join(' | '));
+    exigir(anexo, 'o elemento clicado não chegou ao Estúdio');
+  });
+  await teste('responsivo', 'site A sem rolagem lateral em 390px e 1366px', async () => {
+    for (const w of [390, 1366]) {
+      const ctx = await br.newContext({ viewport: { width: w, height: 844 } }); const pg = await ctx.newPage();
+      await pg.goto(`${BASE}/${B.slug}`); await pg.waitForTimeout(500);
+      const lateral = await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1); await ctx.close();
+      exigir(!lateral, `rolagem lateral em ${w}px`);
+    }
+  });
+  await teste('responsivo', 'painel da empresa sem rolagem lateral no celular (390px)', async () => {
+    const ctx = await br.newContext({ viewport: { width: 390, height: 844 } }); const pg = await login(ctx, A.email); const ruins = [];
+    for (const u of ['/empresa/index.php', '/empresa/agenda.php', '/empresa/servicos.php', '/empresa/clientes.php', '/empresa/configuracoes.php']) {
+      await pg.goto(BASE + u); await pg.waitForTimeout(300);
+      if (await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) ruins.push(u);
+    }
+    await ctx.close(); exigir(!ruins.length, 'rolagem lateral: ' + ruins.join(', '));
+  });
+  await teste('responsivo', 'área do vendedor (kit, apresentação, proposta) sem rolagem lateral nem erro de JS em 390px e 1366px; slides navegam', async () => {
+    const ruins = [];
+    for (const w of [390, 1366]) {
+      const ctx = await br.newContext({ viewport: { width: w, height: 844 } }); const pg = await login(ctx, FIX.V1.email);
+      const erros = []; pg.on('pageerror', e => erros.push(e.message));
+      for (const u of ['/vendedor/index.php', '/vendedor/leads.php', '/vendedor/kit.php?aba=objecoes', '/vendedor/kit.php?aba=mensagens', '/vendedor/kit.php?aba=calculadora', '/vendedor/kit.php?aba=metas', `/vendedor/proposta.php?id=${FIX.V1.lead2_id}`, `/vendedor/apresentar.php?id=${FIX.V1.lead2_id}`]) {
+        await pg.goto(BASE + u); await pg.waitForTimeout(300);
+        if (await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) ruins.push(`${u}@${w}`);
+      }
+      const antes = await pg.evaluate(() => [...document.querySelectorAll('.ap-slide')].findIndex(s => s.classList.contains('on')));
+      await pg.keyboard.press('ArrowRight'); await pg.waitForTimeout(100);
+      const depois = await pg.evaluate(() => [...document.querySelectorAll('.ap-slide')].findIndex(s => s.classList.contains('on')));
+      if (!(antes === 0 && depois === 1)) ruins.push(`slides não avançaram (${antes}→${depois}) @${w}`);
+      await pg.goto(BASE + '/vendedor/kit.php?aba=calculadora'); await pg.fill('#vkTicket', '100'); await pg.fill('#vkNovos', '5');
+      const pay = await pg.textContent('#vkPayback'); if (!/mês/.test(pay)) ruins.push('calculadora: ' + pay);
+      if (erros.length) ruins.push('JS: ' + erros.join(' | '));
+      await ctx.close();
+    }
+    exigir(!ruins.length, ruins.join(', '));
+  });
+  await br.close();
+
+  const r = L.salvar('funcional');
+  process.exit(r.reprovado ? 1 : 0);
+})();
