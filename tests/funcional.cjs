@@ -134,6 +134,37 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     exigir((await (await ad.get('/admin/index.php')).text()).includes('Sexta-Feira'), 'menu não usa o nome configurado');
     sql("DELETE FROM configuracoes WHERE chave='jarvis_perfil'");
   });
+  await teste('jarvis', 'Jarvis Pro: consultas, ação com confirmação + desfazer, ajustes nele mesmo, utilitários e aba Comandos (sem IA)', async () => {
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('jarvis_perfil', '{\"ia\":\"nunca\"}') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor");
+    sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_seguir','jarvis_desfazer','jarvis_atalhos','jarvis_lembretes')");
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php');
+    const h = await (await ad.get('/admin/jarvis.php?aba=comandos')).text();
+    const total = +((h.match(/class="jc-total">([\d.]+)</) || [])[1] || '0').replace(/\./g, '');
+    exigir(total >= 5000 && !/Warning|Fatal error|Notice/.test(h), 'aba Comandos: total ' + total);
+    // consultas
+    for (const [f, re] of [['leads novos por cidade nos últimos 30 dias', /Campinas|cidade/i], ['receita do mês passado por plano', /mês passado/], ['clientes novos mês a mês este ano', /mês a mês|Não houve/], ['compare os pedidos desta semana com a passada', /semana/]]) {
+      const r = await jv(ad, t, f); exigir(r.intencao === 'consulta' && re.test(r.texto), `consulta "${f}": ${r.intencao} ${r.texto}`);
+    }
+    // ação: pede confirmação, executa no "sim", desfaz
+    const venc = () => sql(`SELECT COALESCE(vencimento::text,'') FROM empresas WHERE id=${FIX.A.empresa_id}`);
+    const v0 = venc();
+    let r = await jv(ad, t, 'prorroga o vencimento da Empresa A Teste em 10 dias'); exigir(r.intencao === 'confirmar' && venc() === v0, 'não pediu confirmação: ' + r.intencao);
+    r = await jv(ad, t, 'sim'); exigir(venc() !== v0, '"sim" não prorrogou: ' + r.texto);
+    r = await jv(ad, t, 'desfazer'); exigir(venc() === v0 && /Desfeito/.test(r.texto), 'desfazer não voltou: ' + venc());
+    // navegação e ajustes nele mesmo
+    r = await jv(ad, t, 'abrir o financeiro'); exigir(r.abrir === 'financeiro.php', 'não abriu o financeiro');
+    r = await jv(ad, t, 'voz mais grave'); exigir(r.controle === 'recarregar_cfg' && r.cfg.tom < 0.92, 'tom não mudou');
+    r = await jv(ad, t, 'seu nome agora é Sexta-feira'); exigir(JSON.parse(sql("SELECT valor FROM configuracoes WHERE chave='jarvis_perfil'")).nome === 'Sexta-feira', 'nome não mudou');
+    r = await jv(ad, t, 'quando eu disser bom dia equipe, faça resumo'); r = await jv(ad, t, 'bom dia equipe'); exigir(r.intencao === 'resumo', 'atalho não rodou: ' + r.intencao);
+    r = await jv(ad, t, 'me lembra em 30 minutos de ligar para o João'); exigir(r.timer && r.timer.segundos > 1700 && JSON.parse(sql("SELECT valor FROM configuracoes WHERE chave='jarvis_lembretes'")).length === 1, 'lembrete não agendou');
+    // utilitários
+    for (const [f, re] of [['quanto é 15% de 300?', /45/], ['converter 5 km em milhas', /3,11/], ['(250 + 80) * 3', /990/], ['valida o CPF 529.982.247-25', /válido/], ['1000 em 12x com 2% ao mês', /94,56/]]) {
+      r = await jv(ad, t, f); exigir(r.intencao === 'utilitario' && re.test(r.texto), `utilitário "${f}": ${r.texto}`);
+    }
+    exigir(+sql("SELECT COALESCE(SUM(chamadas),0) FROM jarvis_uso_ia") === 0, 'Jarvis Pro gastou IA');
+    sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_perfil','jarvis_seguir','jarvis_desfazer','jarvis_atalhos','jarvis_lembretes')");
+    return { detalhe: total + ' capacidades sem IA' };
+  });
 
   console.log('== Jarvis: radar de tendências (fontes simuladas) ==');
   await teste('jarvis', 'radar coleta as fontes gratuitas, ranqueia por nicho (sem IA) e responde ao comando "radar"', async () => {

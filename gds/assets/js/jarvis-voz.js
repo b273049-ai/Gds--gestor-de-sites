@@ -129,9 +129,33 @@
     if (!vozes.length) return null;
     var nome = $('jvzVozes').value;
     if (nome) for (var i = 0; i < vozes.length; i++) if (vozes[i].name === nome) return vozes[i];
-    var pref = [/antonio|daniel|donato|fabio|humberto|julio|nicolau|valerio|male|masculin/i, /natural|neural|online|google/i];
-    for (var j = 0; j < pref.length; j++) for (var k = 0; k < vozes.length; k++) if (pref[j].test(vozes[k].name)) return vozes[k];
-    return vozes[0];
+    return melhorVoz('m') || vozes[0];
+  }
+  // Vozes naturais (neurais/online) soam bem melhor que as antigas do sistema
+  var MASC = /antonio|daniel|donato|fabio|humberto|julio|nicolau|valerio|felipe|male|masculin/i;
+  var FEM = /francisca|maria|luciana|leila|thalita|brenda|giovanna|elza|manuela|yara|leticia|vitoria|raquel|camila|female|feminin|google/i;
+  function nota(v, gen) {
+    var n = 0, nm = v.name;
+    if (/natural|neural|online|premium|enhanced|aprimorad/i.test(nm)) n += 4;
+    if (/google/i.test(nm)) n += 2;
+    if (!v.localService) n += 1;
+    if (gen === 'm' && MASC.test(nm)) n += 3;
+    if (gen === 'f' && FEM.test(nm) && !MASC.test(nm)) n += 3;
+    return n;
+  }
+  function melhorVoz(gen) {
+    var m = null, mn = -1;
+    vozes.forEach(function (v) { var n = nota(v, gen); if (n > mn) { mn = n; m = v; } });
+    return m;
+  }
+  // "troca a voz" / "voz feminina": passa para a próxima voz pt-BR (do gênero pedido, se houver)
+  function trocarVoz(gen) {
+    if (!vozes.length) return false;
+    var atual = vozAtual(), lista = vozes.filter(function (v) { return !gen || (gen === 'm' ? MASC.test(v.name) : FEM.test(v.name) && !MASC.test(v.name)); });
+    if (!lista.length) lista = vozes;
+    lista = lista.slice().sort(function (a, b) { return nota(b, gen) - nota(a, gen); });
+    var i = atual ? lista.indexOf(atual) : -1, nova = lista[(i + 1) % lista.length];
+    $('jvzVozes').value = nova.name; loc.set('vozNome', nova.name); return true;
   }
   if (temFala) { carregarVozes(); speechSynthesis.onvoiceschanged = carregarVozes; }
   $('jvzVozes').addEventListener('change', function () { loc.set('vozNome', this.value); falar('Assim fica a minha voz, ' + CFG.tratamento + '.', null, true); });
@@ -164,7 +188,7 @@
     function proxima() {
       if (idx >= partes.length) return fim();
       var u = new SpeechSynthesisUtterance(partes[idx]);
-      u.lang = 'pt-BR'; u.rate = CFG.velocidade || 1; u.pitch = 0.92; if (v) u.voice = v;
+      u.lang = 'pt-BR'; u.rate = CFG.velocidade || 1; u.pitch = CFG.tom || 0.92; if (v) u.voice = v;
       u.onboundary = function (ev) { pulso = 1; if (!teste) { mostrado = Math.max(mostrado, ofs + ev.charIndex + (ev.charLength || 0)); escrever(vis, prop(mostrado)); } };
       u.onstart = function () { pulso = 1; };
       var feito = false, vigia;
@@ -201,9 +225,38 @@
       responder(r, porVoz);
     });
   }
+  var ALIAS = /^(jarvis|jarbas|javis|djarvis|jarvi|jarves|jervis|garvis)$/;
+  function aplicarCfg(c) {
+    if (!c || typeof c !== 'object') return;
+    if (typeof c.velocidade === 'number') CFG.velocidade = Math.max(0.5, Math.min(2, c.velocidade));
+    if (typeof c.tom === 'number') CFG.tom = Math.max(0.5, Math.min(1.5, c.tom));
+    if (typeof c.voz_sempre === 'boolean') CFG.voz_sempre = c.voz_sempre;
+    if (typeof c.voz === 'boolean') definirVoz(c.voz && temFala);
+    if (typeof c.nome === 'string' && c.nome.trim()) {
+      CFG.nome = c.nome.trim().slice(0, 30); nomeNorm = normalizar(CFG.nome);
+      ROT.vigia = 'DIGA "' + CFG.nome.toUpperCase() + '"';
+      var tit = $('jvzNome'); if (tit) tit.textContent = CFG.nome;
+    }
+  }
+  var timers = [];
+  function agendarLembrete(t) {
+    var seg = +t.segundos; if (!(seg > 0) || seg > 3 * 3600 || timers.length >= 10) return;
+    var txt = String(t.texto || 'Lembrete').slice(0, 300);
+    timers.push(setTimeout(function () {
+      som('ok'); addMsg('jarvis', txt, '');
+      if (!ocupado) { calar(); pararOuvir(true); falar(CFG.tratamento + ', ' + txt, function () { vigiar(); }); }
+      try { if ('Notification' in window && Notification.permission === 'granted') new Notification(CFG.nome, { body: txt }); } catch (e) {}
+    }, seg * 1000));
+    try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {}
+  }
   function responder(r, porVoz) {
     paineis(r.cartoes);
     if (r.controle === 'silenciar') { calar(); legenda.textContent = r.texto || ''; return; }
+    if (r.controle === 'recarregar_cfg') aplicarCfg(r.cfg);
+    if (r.controle === 'voz_ligar') definirVoz(temFala);
+    if (r.controle === 'voz_trocar') { if (!temFala || !trocarVoz(r.genero === 'f' || r.genero === 'm' ? r.genero : '')) r = Object.assign({}, r, { texto: 'Este aparelho só tem uma voz em português. Instale outras vozes nas configurações do sistema.', fala: 'Este aparelho só tem uma voz em português.' }); }
+    if (r.timer && typeof r.timer === 'object') agendarLembrete(r.timer);
+    if (r.controle === 'voz_desligar') definirVoz(false);
     var depois = function () {
       if (r.seguir && r.seguir.pergunta) { pendente = r.seguir; $('jvzAcao').hidden = false; }
       if (r.abrir && LINK_OK.test(r.abrir)) { setTimeout(function () { location.href = r.abrir; }, 400); return; }
@@ -219,14 +272,21 @@
   // ---------- ouvir (reconhecimento de fala do navegador) ----------
   var rec = null, vigiando = false;
   function novoRec(continuo) {
-    var r = new Rec(); r.lang = 'pt-BR'; r.interimResults = true; r.maxAlternatives = 1; r.continuous = !!continuo; return r;
+    var r = new Rec(); r.lang = 'pt-BR'; r.interimResults = true; r.maxAlternatives = 3; r.continuous = !!continuo; return r;
+  }
+  // Entre as alternativas que o navegador ouviu, prefere a que parece um comando do painel
+  var PALAVRAS = /\b(leads?|clientes?|empresas?|vendedor\w*|abr\w+|quant[oa]s?|suspend\w*|public\w*|lembr\w*|desfaz\w*|receita|pedidos?|agendamentos?|site|plano|meta|piloto|resumo|whatsapp|comiss\w+|despesas?)\b/i;
+  function melhorAlt(res) {
+    var m = res[0], mn = -1;
+    for (var k = 0; k < res.length; k++) { var a = res[k], n = (a.confidence || 0) + (PALAVRAS.test(a.transcript) ? 0.15 : 0) - k * 0.01; if (n > mn) { mn = n; m = a; } }
+    return m.transcript;
   }
   function ouvir() {
     if (!Rec || ocupado) return;
     pararOuvir(true); calar();
     rec = novoRec(false); var final = '', enviado = false;
     rec.onresult = function (e) {
-      var t = ''; for (var i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
+      var t = ''; for (var i = 0; i < e.results.length; i++) t += melhorAlt(e.results[i]);
       pulso = 1; $('jvzVoce').textContent = t;
       if (e.results[e.results.length - 1].isFinal) final = t;
     };
@@ -253,16 +313,34 @@
   }
 
   // Palavra de ativação: escuta contínua procurando o nome dele
-  var nomeNorm = CFG.nome.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  function normalizar(t) { return String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+  var nomeNorm = normalizar(CFG.nome);
+  // acha o nome dele na frase, tolerando o que o reconhecimento costuma errar ("jarbas", "javis"...)
+  function acharNome(n) {
+    var p = n.indexOf(nomeNorm); if (p >= 0) return [p, nomeNorm.length];
+    var palavras = n.split(/(\s+)/), pos = 0;
+    for (var i = 0; i < palavras.length; i++) {
+      var w = palavras[i].replace(/[^a-z]/g, '');
+      if (w && (ALIAS.test(w) && /^jarvis$/.test(nomeNorm) || parecido(w, nomeNorm))) return [pos, palavras[i].length];
+      pos += palavras[i].length;
+    }
+    return null;
+  }
+  function parecido(a, b) { // distância de edição até 1 (2 para nomes longos)
+    if (b.length < 4 || Math.abs(a.length - b.length) > 2) return false;
+    var d = [], i, j; for (i = 0; i <= a.length; i++) { d[i] = [i]; } for (j = 0; j <= b.length; j++) d[0][j] = j;
+    for (i = 1; i <= a.length; i++) for (j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    return d[a.length][b.length] <= (b.length >= 7 ? 2 : 1);
+  }
   function vigiar() {
     if (!Rec || !acordar || ocupado || estado === 'falando' || document.hidden || !ativo) return;
     pararOuvir(true);
     var r = novoRec(true); rec = r; vigiando = true; setEstado('vigia');
     r.onresult = function (e) {
       for (var i = e.resultIndex; i < e.results.length; i++) {
-        var t = e.results[i][0].transcript, n = t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''), p = n.indexOf(nomeNorm);
-        if (p < 0) continue;
-        var resto = t.slice(p + nomeNorm.length).replace(/^[\s,.!?]+/, '');
+        var t = melhorAlt(e.results[i]), n = normalizar(t), ach = acharNome(n);
+        if (!ach) continue;
+        var resto = t.slice(ach[0] + ach[1]).replace(/^[\s,.!?]+/, '');
         if (e.results[i].isFinal && resto.length >= 3) { pararOuvir(true); som('ok'); enviar(resto, true); return; }
         if (!e.results[i].isFinal) continue;
         pararOuvir(true); som('on'); ouvir(); return;
@@ -305,7 +383,9 @@
   document.addEventListener('keyup', function (e) { if (e.code === 'Space' && segurando) { segurando = false; if (rec && !vigiando) try { rec.stop(); } catch (x) {} } });
 
   // ---------- ativação ----------
-  var ativo = false;
+  var ativo = false, preCmd = null;
+  try { preCmd = (new URLSearchParams(location.search).get('cmd') || '').trim().slice(0, 300) || null; } catch (e) {}
+  if (preCmd) { $('jvzTexto').value = preCmd; try { history.replaceState(null, '', 'jarvis.php?aba=conversa'); } catch (e) {} }
   var boot = $('jvzBoot'), linhas = ['Núcleo de conversa', 'Dados da plataforma', 'Memória e preferências', 'Voz e microfone'];
   linhas.forEach(function (l, i) {
     var s = document.createElement('span'); s.textContent = l; boot.appendChild(s);
@@ -317,6 +397,7 @@
     if (temFala && vozLigada) { try { var u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) {} } // destrava a voz no celular
     som('on');
     $('jvzAtivar').hidden = true;
+    if (preCmd) { var c = preCmd; preCmd = null; enviar(c, false); return; } // veio da aba Comandos
     var ultimo = +(ses.get('brief') || 0);
     if (Date.now() - ultimo < 20 * 60 * 1000) {
       var t = 'Pronto, ' + CFG.tratamento + '. Estou ouvindo.'; falar(t, function () { vigiar(); }); return;

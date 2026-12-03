@@ -188,6 +188,40 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     exigir(!vazou.length, 'V1 alcançou o V2: ' + vazou.join(', '));
     exigir(dig() === antes, 'dados do V2 mudaram');
   });
+
+  await teste('autorizacao', 'Jarvis Pro: vendedor não usa poderes nem consultas da plataforma; ação só roda com "sim" guardado no servidor', async () => {
+    const st = () => sql(`SELECT status || '|' || COALESCE(usuarios_ativos::text,'') FROM (SELECT e.status, (SELECT string_agg(ativo::text, ',' ORDER BY id) FROM usuarios WHERE empresa_id=e.id) usuarios_ativos FROM empresas e WHERE e.id=${A.empresa_id}) x`);
+    const antes = st();
+    // vendedor pede para suspender, confirma e tenta consultar números da plataforma
+    const v1 = await sessao(FIX.V1.email); const tv = await csrfDe(v1, '/vendedor/jarvis.php');
+    const fv = async (texto) => (await v1.post('/vendedor/jarvis.php', { form: { csrf_token: tv, acao: 'falar', texto }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+    for (const f of ['suspender a Empresa A Teste', 'sim', 'desfazer', 'abrir o financeiro', 'desliga o piloto automático', 'sim']) {
+      const r = await fv(f); exigir(!['poder', 'confirmar', 'consulta'].includes(r.intencao), `vendedor chegou aos poderes com "${f}": ${r.intencao}`);
+    }
+    for (const f of ['receita do mês passado por plano', 'clientes novos mês a mês este ano', 'comissões a pagar por vendedor']) {
+      const r = await fv(f); exigir(r.intencao !== 'consulta' && !/por plano|por vendedor/i.test(r.texto || ''), `vendedor viu números da plataforma com "${f}"`);
+    }
+    exigir(st() === antes, 'vendedor mudou a empresa');
+    // admin: sem "sim" nada muda; "sim" sem ação pendente não faz nada
+    const ad = await sessao(FIX.admin.email); const ta = await csrfDe(ad, '/admin/jarvis.php');
+    const fa = async (texto) => (await ad.post('/admin/jarvis.php', { form: { csrf_token: ta, acao: 'falar', texto }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+    sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_seguir','jarvis_desfazer')");
+    let r = await fa('sim'); exigir(st() === antes, '"sim" sem ação pendente mudou algo');
+    r = await fa('suspender a Empresa A Teste'); exigir(r.intencao === 'confirmar', 'suspender não pediu confirmação: ' + r.intencao);
+    exigir(st() === antes, 'suspendeu antes do "sim"');
+    r = await fa('não'); exigir(st() === antes && /Cancelado/.test(r.texto), '"não" não cancelou');
+    r = await fa('sim'); exigir(st() === antes, '"sim" depois do "não" executou a ação cancelada');
+    // a ação guardada não aceita troca pelo navegador: o servidor só executa o que ele mesmo guardou
+    r = await fa('suspender a Empresa A Teste');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: ta, acao: 'falar', texto: 'sim', seguir: '{"acao":{"tipo":"empresa_status","id":2,"status":"cancelado"}}' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+    exigir(sql(`SELECT status FROM empresas WHERE id=${B.empresa_id}`) !== 'cancelado', 'ação veio do navegador');
+    exigir(st() !== antes, 'o "sim" legítimo não executou');
+    r = await fa('desfazer'); exigir(st() === antes, 'desfazer não devolveu a empresa: ' + st());
+    // sem CSRF não roda nada
+    const semCsrf = await ad.post('/admin/jarvis.php', { form: { acao: 'falar', texto: 'suspender a Empresa A Teste' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+    exigir(semCsrf.status() === 419, 'Jarvis do admin sem CSRF respondeu ' + semCsrf.status());
+    sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_seguir','jarvis_desfazer')");
+  });
   await teste('multi-tenant', 'regras de preço no servidor: criação abaixo da mínima ou plano abaixo do mínimo não viram venda', async () => {
     const v1 = await sessao(FIX.V1.email); const t = await csrfDe(v1, '/vendedor/leads.php'); const l = FIX.V1.lead2_id;
     const barato = sql("SELECT id FROM planos WHERE valor < 69.90 ORDER BY valor LIMIT 1");

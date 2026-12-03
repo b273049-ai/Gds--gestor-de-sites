@@ -16,6 +16,8 @@ O formato segue o procedimento da Fase 8. Antes e depois: `tests/resultados/segu
 
 | 2026-12-02 | Publicação | V-02, V-03, V-04, V-06 e V-08 publicados na Hostinger (17 arquivos; tamanhos ao vivo conferidos contra o Git; `adicional_47_atendimento.sql` original do servidor **mantido**) | — | `curl -sI` em produção | — | `frame-ancestors`, COOP, `connect-src` e `no-store` chegando através do CDN `hcdn`; menus respondem 404 |
 | 2026-12-02 | Regressão | O `connect-src` bloqueava o envio do Google Analytics para `analytics.google.com` (só os subdomínios estavam liberados). Achado nos 9 sites publicados, minutos depois da publicação | `gds/includes/cache_pagina.php` | Checagem nova em `cabecalhos` (`tests/seguranca.cjs`) + Chromium nos sites de produção | 5 violações de CSP por site | 0 violações, 0 erros de JS |
+| 2026-12-03 | Defeito | Entre 23h e 5h, a apresentação falada do Jarvis perdia os números: o cumprimento noturno tinha duas frases e a fala corta em três. Corrigido para uma frase só (o mesmo na primeira apresentação) | `gds/includes/jarvis_conversa.php` | Teste existente "conversa por voz" (`tests/funcional.cjs`), que reprovava de madrugada | reprovado às 00h42 | aprovado |
+| 2026-12-03 | Defeito | "Desfazer" a prorrogação de vencimento de quem não tinha vencimento deixava a data de hoje no lugar do vazio. Agora volta exatamente o valor de antes | `gds/includes/jarvis_poderes.php` | Novo teste "Jarvis Pro" (`tests/funcional.cjs`) | reprovado | aprovado |
 
 ## Observação sobre um falso alarme do teste
 Uma rodada da varredura multi-tenant acusou "dados da Empresa B mudaram". A investigação mostrou que, **tabela por
