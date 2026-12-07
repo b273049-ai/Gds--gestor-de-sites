@@ -21,6 +21,7 @@ if ($pronto && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ac
         switch ($_POST['acao']) {
             case 'falar':
                 session_write_close(); @set_time_limit(60);
+                $GLOBALS['jarvis_chamado'] = ($_POST['chamado'] ?? '') === '1';
                 $r = jarvis_responder((string)($_POST['texto'] ?? ''), ($_POST['voz'] ?? '') === '1');
                 if (!empty($r['cartoes'])) foreach ($r['cartoes'] as &$c) foreach ($c['itens'] as &$i) $i['link'] = jarvis_link_seguro($i['link'] ?? '');
                 unset($c, $i);
@@ -146,7 +147,7 @@ $p = jarvis_perfil();
 $n = $pronto ? jarvis_numeros() : [];
 $conversa = $pronto ? jarvis_conversa(40) : [];
 $iaOk = $pronto && jarvis_ia_disponivel();
-$cfgJs = ['nome' => $p['nome'], 'tratamento' => $p['tratamento'], 'voz' => (bool)$p['voz'], 'voz_sempre' => (bool)$p['voz_sempre'], 'velocidade' => (float)$p['velocidade'], 'tom' => (float)($p['tom'] ?? 0.92)];
+$cfgJs = ['nome' => $p['nome'], 'tratamento' => $p['tratamento'], 'voz' => (bool)$p['voz'], 'voz_sempre' => (bool)$p['voz_sempre'], 'velocidade' => (float)$p['velocidade'], 'tom' => (float)($p['tom'] ?? 0.92), 'hora_chamar' => get_config('jarvis_hora_chamar', '1') === '1'];
 $hud = $n ? [
     ['Recorrente', jarvis_dinheiro($n['mrr']), 'por mês'], ['Recebido', jarvis_dinheiro($n['receita_mes']), 'este mês'],
     ['Leads quentes', $n['leads_quentes'], 'para chamar'], ['Atrasado', jarvis_dinheiro($n['atrasadas_valor']), $n['atrasadas'] . ' cobrança(s)'],
@@ -217,7 +218,7 @@ $hud = $n ? [
         <p class="subtitulo">Seu assistente: responde na hora pelos dados da plataforma e só usa IA quando precisa.</p></div></div>
     <?= flash_render() ?>
     <nav class="jv-abas" aria-label="Seções do assistente">
-        <?php $nPend = $pronto ? count(jarvis_acoes_pendentes(100)) : 0; foreach (['conversa' => 'Conversa', 'aprovacoes' => 'Aprovações' . ($nPend ? " ($nPend)" : ''), 'vendas' => 'Vendas', 'dinheiro' => 'Dinheiro', 'radar' => 'Radar de tendências', 'roteiros' => 'Roteiros', 'resultados' => 'Resultados', 'concorrentes' => 'Concorrentes', 'memoria' => 'Memória e histórico', 'comandos' => 'Comandos', 'ajustes' => 'Ajustes'] as $k => $rot): ?><a href="jarvis.php?aba=<?= $k ?>"<?= $k === $aba ? ' aria-current="page"' : '' ?>><?= e($rot) ?></a><?php endforeach; ?>
+        <?php $nPend = $pronto ? count(jarvis_acoes_pendentes(100)) : 0; foreach (['conversa' => 'Conversa', 'aprovacoes' => 'Aprovações' . ($nPend ? " ($nPend)" : ''), 'vendas' => 'Vendas', 'dinheiro' => 'Dinheiro', 'radar' => 'Radar de tendências', 'roteiros' => 'Roteiros', 'resultados' => 'Resultados', 'concorrentes' => 'Concorrentes', 'memoria' => 'Memória e histórico', 'comandos' => 'Comandos', 'ajustes' => 'Ajustes'] as $k => $rot): ?><a href="jarvis.php?aba=<?= $k ?>"<?= $k === $aba ? ' aria-current="page"' : '' ?>><?= e($rot) ?></a><?php endforeach; ?><a href="jarvis_painel.php">Painéis</a>
     </nav>
 <?php if (!$pronto): ?>
     <div class="vazio-box"><h2>Preparando…</h2><p>O banco está sendo atualizado. Recarregue em alguns segundos.</p></div>
@@ -582,7 +583,7 @@ document.getElementById('jvRadarAtualizar').addEventListener('click', function (
 <?php if ($pronto && $aba === 'conversa'): ?>
 <script type="application/json" id="jvCfg"><?= json_encode($cfgJs, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
 <script type="application/json" id="jvHist"><?= json_encode(array_map(fn($m) => ['papel' => $m['papel'], 'texto' => $m['texto'], 'fonte' => $m['fonte'], 'cartoes' => array_map(fn($c) => ['titulo' => (string)($c['titulo'] ?? ''), 'itens' => array_map(fn($i) => ['texto' => (string)($i['texto'] ?? ''), 'link' => jarvis_link_seguro($i['link'] ?? '')], (array)($c['itens'] ?? []))], (array)(json_decode((string)$m['dados'], true) ?: []))], $conversa), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
-<script src="/assets/js/jarvis-voz.js?v=4"></script>
+<script src="/assets/js/jarvis-voz.js?v=5"></script>
 <?php endif; ?>
 </body>
 </html>

@@ -529,6 +529,20 @@ falada, sem custo; funciona no Chrome e no Android). Princípio: **sem IA primei
   - **Régua de cobrança** na aba Aprovações: lembrete 3 dias antes, no dia, cobrança 3 e 7 dias depois e proposta
     de negociação (prazo ajustável), com o link do Mercado Pago quando configurado. **Segunda via** pela conversa:
     "manda a segunda via da Barbearia X". Nada é enviado sem aprovação.
+- **Jarvis no GDSOS (notebook), sem tabela nova** (`includes/jarvis_os.php`, tela `admin/jarvis_painel.php`):
+  - **Agenda do dono**: "marca reunião com o João amanhã às 15h", "tenho dentista sexta às 10h30", "o que eu tenho
+    amanhã?", "minha agenda da semana", "próximo compromisso", "desmarca a reunião" e "remarca… para…" (pedem
+    confirmação). Aviso no WhatsApp de alertas 30 minutos antes e alerta de choque de horário.
+  - **Metas do ano**: "crie a meta do ano" (ele pergunta o número; em dezembro cria para o ano seguinte). Clientes
+    novos, faturamento, vendas, leads contatados, propostas aceitas, ligações e recorrente são medidos sozinhos pela
+    plataforma; outras metas ("ler 12 livros") avançam por voz ("soma 1 na meta livros"). Mostra % e ritmo esperado.
+  - **Painéis montados por voz**: "cria um painel agora com a minha agenda" monta do zero e abre. 11 quadros
+    (relógio, agenda, metas, lembretes, caixa, cobranças, leads, clientes, vendas, anotações, notebook), atualizam a
+    cada minuto, tela cheia e botões para pôr, tirar, mover, renomear e apagar.
+  - **Horário ao chamar**: ao ouvir "Jarvis" ele diz a hora antes de responder ("para de falar o horário" desliga).
+  - **Notebook**: com a ponte `gdsos-ponte/` instalada (veja o LEIA-ME dela), abre programas, sites e pastas, mexe
+    em som, brilho, Wi-Fi, Bluetooth, modo noite, música, tira print, bloqueia, mostra o estado do aparelho, desliga e
+    reinicia (com confirmação). A ponte escuta só em 127.0.0.1, exige pareamento e executa só uma lista fechada.
 - Detalhes do projeto e próximas ideias: `docs/jarvis/BRIEFING.md`.
 
 ## App de Android e celular (migração 55)
