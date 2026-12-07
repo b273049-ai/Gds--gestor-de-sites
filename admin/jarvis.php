@@ -503,6 +503,7 @@ $hud = $n ? [
     <section class="jv-bloco" style="margin-bottom:14px">
         <div class="jc-topo"><span class="jc-total"><?= number_format($cat['total'], 0, ',', '.') ?></span>
             <p style="margin:0;max-width:60ch">coisas diferentes que o <?= e($p['nome']) ?> faz <strong style="color:#e7fbff">sem IA</strong>, na hora e sem gastar cota. A conta soma cada combinação distinta que ele entende: métrica × período × forma de mostrar, cada ação, cada conversão de unidade, cada data etc.</p></div>
+        <p style="margin:0 0 10px">E com as <strong style="color:#e7fbff">rotinas</strong> (uma frase que faz até 8 coisas em sequência, montada por voz) dá para combinar <?= (int)$cat['rotina_passos'] ?> passos diferentes em <strong style="color:#e7fbff"><?= e(number_format($cat['rotina_combinacoes'], 0, ',', '.')) ?></strong> rotinas distintas. Isso é contagem de combinações possíveis, não de funções separadas.</p>
         <p style="margin:0">Toque num exemplo para levar a frase para a conversa. Ações que mudam dados sempre pedem um "sim" antes e podem ser desfeitas com "desfazer".</p>
     </section>
     <div class="jc-grade">
@@ -583,7 +584,7 @@ document.getElementById('jvRadarAtualizar').addEventListener('click', function (
 <?php if ($pronto && $aba === 'conversa'): ?>
 <script type="application/json" id="jvCfg"><?= json_encode($cfgJs, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
 <script type="application/json" id="jvHist"><?= json_encode(array_map(fn($m) => ['papel' => $m['papel'], 'texto' => $m['texto'], 'fonte' => $m['fonte'], 'cartoes' => array_map(fn($c) => ['titulo' => (string)($c['titulo'] ?? ''), 'itens' => array_map(fn($i) => ['texto' => (string)($i['texto'] ?? ''), 'link' => jarvis_link_seguro($i['link'] ?? '')], (array)($c['itens'] ?? []))], (array)(json_decode((string)$m['dados'], true) ?: []))], $conversa), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
-<script src="/assets/js/jarvis-voz.js?v=5"></script>
+<script src="/assets/js/jarvis-voz.js?v=6"></script>
 <?php endif; ?>
 </body>
 </html>

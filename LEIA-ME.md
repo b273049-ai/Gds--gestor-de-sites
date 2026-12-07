@@ -543,6 +543,13 @@ falada, sem custo; funciona no Chrome e no Android). Princípio: **sem IA primei
   - **Notebook**: com a ponte `gdsos-ponte/` instalada (veja o LEIA-ME dela), abre programas, sites e pastas, mexe
     em som, brilho, Wi-Fi, Bluetooth, modo noite, música, tira print, bloqueia, mostra o estado do aparelho, desliga e
     reinicia (com confirmação). A ponte escuta só em 127.0.0.1, exige pareamento e executa só uma lista fechada.
+  - **Rotinas** (`includes/jarvis_rotinas.php`): uma frase faz até 8 coisas. Prontas: modo trabalho, foco, reunião,
+    apresentação, descanso e fim do dia; o dono cria as dele por voz ("cria a rotina chegada: abre o whatsapp,
+    volume em 40 e minha agenda"). Só entram comandos do notebook, timers, abrir painéis e consultas de leitura.
+  - **Compromissos que se repetem**: "toda segunda às 9 reunião de equipe", "todo dia às 7h academia", "de segunda
+    a sexta às 8h stand-up", "todo mês dia 5 pagar contador". **Timer**: "timer de 25 minutos", "me avisa em 10 minutos".
+  - Notebook (ponte 1.1): qualquer programa instalado, janelas e abas, ditado ("digita…"), área de transferência,
+    microfone, tema escuro/claro e perfis de energia.
 - Detalhes do projeto e próximas ideias: `docs/jarvis/BRIEFING.md`.
 
 ## App de Android e celular (migração 55)

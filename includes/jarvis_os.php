@@ -83,13 +83,29 @@ function jos_titulo($orig) {
 // ============================================================
 // AGENDA DO DONO
 // ============================================================
-function jos_agenda() { $l = jos_ler('jarvis_agenda'); usort($l, fn($a, $b) => $a['quando'] <=> $b['quando']); return $l; }
+// Compromissos que se repetem (diário, semanal, mensal) viram ocorrências dos próximos 62 dias
+function jos_agenda() {
+    $out = []; $ini = strtotime('today') - 86400; $fim = strtotime('today') + 62 * 86400;
+    foreach (jos_ler('jarvis_agenda') as $x) {
+        $rep = $x['repete'] ?? '';
+        if ($rep === '') { $out[] = $x; continue; }
+        $hm = $x['hora'] ? (int)date('G', $x['quando']) * 3600 + (int)date('i', $x['quando']) * 60 : 0;
+        for ($d = max($ini, strtotime(date('Y-m-d', $x['quando']))); $d < $fim; $d = strtotime('+1 day', $d)) {
+            $ok = $rep === 'diario' || ($rep === 'semanal' && date('w', $d) === date('w', $x['quando'])) || ($rep === 'mensal' && date('j', $d) === date('j', $x['quando']))
+                || ($rep === 'util' && (int)date('N', $d) <= 5);
+            if ($ok) $out[] = ['quando' => $d + $hm, 'rec' => $rep] + $x;
+        }
+    }
+    usort($out, fn($a, $b) => $a['quando'] <=> $b['quando']);
+    return $out;
+}
+function jos_repete_txt($r) { return ['diario' => 'todo dia', 'semanal' => 'toda semana', 'mensal' => 'todo mês', 'util' => 'dias úteis'][$r] ?? ''; }
 function jos_agenda_periodo($ini, $fim) { return array_values(array_filter(jos_agenda(), fn($x) => $x['quando'] >= $ini && $x['quando'] < $fim)); }
 function jos_agenda_item_txt($x, $comDia = true) {
-    return ($comDia ? ucfirst(jos_dia_txt($x['quando'])) . ($x['hora'] ? ' às ' : '') : ($x['hora'] ? '' : 'O dia todo · ')) . ($x['hora'] ? jos_hora($x['quando']) : ($comDia ? ' (dia todo)' : '')) . ' — ' . $x['titulo'];
+    return (!empty($x['rec']) ? '↻ ' : '') . ($comDia ? ucfirst(jos_dia_txt($x['quando'])) . ($x['hora'] ? ' às ' : '') : ($x['hora'] ? '' : 'O dia todo · ')) . ($x['hora'] ? jos_hora($x['quando']) : ($comDia ? ' (dia todo)' : '')) . ' — ' . $x['titulo'];
 }
 // Agenda vencida há mais de 30 dias sai sozinha
-function jos_agenda_limpar(&$l) { $l = array_values(array_filter($l, fn($x) => $x['quando'] > time() - 30 * 86400)); }
+function jos_agenda_limpar(&$l) { $l = array_values(array_filter($l, fn($x) => !empty($x['repete']) || $x['quando'] > time() - 30 * 86400)); }
 
 function jos_agenda_cmd($n, $orig) {
     $t = jp_t();
@@ -112,10 +128,20 @@ function jos_agenda_cmd($n, $orig) {
     }
 
     // --- marcar ---
-    if (preg_match('/^(por favor )?(me )?(marc\w*|agend\w*|coloc\w* na (minha )?agenda|anot\w* na (minha )?agenda|bot\w* na (minha )?agenda|poe na (minha )?agenda|cri\w* (um |uma )?(compromisso|evento|reuniao)|adicion\w* (na agenda|um compromisso)|tenho (uma |um )?(reuniao|consulta|visita|compromisso|call|encontro|almoco|jantar|entrevista|aula|treino|dentista|medico))\b/u', $n)
+    if (preg_match('/^(por favor )?(me )?(marc\w*|agend\w*|coloc\w* na (minha )?agenda|anot\w* na (minha )?agenda|bot\w* na (minha )?agenda|poe na (minha )?agenda|cri\w* (um |uma )?(compromisso|evento|reuniao)|adicion\w* (na agenda|um compromisso)|tenho (uma |um )?(reuniao|consulta|visita|compromisso|call|encontro|almoco|jantar|entrevista|aula|treino|dentista|medico)|(toda|todas as) (segunda|terca|quarta|quinta|sexta)s?|(todo|todos os) (sabado|domingo|dia|mes)s?|todos os dias|dias uteis|de segunda a sexta)\b/u', $n)
         && !preg_match('/\b(lead|cliente|empresa|vendedor)\b.*\bcomo\b/u', $n) && ($q = jos_quando($n))) {
         [$quando, $temHora] = $q;
-        $titulo = jos_titulo($orig);
+        $repete = '';
+        if (preg_match('/\b(todo dia|todos os dias|diariamente)\b/u', $n)) $repete = 'diario';
+        elseif (preg_match('/\b(dias? uteis|de segunda a sexta)\b/u', $n)) $repete = 'util';
+        elseif (preg_match('/\b(toda|todas as) (segunda|terca|quarta|quinta|sexta|sabado|domingo)s?|\b(todo|todos os) (sabado|domingo)s?|\btoda semana\b|\bsemanalmente\b/u', $n)) $repete = 'semanal';
+        elseif (preg_match('/\b(todo mes|todos os meses|mensalmente)\b/u', $n)) $repete = 'mensal';
+        if ($repete !== '') { // a série começa na primeira ocorrência que ainda não passou (hoje conta)
+            $hm = $temHora ? $quando - strtotime(date('Y-m-d', $quando)) : 0;
+            if ($repete === 'diario' || $repete === 'util') $quando = strtotime('today') + $hm;
+            elseif ($repete === 'semanal' && $quando - 7 * 86400 >= strtotime('today')) $quando -= 7 * 86400;
+        }
+        $titulo = jos_titulo(preg_replace('/\b(todo dia|todos os dias|diariamente|dias [úu]teis|de segunda a sexta|toda semana|semanalmente|todo m[êe]s|todos os meses|mensalmente)\b/iu', '', preg_replace('/\b(toda|todas as)\s+(segunda|ter[çc]a|quarta|quinta|sexta)s?(-feiras?)?|\b(todo|todos os)\s+(s[áa]bado|domingo)s?/iu', '', $orig)));
         if (preg_match('/^tenho\b/iu', trim(preg_replace('/^(ei |ok )?jarvis[,:]?\s*/iu', '', $orig)))) $titulo = jos_titulo(preg_replace('/^(\s*(ei |ok )?jarvis[,:]?\s*)?tenho\s+/iu', 'marca ', $orig));
         if ($titulo === '' || mb_strlen($titulo) < 2) return ['texto' => "Marcar o quê, $t? Diga, por exemplo: \"marca reunião com o João amanhã às 15h\"."];
         if (!$temHora) $quando = strtotime(date('Y-m-d', $quando));
@@ -125,16 +151,16 @@ function jos_agenda_cmd($n, $orig) {
         // conflito no mesmo horário
         $choque = $temHora ? array_values(array_filter($l, fn($x) => $x['hora'] && abs($x['quando'] - $quando) < 3600)) : [];
         $id = jos_novo_id($l);
-        $l[] = ['id' => $id, 'quando' => $quando, 'hora' => $temHora, 'titulo' => $titulo, 'criado' => time()];
+        $l[] = ['id' => $id, 'quando' => $quando, 'hora' => $temHora, 'titulo' => $titulo, 'criado' => time()] + ($repete !== '' ? ['repete' => $repete] : []);
         jos_gravar('jarvis_agenda', $l);
         // aviso 30 min antes no WhatsApp de alertas (mesma rotina dos lembretes)
         $aviso = '';
-        if ($temHora && $quando - 1800 > time() + 60) {
+        if ($repete === '' && $temHora && $quando - 1800 > time() + 60) {
             $lem = jp_lembretes();
             if (count($lem) < 50) { $lem[] = ['quando' => $quando - 1800, 'texto' => 'Daqui a 30 minutos: ' . $titulo, 'em' => time(), 'agenda' => $id]; set_config('jarvis_lembretes', json_encode($lem, JSON_UNESCAPED_UNICODE)); $aviso = ' Aviso 30 minutos antes.'; }
         }
         jarvis_registrar('agenda', 'Marcou: ' . $titulo . ' (' . date('d/m H:i', $quando) . ')');
-        return ['texto' => "Marcado, $t: $titulo, " . jos_dia_txt($quando) . ($temHora ? ' às ' . jos_hora($quando) : ' (dia todo)') . ".$aviso"
+        return ['texto' => "Marcado, $t: $titulo, " . ($repete !== '' ? jos_repete_txt($repete) . ($repete === 'semanal' ? ' (' . ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][(int)date('w', $quando)] . ')' : '') . ', a partir de ' . jos_dia_txt($quando) : jos_dia_txt($quando)) . ($temHora ? ' às ' . jos_hora($quando) : ' (dia todo)') . ".$aviso"
             . ($choque ? ' Atenção: no mesmo horário já tem "' . $choque[0]['titulo'] . '".' : ''),
             'cartoes' => [['titulo' => 'Agenda', 'itens' => [['texto' => jos_agenda_item_txt(end($l)), 'link' => 'jarvis_painel.php']]]],
             'timer' => $temHora && $quando - time() <= 3 * 3600 && $quando - 1800 > time() ? ['segundos' => $quando - 1800 - time(), 'texto' => 'Daqui a 30 minutos: ' . $titulo] : null];
@@ -151,14 +177,17 @@ function jos_agenda_cmd($n, $orig) {
             return ($alvo !== '' && str_contains($tit, $alvo)) || ($alvo === '' && str_contains($tit, $x[4]));
         }));
         $cand = array_values(array_filter($cand, fn($c) => $c['quando'] >= strtotime('today')));
+        $cand = array_values(array_reduce($cand, function ($acc, $c) { $acc[(int)$c['id']] = $acc[(int)$c['id']] ?? $c; return $acc; }, []));
         if (!$cand) return ['texto' => "Não achei esse compromisso na agenda, $t. Diga \"minha agenda\" para ver o que tem."];
         if (count($cand) > 1) return ['texto' => 'Achei ' . count($cand) . " compromissos parecidos, $t. Diga também o dia ou a hora.", 'cartoes' => [['titulo' => 'Qual deles?', 'itens' => array_map(fn($c) => ['texto' => jos_agenda_item_txt($c), 'link' => ''], array_slice($cand, 0, 8))]]];
+        if (!empty($cand[0]['repete'])) return jp_confirmar('"' . $cand[0]['titulo'] . '" se repete (' . jos_repete_txt($cand[0]['repete']) . '). Confirma desmarcar a série toda?', ['tipo' => 'os', 'op' => 'agenda_apagar', 'id' => (int)$cand[0]['id']]);
         return jp_confirmar('Confirma desmarcar "' . $cand[0]['titulo'] . '" de ' . jos_dia_txt($cand[0]['quando']) . ($cand[0]['hora'] ? ' às ' . jos_hora($cand[0]['quando']) : '') . '?', ['tipo' => 'os', 'op' => 'agenda_apagar', 'id' => (int)$cand[0]['id']]);
     }
     // --- remarcar ---
     if (preg_match('/^(remarc\w*|mud\w*|pass\w*|transfer\w*|adi\w*)( (o|a|meu|minha))? (compromisso|reuniao|evento|consulta|visita|call|encontro|almoco|jantar|entrevista|aula|treino|dentista|medico)\b\s*(.*?)\s+(para|pra)\s+(.+)$/u', $n, $x) && ($q = jos_quando($x[7]))) {
         $alvo = trim(preg_replace('/^(com|de|da|do|que|sobre)\s+/u', '', trim($x[5])));
         $cand = array_values(array_filter(jos_agenda(), fn($c) => $c['quando'] >= strtotime('today') && ($alvo === '' ? str_contains(jarvis_normalizar($c['titulo']), $x[4]) : str_contains(jarvis_normalizar($c['titulo']), $alvo))));
+        $cand = array_values(array_reduce($cand, function ($acc, $c) { $acc[(int)$c['id']] = $acc[(int)$c['id']] ?? $c; return $acc; }, []));
         if (count($cand) !== 1) return ['texto' => $cand ? "Achei mais de um compromisso assim, $t. Diga o nome completo." : "Não achei esse compromisso, $t."];
         $novo = $q[1] ? $q[0] : strtotime(date('Y-m-d', $q[0])) + ($cand[0]['hora'] ? (int)date('G', $cand[0]['quando']) * 3600 + (int)date('i', $cand[0]['quando']) * 60 : 0);
         return jp_confirmar('Confirma passar "' . $cand[0]['titulo'] . '" para ' . jos_dia_txt($novo) . ($cand[0]['hora'] || $q[1] ? ' às ' . jos_hora($novo) : '') . '?', ['tipo' => 'os', 'op' => 'agenda_mover', 'id' => (int)$cand[0]['id'], 'quando' => $novo, 'hora' => $cand[0]['hora'] || $q[1]]);
@@ -558,6 +587,21 @@ function jos_pastas() {
     return ['downloads|baixados' => 'downloads', 'documentos' => 'documentos', 'imagens|fotos' => 'imagens', 'musicas|musica' => 'musicas', 'videos' => 'videos', 'area de trabalho|desktop' => 'area_de_trabalho', 'pessoal|home|inicio' => 'pessoal', 'prints|capturas( de tela)?' => 'prints'];
 }
 
+function jos_timer_cmd($n) {
+    $t = jp_t();
+    if (preg_match('/^(coloc\w* |cri\w* |faz\w* |liga\w* |inici\w* |me (da|de) )?(um |uma )?(timer|temporizador|alarme|contagem) (de|para|pra|em)?\s*(\d{1,3})\s*(segundos?|seg|minutos?|min|horas?|h)\b(.*)$/u', $n, $x)
+        || preg_match('/^(me )?(avisa|chama)\w* (em|daqui a)\s*(\d{1,3})\s*(segundos?|seg|minutos?|min|horas?|h)\b()(.*)$/u', $n, $y)) {
+        if (isset($y) && $y) $x = [0, '', '', '', '', '', $y[4], $y[5], $y[7]];
+        $u = $x[7]; $q = (int)$x[6];
+        $seg = str_starts_with($u, 's') ? $q : (str_starts_with($u, 'm') ? $q * 60 : $q * 3600);
+        if ($seg < 5 || $seg > 3 * 3600) return ['texto' => "Faço timer de 5 segundos até 3 horas, $t. Para mais tempo, peça um lembrete."];
+        $sobre = trim(preg_replace('/^(para|pra|de|do|da)\s+/u', '', trim($x[8])));
+        $rot = $seg >= 3600 ? intdiv($seg, 3600) . 'h' . ($seg % 3600 ? sprintf('%02d', intdiv($seg % 3600, 60)) : '') : ($seg >= 60 ? intdiv($seg, 60) . ' minuto' . ($seg >= 120 ? 's' : '') : $seg . ' segundos');
+        return ['texto' => "Timer de $rot ligado, $t." . ($sobre !== '' ? " Para: $sobre." : '') . ' Deixe esta tela aberta.', 'timer' => ['segundos' => $seg, 'texto' => 'Tempo! ' . ($sobre !== '' ? ucfirst($sobre) : 'O timer de ' . $rot . ' acabou.')]];
+    }
+    return null;
+}
+
 function jos_pc_cmd($n, $orig) {
     $t = jp_t();
     $pc = function ($acao, $texto, $extra = []) { return ['texto' => $texto, 'pc' => ['acao' => $acao] + $extra]; };
@@ -604,6 +648,38 @@ function jos_pc_cmd($n, $orig) {
             $q = trim(preg_replace('/\s+(no google|na internet)$/iu', '', $q));
             return $pc('pesquisar', "Pesquisando \"$q\", $t.", ['texto' => mb_substr($q, 0, 120)]);
         }
+        // janelas
+        if (preg_match('/^(mostr\w*|vai pra|vai para|ir para) (a )?area de trabalho$|^minimiz\w* tudo$/u', $n)) return $pc('janela', "Área de trabalho, $t.", ['op' => 'area_de_trabalho']);
+        if (preg_match('/^(troc\w*|alterna\w*|mud\w*) (de )?janela$|^proxima janela$/u', $n)) return $pc('janela', "Trocando de janela, $t.", ['op' => 'alternar']);
+        if (preg_match('/^maximiz\w*( a)?( janela)?$/u', $n)) return $pc('janela', "Maximizada, $t.", ['op' => 'maximizar']);
+        if (preg_match('/^minimiz\w*( a)?( janela)?$/u', $n)) return $pc('janela', "Minimizada, $t.", ['op' => 'minimizar']);
+        if (preg_match('/^(coloc\w* em |deix\w* em |modo )?tela cheia$/u', $n)) return $pc('janela', "Tela cheia, $t.", ['op' => 'tela_cheia']);
+        if (preg_match('/^fech\w* (essa|esta|a) janela$/u', $n)) return $pc('janela', "Fechando a janela, $t.", ['op' => 'fechar']);
+        if (preg_match('/^(nova aba|abre uma nova aba|abr\w* (uma )?(nova )?aba)$/u', $n)) return $pc('janela', "Nova aba, $t.", ['op' => 'nova_aba']);
+        if (preg_match('/^fech\w* (a |essa |esta )?aba$/u', $n)) return $pc('janela', "Aba fechada, $t.", ['op' => 'fechar_aba']);
+        if (preg_match('/^(atualiz\w*|recarreg\w*) (a )?(pagina|tela)$/u', $n)) return $pc('janela', "Recarregando, $t.", ['op' => 'recarregar']);
+        if (preg_match('/^(aument\w*|mais) (o )?zoom$|^zoom (mais|maior)$/u', $n)) return $pc('janela', "Zoom maior, $t.", ['op' => 'zoom_mais']);
+        if (preg_match('/^(diminu\w*|menos|tir\w*) (o )?zoom$|^zoom (menos|menor)$/u', $n)) return $pc('janela', "Zoom menor, $t.", ['op' => 'zoom_menos']);
+        if (preg_match('/^(rol\w*|desc\w*) (a pagina )?(para |pra )?baixo$/u', $n)) return $pc('janela', "Descendo, $t.", ['op' => 'rolar_baixo']);
+        if (preg_match('/^(rol\w*|sob\w*) (a pagina )?(para |pra )?cima$/u', $n)) return $pc('janela', "Subindo, $t.", ['op' => 'rolar_cima']);
+        // ditado e área de transferência (texto vai como dado; a ponte digita, não executa)
+        if (preg_match('/^(digit\w*( ai| isso| no notebook)?|escrev\w* (ai|no notebook|na tela))[:,]?\s+(.{1,500})$/u', $n) && !preg_match('/\bpara (o |a )?(lead|cliente)\b/u', $n)) {
+            $txt = trim(preg_replace('/^\s*((ei |ok )?jarvis[,:]?\s*)?(digit\w*( a[ií]| isso| no notebook)?|escrev\w* (a[ií]|no notebook|na tela))[:,]?\s+/iu', '', $orig));
+            return $pc('digitar', "Digitado, $t.", ['texto' => mb_substr($txt, 0, 500)]);
+        }
+        if (preg_match('/^(copi\w*|cola\w* na area de transferencia)[:,]?\s+(.{1,500})$/u', $n) && !preg_match('/^copia (o |a )?(link|mensagem|texto) d/u', $n)) {
+            $txt = trim(preg_replace('/^\s*((ei |ok )?jarvis[,:]?\s*)?(copi\w*)[:,]?\s+/iu', '', $orig));
+            return $pc('copiar', "Copiado, $t. É só colar.", ['texto' => mb_substr($txt, 0, 500)]);
+        }
+        // microfone, tema, energia
+        if (preg_match('/^(mut\w*|silenci\w*|desliga\w*|corta\w*) (o )?microfone$/u', $n)) return $pc('microfone', "Microfone mudo, $t.", ['ligar' => false]);
+        if (preg_match('/^(lig\w*|ativ\w*|volt\w*|desmut\w*) (o )?microfone$/u', $n)) return $pc('microfone', "Microfone ligado, $t.", ['ligar' => true]);
+        if (preg_match('/^(lig\w*|ativ\w*|coloc\w*|pe\w*|poe|mud\w* para|mud\w* pro)( o)? (tema|modo) escuro$/u', $n)) return $pc('tema', "Tema escuro, $t.", ['escuro' => true]);
+        if (preg_match('/^(lig\w*|ativ\w*|coloc\w*|pe\w*|poe|mud\w* para|mud\w* pro)( o)? (tema|modo) claro$|^desliga\w* (o )?(tema|modo) escuro$/u', $n)) return $pc('tema', "Tema claro, $t.", ['escuro' => false]);
+        if (preg_match('/^(modo |ativ\w* (o )?modo |lig\w* (o )?modo )?(economia( de (energia|bateria))?|economizar bateria|poupar bateria)$/u', $n)) return $pc('energia_modo', "Modo economia, $t.", ['modo' => 'economia']);
+        if (preg_match('/^(modo |ativ\w* (o )?modo |lig\w* (o )?modo )?(desempenho|performance|turbo|potencia maxima)$/u', $n)) return $pc('energia_modo', "Modo desempenho, $t.", ['modo' => 'desempenho']);
+        if (preg_match('/^(modo |ativ\w* (o )?modo |volt\w* (pro|para o) modo )?(equilibrado|normal de energia|balanceado)$/u', $n)) return $pc('energia_modo', "Modo equilibrado, $t.", ['modo' => 'equilibrado']);
+        if (preg_match('/^(quais|que) (programas|aplicativos|apps) (eu )?(tenho|estao instalados|tem no notebook)$|^lista\w* (os )?(programas|aplicativos|apps)$/u', $n)) return $pc('apps_listar', "Vendo os programas, {$t}…");
         // abrir/fechar programas, sites e pastas
         if (preg_match('/^(abr\w*|abre|inici\w*|execut\w*|rod\w*|lig\w*|chama\w*|entr\w* (no|na))\s+(.{2,60})$/u', $n, $x) || preg_match('/^(fech\w*|encerr\w*|mat\w*|finaliz\w*|sai\w* do|sai\w* da)\s+(.{2,60})$/u', $n, $x)) {
             $fechar = (bool)preg_match('/^(fech|encerr|mat|finaliz|sai)/u', $x[1]);
@@ -622,14 +698,29 @@ function jos_pc_cmd($n, $orig) {
     return $res;
 }
 
+// Qualquer programa instalado ("abre o GIMP"). Roda DEPOIS dos poderes, para "abre o financeiro" e
+// "abre a Pet Feliz" continuarem abrindo telas e clientes do painel. A ponte só procura entre os atalhos
+// (.desktop) do próprio notebook.
+function jos_app_cmd($n) {
+    if (!jp_pode_agir()) return null;
+    $t = jp_t();
+    if (preg_match('/^(abr\w*|abre|inici\w*|execut\w*|rod\w*)\s+(o |a |os |as )?(programa |aplicativo |app )?([a-z0-9][a-z0-9 .+-]{1,38})$/u', $n, $x)
+        && !preg_match('/\b(painel|dashboard|quadro|tela|aba|lead|cliente|empresa|site|cadastro|ficha|rotina|modo)\b/u', $x[4])) {
+        if (!empty($GLOBALS['jarvis_canal_whatsapp'])) return ['texto' => "Esse comando só funciona com o Jarvis aberto no notebook, $t."];
+        return ['texto' => 'Procurando ' . $x[4] . " no notebook, {$t}…", 'pc' => ['acao' => 'app_nome', 'nome' => $x[4]]];
+    }
+    return null;
+}
+
 // ============================================================
 // ROTEADOR E EXECUÇÃO
 // ============================================================
 function jarvis_os($norm, $orig) {
     if (!jp_pode_agir()) return null;
     $n = trim(preg_replace('/\s+/', ' ', preg_replace('/[,;!?]+/', ' ', rtrim($norm, ' ?!.'))));
-    foreach (['jos_hora_cmd', 'jos_metas_cmd', 'jos_paineis_cmd', 'jos_agenda_cmd', 'jos_pc_cmd'] as $fn) {
-        $r = $fn === 'jos_hora_cmd' ? $fn($n) : $fn($n, $orig);
+    require_once __DIR__ . '/jarvis_rotinas.php';
+    foreach (['jos_hora_cmd', 'jos_timer_cmd', 'jrot_cmd', 'jos_metas_cmd', 'jos_paineis_cmd', 'jos_agenda_cmd', 'jos_pc_cmd'] as $fn) {
+        $r = in_array($fn, ['jos_hora_cmd', 'jos_timer_cmd'], true) ? $fn($n) : $fn($n, $orig);
         if ($r !== null) return $r;
     }
     return null;
@@ -667,6 +758,11 @@ function jos_executar($a) {
         case 'painel_apagar':
             jos_gravar('jarvis_paineis', array_filter(jos_paineis(), fn($p) => (int)$p['id'] !== (int)$a['id']));
             return ['texto' => "Painel apagado, $t."];
+        case 'rotina_apagar':
+            require_once __DIR__ . '/jarvis_rotinas.php';
+            $l = jrot_minhas(); unset($l[(string)($a['nome'] ?? '')]);
+            set_config('jarvis_rotinas', json_encode($l ?: new stdClass(), JSON_UNESCAPED_UNICODE));
+            return ['texto' => "Rotina apagada, $t."];
         case 'notas_limpar':
             jos_gravar('jarvis_notas', []);
             return ['texto' => "Anotações apagadas, $t."];
@@ -679,12 +775,22 @@ function jos_executar($a) {
     return ['texto' => "Não consegui fazer isso, $t."];
 }
 
+// Comandos distintos do notebook (cada ação × cada alvo fixo; sem contar variações de frase)
+function jos_pc_distintos() {
+    return count(jos_apps()) * 2 + count(jos_sites()) + count(jos_pastas())
+        + 5 + 3 + 3            // som (valor, +, −, mudo, volta), brilho (valor, +, −), print/bloquear/apagar tela
+        + 2 + 2 * 4 + 3        // suspender, lixeira-fora; Wi-Fi, Bluetooth, modo noite, não perturbe (liga/desliga); música
+        + 2 + 3                // pesquisar, notificar; estado, parear, desparear
+        + 13                   // janelas: área de trabalho, alternar, maximizar, minimizar, tela cheia, fechar, aba nova/fechar, recarregar, zoom ±, rolar ±
+        + 2 + 2 + 2 + 3 + 2;   // digitar, copiar, microfone liga/desliga, tema escuro/claro, energia (3), programa por nome, listar programas
+}
 // Quantos comandos distintos este módulo entende (para o catálogo; contagem honesta, sem multiplicar variações de frase)
 function jos_contar() {
-    $agenda = 1 + 10 + 1 + 1 + 1 + 1;                 // marcar, 10 períodos de consulta, próximo, desmarcar, remarcar, limpar
+    $agenda = 1 + 4 + 10 + 1 + 1 + 1 + 1;             // marcar, 4 repetições, 10 períodos de consulta, próximo, desmarcar, remarcar, limpar
     $metas = count(jos_tipos_meta()) + 1 + 3;         // 7 metas automáticas + manual, ver, avançar, apagar
     $paineis = count(jos_widgets()) + 5 + 3;          // criar com cada quadro, listar/abrir/pôr/tirar/apagar, anotações (anotar, ler, limpar)
-    $hora = 2;
-    $pc = count(jos_apps()) * 2 + count(jos_sites()) + count(jos_pastas()) + 5 + 3 + 3 + 4 + 2 * 4 + 3 + 2 + 3; // abrir/fechar, sites, pastas, som, brilho, tela, energia, conexões, música, pesquisa/notificação, estado/parear/desparear
-    return $agenda + $metas + $paineis + $hora + $pc;
+    $hora = 2 + 3;                                    // liga/desliga a hora; timer em segundos, minutos, horas
+    require_once __DIR__ . '/jarvis_rotinas.php';
+    $rotinas = count(jrot_prontas()) + 3;             // rotinas prontas + criar, listar, apagar
+    return $agenda + $metas + $paineis + $hora + $rotinas + jos_pc_distintos();
 }

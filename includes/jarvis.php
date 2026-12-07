@@ -289,6 +289,8 @@ function jarvis_rotear($norm, $cmdTexto) {
     if ($resp === null) { require_once __DIR__ . '/jarvis_os.php'; if ($r = jarvis_os($norm, $cmdTexto)) { $intencao = !empty($r['seguir']['acao']) ? 'confirmar' : 'poder'; $resp = $r; } }
     // 3) poderes: mexer na plataforma, nele mesmo, abrir telas, atalhos, lembretes (só o dono)
     if ($resp === null && ($r = jarvis_poderes($norm, $cmdTexto))) { $intencao = !empty($r['seguir']['acao']) ? 'confirmar' : 'poder'; $resp = $r; }
+    // 3b) abrir qualquer programa instalado no notebook (depois das telas e clientes do painel)
+    if ($resp === null && ($r = jos_app_cmd($norm))) { $intencao = 'poder'; $resp = $r; }
     // 4) utilitários (contas, porcentagens, conversões, datas, geradores)
     if ($resp === null && ($r = jarvis_utilitarios($norm, $cmdTexto))) { $intencao = 'utilitario'; $resp = $r; }
     // 5) comandos do negócio (o motor de consultas entra no meio, antes dos comandos genéricos)
