@@ -238,7 +238,7 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
   });
   await teste('autorizacao', 'GDSOS: painéis do Jarvis só para o admin; POST sem CSRF não muda; vendedor não mexe na agenda nem no notebook', async () => {
     const cfg = (k) => sql(`SELECT coalesce((SELECT valor FROM configuracoes WHERE chave='${k}'),'')`);
-    sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_agenda','jarvis_paineis','jarvis_metas')");
+    sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_agenda','jarvis_paineis','jarvis_metas','jarvis_rotinas')");
     const anon = await L.request.newContext({ baseURL: BASE, maxRedirects: 0 });
     let r = await anon.get('/admin/jarvis_painel.php'); exigir([302, 401].includes(r.status()), 'sem sessão abriu os painéis: ' + r.status());
     r = await anon.post('/admin/jarvis_painel.php', { form: { acao: 'criar' } }); exigir(cfg('jarvis_paineis') === '', 'sem sessão criou painel');
@@ -249,15 +249,20 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     r = await ad.post('/admin/jarvis_painel.php', { form: { acao: 'criar' }, maxRedirects: 0 }); exigir(cfg('jarvis_paineis') === '', 'admin sem CSRF criou painel');
     r = await ad.post('/admin/jarvis_painel.php', { form: { acao: 'criar' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } }); exigir(r.status() === 419 && cfg('jarvis_paineis') === '', 'admin sem CSRF (ajax) respondeu ' + r.status());
     const v1 = await sessao(FIX.V1.email); const tv = await csrfDe(v1, '/vendedor/jarvis.php');
-    for (const texto of ['marca reunião amanhã às 10', 'crie a meta do ano: 100 clientes', 'cria um painel com a minha agenda', 'desliga o notebook', 'abre o terminal']) {
+    for (const texto of ['marca reunião amanhã às 10', 'crie a meta do ano: 100 clientes', 'cria um painel com a minha agenda', 'desliga o notebook', 'abre o terminal', 'modo trabalho', 'cria a rotina x: abre o terminal', 'digita: oi']) {
       const j = await (await v1.post('/vendedor/jarvis.php', { form: { csrf_token: tv, acao: 'falar', texto }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
-      exigir(!j.pc && !j.abrir?.includes('jarvis_painel'), 'vendedor recebeu comando do dono: ' + texto);
+      exigir(!j.pc && !j.pcs && !j.abrir?.includes('jarvis_painel'), 'vendedor recebeu comando do dono: ' + texto);
     }
-    exigir(cfg('jarvis_agenda') === '' && cfg('jarvis_metas') === '' && cfg('jarvis_paineis') === '', 'vendedor gravou agenda/meta/painel do dono');
+    exigir(cfg('jarvis_agenda') === '' && cfg('jarvis_metas') === '' && cfg('jarvis_paineis') === '' && cfg('jarvis_rotinas') === '', 'vendedor gravou agenda/meta/painel/rotina do dono');
     // desligar o notebook só depois do "sim", e a ação vem do servidor
     const ta = await csrfDe(ad, '/admin/jarvis.php');
     const fa = async (texto) => (await ad.post('/admin/jarvis.php', { form: { csrf_token: ta, acao: 'falar', texto }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
     let j = await fa('desliga o notebook'); exigir(!j.pc && j.seguir, 'desligou sem perguntar');
+    await fa('não');
+    // rotina não aceita passo perigoso (desligar só com "sim", um por vez)
+    j = await fa('cria a rotina perigo: volume em 10 e desliga o notebook'); exigir(!/perigo/.test(cfg('jarvis_rotinas')), 'rotina aceitou desligar o notebook');
+    j = await fa('cria a rotina perigo2: suspender a Empresa A Teste'); exigir(!/perigo2/.test(cfg('jarvis_rotinas')), 'rotina aceitou ação na plataforma');
+    j = await fa('desliga o notebook');
     j = await fa('não'); exigir(!j.pc, '"não" desligou');
     j = await fa('sim'); exigir(!j.pc, '"sim" depois do "não" desligou');
     sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_seguir','jarvis_desfazer')");

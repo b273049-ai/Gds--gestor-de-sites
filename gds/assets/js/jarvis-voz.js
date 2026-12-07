@@ -250,7 +250,7 @@
   // ---------- GDSOS: ponte do notebook (gdsos-ponte, só em 127.0.0.1) ----------
   // O servidor só descreve a ação ({acao, ...}); a ponte confere o token e aceita apenas a lista fechada dela.
   var PONTE = 'http://127.0.0.1:47800';
-  var PC_OK = /^(parear|desparear|status|volume|volume_mais|volume_menos|mudo|brilho|brilho_mais|brilho_menos|print|bloquear|tela_desligar|desligar|reiniciar|suspender|lixeira|wifi|bluetooth|modo_noite|nao_perturbe|midia|pesquisar|abrir|fechar|site|pasta|notificar)$/;
+  var PC_OK = /^(parear|desparear|status|volume|volume_mais|volume_menos|mudo|brilho|brilho_mais|brilho_menos|print|bloquear|tela_desligar|desligar|reiniciar|suspender|lixeira|wifi|bluetooth|modo_noite|nao_perturbe|midia|pesquisar|abrir|fechar|site|pasta|notificar|janela|digitar|copiar|microfone|tema|energia_modo|app_nome|apps_listar)$/;
   function ponte(cmd) {
     if (!cmd || typeof cmd !== 'object' || !PC_OK.test(String(cmd.acao || ''))) return Promise.resolve({ ok: false, texto: 'Comando do notebook desconhecido.' });
     if (cmd.acao === 'desparear') { loc.set('ponte', ''); return Promise.resolve({ ok: true }); }
@@ -281,9 +281,17 @@
   }
   function responder(r, porVoz) {
     paineis(r.cartoes);
+    // rotina: vários comandos do notebook em sequência (um de cada vez, com uma pausa curta)
+    if (Array.isArray(r.pcs) && r.pcs.length && !r.seguir) {
+      var lista = r.pcs.slice(0, 8), erros = [];
+      (function prox(i) {
+        if (i >= lista.length) { if (erros.length) { var m = 'Na rotina, ' + erros.length + ' comando(s) do notebook não funcionaram: ' + erros.join(' ').slice(0, 300); addMsg('jarvis', m, ''); } return; }
+        ponte(lista[i]).then(function (j) { if (j && j.ok === false) erros.push(String(j.texto || '')); setTimeout(function () { prox(i + 1); }, 350); });
+      })(0);
+    }
     // comando do notebook: executa na ponte local; status e pareamento falam o que a ponte respondeu
     if (r.pc && typeof r.pc === 'object' && !r.seguir) {
-      var cmd = r.pc, espera = cmd.acao === 'status' || cmd.acao === 'parear';
+      var cmd = r.pc, espera = /^(status|parear|app_nome|apps_listar)$/.test(cmd.acao);
       var feito = ponte(cmd);
       if (espera) {
         feito.then(function (j) {

@@ -25,6 +25,14 @@ Se o código passar de 5 minutos, gere outro: `gdsos-ponte parear`.
 - "como está o notebook?" (bateria, memória, disco, temperatura)
 - "desliga o notebook", "reinicia o notebook", "esvazia a lixeira" — **sempre pergunta antes**
 - "fecha o terminal", "mostra uma notificação: reunião em 10 minutos"
+- **Qualquer programa instalado**: "abre o GIMP", "abre o OBS", "quais programas eu tenho?"
+- **Janelas e abas**: "mostra a área de trabalho", "troca de janela", "maximiza", "tela cheia", "nova aba",
+  "fecha a aba", "recarrega a página", "aumenta o zoom", "rola para baixo" (precisa do `xdotool`, sessão Xorg)
+- **Ditado**: "digita bom dia, equipe" (escreve onde o cursor estiver) · "copia: chave pix 123" (área de transferência)
+- "muta o microfone", "tema escuro", "modo economia", "modo desempenho"
+- **Rotinas** (uma frase, várias ações): "modo trabalho", "modo foco", "modo reunião", "modo apresentação",
+  "modo descanso", "modo fim do dia" — ou crie a sua: "cria a rotina chegada: abre o whatsapp, volume em 40 e
+  minha agenda". Rotina não aceita desligar, apagar nem mexer em clientes.
 
 ## Segurança
 - Escuta **só em 127.0.0.1** (nada de fora do notebook alcança).

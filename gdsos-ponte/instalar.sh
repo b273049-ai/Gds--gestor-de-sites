@@ -17,8 +17,8 @@ NoDisplay=true
 DESK
 # programas que dão mais poderes ao Jarvis (opcionais; pergunta a senha do sudo)
 if command -v apt-get >/dev/null && [ "${1:-}" != "--sem-extras" ]; then
-  echo "Instalando ajudantes (brilho, música, print, notificações)…"
-  sudo apt-get install -y brightnessctl playerctl gnome-screenshot libnotify-bin >/dev/null || echo "Aviso: não instalei os extras; o resto funciona."
+  echo "Instalando ajudantes (brilho, música, print, notificações, janelas, ditado)…"
+  sudo apt-get install -y brightnessctl playerctl gnome-screenshot libnotify-bin xdotool xclip >/dev/null || echo "Aviso: não instalei os extras; o resto funciona."
 fi
 pkill -f "$HOME/.local/bin/gdsos-ponte" 2>/dev/null || true
 nohup "$HOME/.local/bin/gdsos-ponte" >/dev/null 2>&1 &
