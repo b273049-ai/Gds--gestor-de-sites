@@ -213,13 +213,13 @@
     return fetch('jarvis.php', { method: 'POST', body: fd, headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' } })
       .then(function (r) { return r.json(); }).catch(function () { return { ok: false, erro: 'Perdi a conexão com o servidor. Tente de novo.' }; });
   }
-  function enviar(texto, porVoz) {
+  function enviar(texto, porVoz, chamado) {
     texto = String(texto || '').trim(); if (!texto || ocupado) return;
     pararOuvir(true); calar(); ocupado = true; ultimaPorVoz = !!porVoz;
     $('jvzAcao').hidden = true; pendente = null;
     $('jvzVoce').textContent = texto; legenda.textContent = ''; $('jvzTexto').value = '';
     addMsg('dono', texto); setEstado('pensando');
-    post({ acao: 'falar', texto: texto, voz: porVoz ? '1' : '0' }).then(function (r) {
+    post({ acao: 'falar', texto: texto, voz: porVoz ? '1' : '0', chamado: chamado ? '1' : '0' }).then(function (r) {
       ocupado = false;
       if (!r.ok) { setEstado('parado'); responder({ texto: r.erro || 'Algo deu errado.', fala: r.erro || 'Algo deu errado.' }, false); return; }
       addMsg('jarvis', r.texto, r.fonte, r.cartoes);
@@ -232,6 +232,7 @@
     if (typeof c.velocidade === 'number') CFG.velocidade = Math.max(0.5, Math.min(2, c.velocidade));
     if (typeof c.tom === 'number') CFG.tom = Math.max(0.5, Math.min(1.5, c.tom));
     if (typeof c.voz_sempre === 'boolean') CFG.voz_sempre = c.voz_sempre;
+    if (typeof c.hora_chamar === 'boolean') CFG.hora_chamar = c.hora_chamar;
     if (typeof c.voz === 'boolean') definirVoz(c.voz && temFala);
     if (typeof c.nome === 'string' && c.nome.trim()) {
       CFG.nome = c.nome.trim().slice(0, 30); nomeNorm = normalizar(CFG.nome);
@@ -239,6 +240,34 @@
       var tit = $('jvzNome'); if (tit) tit.textContent = CFG.nome;
     }
   }
+  // "São 14h32, senhor." — dito quando ele é chamado só pelo nome
+  function horaFalada() {
+    var d = new Date(), h = d.getHours(), m = d.getMinutes(), mm = m ? (m < 10 ? '0' + m : '' + m) : '';
+    var t = h === 0 ? (m ? 'Meia-noite e ' + m : 'Meia-noite') : (h === 12 && !m ? 'Meio-dia' : (h === 1 ? 'É 1h' : 'São ' + h + 'h') + mm);
+    return t + ', ' + CFG.tratamento + '.';
+  }
+
+  // ---------- GDSOS: ponte do notebook (gdsos-ponte, só em 127.0.0.1) ----------
+  // O servidor só descreve a ação ({acao, ...}); a ponte confere o token e aceita apenas a lista fechada dela.
+  var PONTE = 'http://127.0.0.1:47800';
+  var PC_OK = /^(parear|desparear|status|volume|volume_mais|volume_menos|mudo|brilho|brilho_mais|brilho_menos|print|bloquear|tela_desligar|desligar|reiniciar|suspender|lixeira|wifi|bluetooth|modo_noite|nao_perturbe|midia|pesquisar|abrir|fechar|site|pasta|notificar)$/;
+  function ponte(cmd) {
+    if (!cmd || typeof cmd !== 'object' || !PC_OK.test(String(cmd.acao || ''))) return Promise.resolve({ ok: false, texto: 'Comando do notebook desconhecido.' });
+    if (cmd.acao === 'desparear') { loc.set('ponte', ''); return Promise.resolve({ ok: true }); }
+    var token = loc.get('ponte', '');
+    if (cmd.acao !== 'parear' && !token) return Promise.resolve({ ok: false, texto: 'O notebook ainda não está pareado. No terminal do notebook rode "gdsos-ponte parear" e me diga o código.' });
+    var ctl = 'AbortController' in window ? new AbortController() : null, to = ctl ? setTimeout(function () { ctl.abort(); }, 8000) : 0;
+    return fetch(PONTE + '/acao', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }, body: JSON.stringify(cmd), signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { return r.json().catch(function () { return { ok: false }; }).then(function (j) { if (r.status === 401) { loc.set('ponte', ''); j = { ok: false, texto: 'O notebook não reconheceu este navegador. Pareie de novo.' }; } return j; }); })
+      .then(function (j) {
+        clearTimeout(to);
+        if (cmd.acao === 'parear' && j && j.ok && typeof j.token === 'string' && /^[a-f0-9]{32,128}$/.test(j.token)) loc.set('ponte', j.token);
+        return j && typeof j === 'object' ? j : { ok: false };
+      })
+      .catch(function () { clearTimeout(to); return { ok: false, texto: 'Não achei a ponte do notebook. Ela só funciona com o Jarvis aberto no próprio notebook, com o gdsos-ponte ligado.' }; });
+  }
+  window.gdsPonte = ponte; // usado pelo painel montado por voz (quadro "Notebook")
+
   var timers = [];
   function agendarLembrete(t) {
     var seg = +t.segundos; if (!(seg > 0) || seg > 3 * 3600 || timers.length >= 10) return;
@@ -252,6 +281,22 @@
   }
   function responder(r, porVoz) {
     paineis(r.cartoes);
+    // comando do notebook: executa na ponte local; status e pareamento falam o que a ponte respondeu
+    if (r.pc && typeof r.pc === 'object' && !r.seguir) {
+      var cmd = r.pc, espera = cmd.acao === 'status' || cmd.acao === 'parear';
+      var feito = ponte(cmd);
+      if (espera) {
+        feito.then(function (j) {
+          var txt = String((j && j.texto) || (j && j.ok ? 'Feito.' : 'O notebook não respondeu.')).slice(0, 600);
+          addMsg('jarvis', txt, '');
+          responder(Object.assign({}, r, { pc: null, texto: txt, fala: txt, legenda: txt }), porVoz);
+        });
+        legenda.textContent = r.texto || ''; return;
+      }
+      feito.then(function (j) {
+        if (j && j.ok === false) { var txt = String(j.texto || 'O notebook não conseguiu fazer isso.').slice(0, 400); addMsg('jarvis', txt, ''); if (!ocupado) { calar(); falar(txt, function () { vigiar(); }); } }
+      });
+    }
     if (r.controle === 'silenciar') { calar(); legenda.textContent = r.texto || ''; return; }
     if (r.controle === 'recarregar_cfg') aplicarCfg(r.cfg);
     if (r.controle === 'voz_ligar') definirVoz(temFala);
@@ -349,9 +394,11 @@
         var t = melhorAlt(e.results[i]), n = normalizar(t), ach = acharNome(n);
         if (!ach) continue;
         var resto = t.slice(ach[0] + ach[1]).replace(/^[\s,.!?]+/, '');
-        if (e.results[i].isFinal && resto.length >= 3) { pararOuvir(true); som('ok'); enviar(resto, true); return; }
+        if (e.results[i].isFinal && resto.length >= 3) { pararOuvir(true); som('ok'); enviar(resto, true, true); return; }
         if (!e.results[i].isFinal) continue;
-        pararOuvir(true); som('on'); ouvir(); return;
+        pararOuvir(true); som('on');
+        if (CFG.hora_chamar && vozLigada) { var hh = horaFalada(); legenda.textContent = hh; falar(hh, function () { ouvir(); }); } else ouvir();
+        return;
       }
     };
     r.onerror = function (e) { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') definirAcordar(false); };

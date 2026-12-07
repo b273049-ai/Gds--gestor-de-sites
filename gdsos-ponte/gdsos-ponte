@@ -1,0 +1,493 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+GDSOS · ponte do notebook para o Jarvis (sitegestor.com)
+
+O Jarvis roda no navegador (Admin → Jarvis). Quando o dono pede "abre o navegador", "volume em 40",
+"tira um print"…, o servidor do GDS só DESCREVE a ação; o navegador do próprio notebook manda essa
+descrição para esta ponte, que escuta SOMENTE em 127.0.0.1 (nada de fora do notebook alcança a porta).
+
+Segurança:
+  • só aceita pedidos vindos da página do GDS (cabeçalho Origin na lista ORIGENS);
+  • exige o token do pareamento (o navegador recebe o token uma vez, ao dizer o código de 6 números
+    que "gdsos-ponte parear" mostra no terminal; aqui fica guardado só o hash do token);
+  • executa apenas uma LISTA FECHADA de ações, sempre com argumentos fixos (sem shell, sem comando livre);
+  • desligar, reiniciar e esvaziar a lixeira só com "confirmado" (o Jarvis pergunta antes).
+
+Uso:
+  gdsos-ponte              liga a ponte (o instalador já deixa ela abrindo sozinha no login)
+  gdsos-ponte parear       mostra um código de 6 números (vale 5 minutos)
+  gdsos-ponte desparear    esquece todos os navegadores pareados
+  gdsos-ponte estado       mostra se está pareada e a porta
+
+Só usa a biblioteca padrão do Python 3.
+"""
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+VERSAO = "1.0.0"
+PORTA = int(os.environ.get("GDSOS_PORTA", "47800"))
+SIMULAR = os.environ.get("GDSOS_SIMULAR") == "1"  # testes: não executa nada, só diz o que faria
+ORIGENS = {"https://sitegestor.com", "https://www.sitegestor.com"}
+ORIGENS |= {o.strip().rstrip("/") for o in os.environ.get("GDSOS_ORIGENS", "").split(",") if o.strip()}
+PASTA = os.environ.get("GDSOS_PASTA") or os.path.join(os.path.expanduser("~"), ".config", "gdsos-ponte")
+ARQ = os.path.join(PASTA, "estado.json")
+MAX_CORPO = 4096
+
+
+# ---------------- estado (pareamento) ----------------
+def ler_estado():
+    try:
+        with open(ARQ, "r", encoding="utf-8") as f:
+            e = json.load(f)
+            return e if isinstance(e, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def gravar_estado(e):
+    os.makedirs(PASTA, mode=0o700, exist_ok=True)
+    tmp = ARQ + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(e, f)
+    os.replace(tmp, ARQ)
+
+
+def h(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def token_valido(token):
+    if not token or not re.fullmatch(r"[a-f0-9]{64}", token):
+        return False
+    hh = h(token)
+    return any(hmac.compare_digest(hh, x) for x in ler_estado().get("tokens", []))
+
+
+# ---------------- execução segura ----------------
+def tem(prog):
+    return shutil.which(prog) is not None
+
+
+def rodar(*cmd, esperar=True):
+    """Roda um comando com argumentos fixos (lista), sem shell. Devolve True se deu certo."""
+    if SIMULAR:
+        rodar.ultimos.append(list(cmd))
+        return True
+    if not tem(cmd[0]):
+        return False
+    try:
+        if esperar:
+            return subprocess.run(list(cmd), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15).returncode == 0
+        subprocess.Popen(list(cmd), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+rodar.ultimos = []
+
+
+def primeiro(*opcoes, esperar=True):
+    """Tenta cada comando até um funcionar (cada sistema tem programas diferentes)."""
+    for cmd in opcoes:
+        if SIMULAR or tem(cmd[0]):
+            if rodar(*cmd, esperar=esperar):
+                return True
+    return False
+
+
+def saida(*cmd):
+    if not tem(cmd[0]):
+        return ""
+    try:
+        return subprocess.run(list(cmd), capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def pasta_usuario(chave):
+    home = os.path.expanduser("~")
+    xdg = {"downloads": "DOWNLOAD", "documentos": "DOCUMENTS", "imagens": "PICTURES", "musicas": "MUSIC",
+           "videos": "VIDEOS", "area_de_trabalho": "DESKTOP"}
+    if chave == "pessoal":
+        return home
+    if chave == "prints":
+        return pasta_prints()
+    if chave in xdg:
+        p = saida("xdg-user-dir", xdg[chave])
+        return p if p and os.path.isdir(p) else home
+    return None
+
+
+def pasta_prints():
+    base = saida("xdg-user-dir", "PICTURES") or os.path.join(os.path.expanduser("~"), "Imagens")
+    p = os.path.join(base, "Prints")
+    if not SIMULAR:
+        os.makedirs(p, exist_ok=True)
+    return p
+
+
+APPS = {  # chave falada → programas possíveis (o primeiro que existir)
+    "navegador": [["xdg-open", "about:blank"]],
+    "arquivos": [["nautilus", "--new-window"], ["nemo"], ["thunar"], ["dolphin"], ["pcmanfm"]],
+    "terminal": [["gnome-terminal"], ["kgx"], ["konsole"], ["xfce4-terminal"], ["tilix"], ["x-terminal-emulator"]],
+    "calculadora": [["gnome-calculator"], ["kcalc"], ["galculator"], ["mate-calc"]],
+    "editor": [["gnome-text-editor"], ["gedit"], ["mousepad"], ["kate"], ["xed"]],
+    "configuracoes": [["gnome-control-center"], ["systemsettings"], ["xfce4-settings-manager"], ["cinnamon-settings"]],
+    "loja": [["gnome-software"], ["plasma-discover"], ["mintinstall"], ["pamac-manager"]],
+    "musica": [["rhythmbox"], ["spotify"], ["lollypop"], ["elisa"]],
+    "videos": [["celluloid"], ["vlc"], ["totem"], ["mpv", "--player-operation-mode=pseudo-gui"]],
+    "monitor": [["gnome-system-monitor"], ["plasma-systemmonitor"], ["xfce4-taskmanager"]],
+    "camera": [["snapshot"], ["cheese"], ["kamoso"], ["guvcview"]],
+    "texto": [["libreoffice", "--writer"]],
+    "planilha": [["libreoffice", "--calc"]],
+}
+PROCESSOS = {  # para "fechar": nomes de processo exatos (pkill -x)
+    "navegador": ["firefox", "chrome", "chromium", "brave", "google-chrome"],
+    "arquivos": ["nautilus", "nemo", "thunar", "dolphin", "pcmanfm"],
+    "terminal": ["gnome-terminal-server", "kgx", "konsole", "xfce4-terminal", "tilix"],
+    "calculadora": ["gnome-calculator", "kcalc", "galculator", "mate-calc"],
+    "editor": ["gnome-text-editor", "gedit", "mousepad", "kate", "xed"],
+    "configuracoes": ["gnome-control-center", "systemsettings"],
+    "loja": ["gnome-software", "plasma-discover", "mintinstall"],
+    "musica": ["rhythmbox", "spotify", "lollypop", "elisa"],
+    "videos": ["celluloid", "vlc", "totem", "mpv"],
+    "monitor": ["gnome-system-monitor", "plasma-systemmonitor"],
+    "camera": ["snapshot", "cheese", "kamoso", "guvcview"],
+    "texto": ["soffice.bin"],
+    "planilha": ["soffice.bin"],
+}
+
+
+def num(v, mn, mx):
+    try:
+        return max(mn, min(mx, int(v)))
+    except (TypeError, ValueError):
+        return None
+
+
+def ligar(c):
+    return c.get("ligar") is True
+
+
+# ---------------- estado do notebook ----------------
+def ler(caminho):
+    try:
+        with open(caminho, "r", encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def status():
+    d = {}
+    falas = []
+    # bateria
+    for b in sorted(os.listdir("/sys/class/power_supply")) if os.path.isdir("/sys/class/power_supply") else []:
+        base = "/sys/class/power_supply/" + b
+        if ler(base + "/type") == "Battery" and ler(base + "/capacity"):
+            cap = ler(base + "/capacity")
+            st = {"Charging": "carregando", "Discharging": "na bateria", "Full": "carregada", "Not charging": "na tomada"}.get(ler(base + "/status"), "")
+            d["Bateria"] = cap + "%" + (" · " + st if st else "")
+            falas.append("bateria em " + cap + "%" + (", " + st if st else ""))
+            break
+    # memória
+    mem = {}
+    for linha in ler("/proc/meminfo").splitlines():
+        p = linha.split()
+        if len(p) >= 2:
+            mem[p[0].rstrip(":")] = int(p[1])
+    if mem.get("MemTotal"):
+        usado = 100 - round(mem.get("MemAvailable", 0) * 100 / mem["MemTotal"])
+        d["Memória"] = f"{usado}% em uso de {round(mem['MemTotal'] / 1048576, 1)} GB"
+        falas.append(f"memória {usado}% em uso")
+    # disco
+    try:
+        du = shutil.disk_usage(os.path.expanduser("~"))
+        livre = du.free / 1e9
+        d["Disco"] = f"{livre:.0f} GB livres de {du.total / 1e9:.0f} GB"
+        falas.append(f"{livre:.0f} gigas livres no disco")
+    except OSError:
+        pass
+    # processador e temperatura
+    la = ler("/proc/loadavg").split()
+    if la:
+        nucleos = os.cpu_count() or 1
+        carga = min(100, round(float(la[0]) * 100 / nucleos))
+        d["Processador"] = f"{carga}% de carga ({nucleos} núcleos)"
+    temps = []
+    if os.path.isdir("/sys/class/thermal"):
+        for z in os.listdir("/sys/class/thermal"):
+            t = ler(f"/sys/class/thermal/{z}/temp")
+            if t.isdigit() and 10000 < int(t) < 120000:
+                temps.append(int(t) / 1000)
+    if temps:
+        d["Temperatura"] = f"{max(temps):.0f} °C"
+        if max(temps) >= 80:
+            falas.append(f"temperatura alta, {max(temps):.0f} graus")
+    # rede
+    wifi = saida("nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi")
+    rede = next((l.split(":", 1)[1] for l in wifi.splitlines() if l.startswith("yes:")), "")
+    if rede:
+        d["Wi-Fi"] = rede
+    # tempo ligado
+    up = ler("/proc/uptime").split()
+    if up:
+        s = int(float(up[0]))
+        d["Ligado há"] = (f"{s // 86400} dia(s) " if s >= 86400 else "") + f"{s % 86400 // 3600}h{s % 3600 // 60:02d}"
+    d["Sistema"] = socket.gethostname()
+    texto = "Notebook: " + (", ".join(falas) if falas else "tudo certo") + "."
+    return {"ok": True, "texto": texto[0].upper() + texto[1:], "dados": d}
+
+
+# ---------------- ações (lista fechada) ----------------
+def executar(c):
+    a = str(c.get("acao", ""))
+    ok = lambda t=None: {"ok": True, "texto": t} if t else {"ok": True}
+    falha = lambda t: {"ok": False, "texto": t}
+
+    if a == "status":
+        return status()
+    if a in ("volume", "volume_mais", "volume_menos", "mudo"):
+        if a == "volume":
+            v = num(c.get("valor"), 0, 100)
+            if v is None:
+                return falha("Volume inválido.")
+            r = primeiro(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{v / 100:.2f}"], ["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{v}%"], ["amixer", "-q", "sset", "Master", f"{v}%"])
+        elif a == "mudo":
+            s = "1" if ligar(c) else "0"
+            r = primeiro(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", s], ["pactl", "set-sink-mute", "@DEFAULT_SINK@", s], ["amixer", "-q", "sset", "Master", "mute" if ligar(c) else "unmute"])
+        else:
+            mais = a == "volume_mais"
+            r = primeiro(["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "10%+" if mais else "10%-"], ["pactl", "set-sink-volume", "@DEFAULT_SINK@", "+10%" if mais else "-10%"], ["amixer", "-q", "sset", "Master", "10%+" if mais else "10%-"])
+        return ok() if r else falha("Não consegui mexer no som deste notebook.")
+    if a in ("brilho", "brilho_mais", "brilho_menos"):
+        arg = (f"{num(c.get('valor'), 5, 100)}%" if a == "brilho" else ("+10%" if a == "brilho_mais" else "10%-"))
+        if arg == "None%":
+            return falha("Brilho inválido.")
+        return ok() if primeiro(["brightnessctl", "-q", "set", arg]) else falha("Não consegui mudar o brilho. Instale o brightnessctl: sudo apt install brightnessctl")
+    if a == "print":
+        arq = os.path.join(pasta_prints(), time.strftime("print-%Y-%m-%d-%H%M%S.png"))
+        r = primeiro(["gnome-screenshot", "-f", arq], ["grim", arq], ["spectacle", "-b", "-n", "-o", arq], ["scrot", arq], ["import", "-window", "root", arq])
+        return ok() if r else falha("Não achei um programa de print. Instale o gnome-screenshot.")
+    if a == "bloquear":
+        return ok() if primeiro(["loginctl", "lock-session"], ["xdg-screensaver", "lock"], ["dm-tool", "lock"]) else falha("Não consegui bloquear a tela.")
+    if a == "tela_desligar":
+        return ok() if primeiro(["xset", "dpms", "force", "off"], ["busctl", "--user", "call", "org.gnome.ScreenSaver", "/org/gnome/ScreenSaver", "org.gnome.ScreenSaver", "SetActive", "b", "true"]) else falha("Não consegui desligar a tela.")
+    if a in ("desligar", "reiniciar", "lixeira"):
+        if c.get("confirmado") is not True:
+            return falha("Essa ação precisa de confirmação.")
+        if a == "lixeira":
+            return ok() if primeiro(["gio", "trash", "--empty"]) else falha("Não consegui esvaziar a lixeira.")
+        r = primeiro(["systemctl", "poweroff" if a == "desligar" else "reboot"], ["loginctl", "poweroff" if a == "desligar" else "reboot"], esperar=False)
+        return ok() if r else falha("O sistema não deixou " + ("desligar." if a == "desligar" else "reiniciar."))
+    if a == "suspender":
+        return ok() if primeiro(["systemctl", "suspend"], ["loginctl", "suspend"], esperar=False) else falha("O sistema não deixou suspender.")
+    if a == "wifi":
+        return ok() if primeiro(["nmcli", "radio", "wifi", "on" if ligar(c) else "off"]) else falha("Não consegui mexer no Wi-Fi.")
+    if a == "bluetooth":
+        return ok() if primeiro(["bluetoothctl", "power", "on" if ligar(c) else "off"], ["rfkill", "unblock" if ligar(c) else "block", "bluetooth"]) else falha("Não consegui mexer no Bluetooth.")
+    if a == "modo_noite":
+        return ok() if primeiro(["gsettings", "set", "org.gnome.settings-daemon.plugins.color", "night-light-enabled", "true" if ligar(c) else "false"]) else falha("O modo noite só funciona no GNOME.")
+    if a == "nao_perturbe":
+        return ok() if primeiro(["gsettings", "set", "org.gnome.desktop.notifications", "show-banners", "false" if ligar(c) else "true"]) else falha("O não perturbe só funciona no GNOME.")
+    if a == "midia":
+        op = {"tocar_pausar": "play-pause", "proxima": "next", "anterior": "previous"}.get(str(c.get("op")))
+        if not op:
+            return falha("Comando de música inválido.")
+        return ok() if primeiro(["playerctl", op]) else falha("Nenhum player tocando, ou falta o playerctl (sudo apt install playerctl).")
+    if a == "pesquisar":
+        q = str(c.get("texto", "")).strip()[:120]
+        if not q:
+            return falha("Pesquisar o quê?")
+        return ok() if primeiro(["xdg-open", "https://www.google.com/search?q=" + urllib.parse.quote_plus(q)], esperar=False) else falha("Não consegui abrir o navegador.")
+    if a == "site":
+        url = str(c.get("url", ""))
+        if not re.fullmatch(r"https://[a-z0-9.-]+\.[a-z]{2,}(/[A-Za-z0-9/._~%-]*)?", url) or len(url) > 300:
+            return falha("Endereço não permitido.")
+        return ok() if primeiro(["xdg-open", url], esperar=False) else falha("Não consegui abrir o navegador.")
+    if a == "pasta":
+        p = pasta_usuario(str(c.get("pasta", "")))
+        if not p:
+            return falha("Pasta desconhecida.")
+        return ok() if primeiro(["xdg-open", p], esperar=False) else falha("Não consegui abrir a pasta.")
+    if a == "abrir":
+        app = str(c.get("app", ""))
+        if app not in APPS:
+            return falha("Não conheço esse programa.")
+        return ok() if primeiro(*APPS[app], esperar=False) else falha("Esse programa não está instalado no notebook.")
+    if a == "fechar":
+        app = str(c.get("app", ""))
+        if app not in PROCESSOS:
+            return falha("Não conheço esse programa.")
+        r = False
+        for nome in PROCESSOS[app]:
+            r = rodar("pkill", "-x", nome) or r
+        return ok() if r else falha("Esse programa não estava aberto.")
+    if a == "notificar":
+        t = str(c.get("texto", "")).strip()[:140]
+        return ok() if t and primeiro(["notify-send", "Jarvis", t]) else falha("Não consegui mostrar a notificação.")
+    return None  # ação desconhecida
+
+
+# ---------------- servidor HTTP (só 127.0.0.1) ----------------
+class Ponte(BaseHTTPRequestHandler):
+    server_version = "gdsos-ponte/" + VERSAO
+    sys_version = ""
+
+    def log_message(self, fmt, *args):  # sem log de corpo nem de token
+        if os.environ.get("GDSOS_LOG") == "1":
+            sys.stderr.write("%s %s\n" % (time.strftime("%H:%M:%S"), fmt % args))
+
+    def _origem(self):
+        o = (self.headers.get("Origin") or "").rstrip("/")
+        return o if o in ORIGENS else None
+
+    def _cors(self, origem):
+        if origem:
+            self.send_header("Access-Control-Allow-Origin", origem)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+            self.send_header("Access-Control-Allow-Private-Network", "true")
+            self.send_header("Access-Control-Max-Age", "600")
+
+    def _json(self, cod, dados, origem=None):
+        corpo = json.dumps(dados, ensure_ascii=False).encode()
+        self.send_response(cod)
+        self._cors(origem)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(corpo)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(corpo)
+
+    def _host_ok(self):  # contra DNS rebinding: só aceita Host 127.0.0.1/localhost
+        host = (self.headers.get("Host") or "").split(":")[0]
+        return host in ("127.0.0.1", "localhost")
+
+    def do_OPTIONS(self):
+        origem = self._origem()
+        if not origem or not self._host_ok():
+            self.send_response(403)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self.send_response(204)
+        self._cors(origem)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self):
+        if self.path == "/saude" and self._host_ok():
+            return self._json(200, {"ok": True, "versao": VERSAO}, self._origem())
+        self._json(404, {"ok": False})
+
+    def do_POST(self):
+        origem = self._origem()
+        if not self._host_ok():
+            return self._json(403, {"ok": False, "texto": "Host não permitido."})
+        if not origem:
+            return self._json(403, {"ok": False, "texto": "Origem não permitida."})
+        if self.path != "/acao":
+            return self._json(404, {"ok": False}, origem)
+        try:
+            tam = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            tam = -1
+        if tam <= 0 or tam > MAX_CORPO:
+            return self._json(413 if tam > MAX_CORPO else 400, {"ok": False, "texto": "Pedido inválido."}, origem)
+        try:
+            c = json.loads(self.rfile.read(tam).decode("utf-8"))
+            assert isinstance(c, dict)
+        except (ValueError, AssertionError, UnicodeDecodeError):
+            return self._json(400, {"ok": False, "texto": "Pedido inválido."}, origem)
+
+        if c.get("acao") == "parear":
+            return self._json(*parear(str(c.get("codigo", ""))), origem)
+
+        auth = self.headers.get("Authorization") or ""
+        token = auth[7:].strip() if auth.startswith("Bearer ") else ""
+        if not token_valido(token):
+            return self._json(401, {"ok": False, "texto": "Navegador não pareado."}, origem)
+        try:
+            r = executar(c)
+        except Exception:  # nunca devolve detalhe técnico
+            r = {"ok": False, "texto": "O notebook não conseguiu fazer isso."}
+        if r is None:
+            return self._json(400, {"ok": False, "texto": "Ação desconhecida."}, origem)
+        if SIMULAR:
+            r["simulado"] = rodar.ultimos[-3:]
+            rodar.ultimos.clear()
+        self._json(200, r, origem)
+
+
+def parear(codigo):
+    e = ler_estado()
+    p = e.get("pareando") or {}
+    if not p or time.time() > p.get("ate", 0):
+        return 400, {"ok": False, "texto": "Não há código ativo. No notebook, rode: gdsos-ponte parear"}
+    if p.get("erros", 0) >= 5:
+        e.pop("pareando", None)
+        gravar_estado(e)
+        return 429, {"ok": False, "texto": "Código errado muitas vezes. Gere outro com: gdsos-ponte parear"}
+    if not re.fullmatch(r"\d{6}", codigo) or not hmac.compare_digest(h(codigo), p.get("hash", "")):
+        p["erros"] = p.get("erros", 0) + 1
+        e["pareando"] = p
+        gravar_estado(e)
+        return 403, {"ok": False, "texto": "Código errado. Confira o número no terminal do notebook."}
+    token = secrets.token_hex(32)
+    e.pop("pareando", None)
+    e["tokens"] = (e.get("tokens", []) + [h(token)])[-5:]
+    gravar_estado(e)
+    return 200, {"ok": True, "token": token, "texto": "Notebook pareado. Agora eu controlo este computador pela voz."}
+
+
+def cmd_parear():
+    codigo = f"{secrets.randbelow(1000000):06d}"
+    e = ler_estado()
+    e["pareando"] = {"hash": h(codigo), "ate": time.time() + 300, "erros": 0}
+    gravar_estado(e)
+    print("\n  Código de pareamento do GDSOS:  " + codigo[:3] + " " + codigo[3:])
+    print("  Diga ao Jarvis: \"parear notebook " + codigo + "\"  (vale 5 minutos)\n")
+
+
+def main():
+    arg = sys.argv[1] if len(sys.argv) > 1 else ""
+    if arg == "parear":
+        return cmd_parear()
+    if arg == "desparear":
+        e = ler_estado()
+        e["tokens"] = []
+        e.pop("pareando", None)
+        gravar_estado(e)
+        return print("Pronto: nenhum navegador está mais pareado.")
+    if arg == "estado":
+        e = ler_estado()
+        return print(f"gdsos-ponte {VERSAO} · porta {PORTA} · navegadores pareados: {len(e.get('tokens', []))}")
+    if arg in ("-h", "--help", "ajuda"):
+        return print(__doc__)
+    srv = ThreadingHTTPServer(("127.0.0.1", PORTA), Ponte)
+    print(f"gdsos-ponte {VERSAO} ouvindo em 127.0.0.1:{PORTA}" + (" (SIMULAÇÃO)" if SIMULAR else ""), flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

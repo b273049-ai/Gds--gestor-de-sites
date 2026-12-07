@@ -630,6 +630,9 @@ function jp_executar($a, $guardarDesfazer = true) {
     $t = jp_t(); $tipo = (string)($a['tipo'] ?? ''); $id = (int)($a['id'] ?? 0);
     try {
         switch ($tipo) {
+            case 'os':
+                require_once __DIR__ . '/jarvis_os.php';
+                return jos_executar($a);
             case 'empresa_status':
                 $st = (string)$a['status'];
                 if (!in_array($st, ['ativo', 'suspenso', 'cancelado', 'pendente'], true)) break;

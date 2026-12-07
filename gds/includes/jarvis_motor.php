@@ -339,6 +339,7 @@ function jm_contar() {
 // Cada grupo informa quantas capacidades DISTINTAS tem (resultado diferente para cada uma) e exemplos para falar.
 function jarvis_catalogo() {
     require_once __DIR__ . '/jarvis_poderes.php';
+    require_once __DIR__ . '/jarvis_os.php';
     require_once __DIR__ . '/jarvis_util.php';
     $c = jm_contar(); $u = ju_contar();
     $acoes = [
@@ -365,6 +366,8 @@ function jarvis_catalogo() {
         ['Datas, feriados e datas comerciais', $u['datas'] + 9, 'Dia da semana, dias que faltam, daqui a / há N dias, feriados móveis (Páscoa, Carnaval, Corpus Christi), datas comerciais.', ['Quantos dias faltam para o Natal?', 'Quando é o Carnaval?', 'Próximo feriado', 'Datas comerciais deste ano', 'Que dia cai 25/12?', 'Que dia vai ser daqui a 45 dias?']],
         ['Contas e finanças', 12, 'Calculadora, porcentagem, desconto, acréscimo, variação, parcelas com juros, juros compostos, margem, markup, raiz, metas de venda da plataforma.', ['Quanto é 15% de 300?', '89,90 com 10% de desconto', '1000 em 12x com 2% ao mês', 'Preço para margem de 30% com custo 50', 'Quantos sites preciso vender para ganhar 10 mil?', '(250 + 80) * 3']],
         ['Geradores e texto', 7, 'Senha forte, sorteio, dado, cara ou coroa, escolher entre opções, contar texto, link de WhatsApp, validar CPF/CNPJ.', ['Gera uma senha forte', 'Sorteia um número de 1 a 100', 'Escolhe entre pizza, sushi ou hambúrguer', 'Gera um link de WhatsApp para 11999998888', 'Valida o CPF 529.982.247-25']],
+        ['GDSOS: agenda, metas, painéis e o notebook', jos_contar(), 'Agenda do dono (marcar, consultar por dia/semana/mês, próximo, desmarcar, remarcar, aviso 30 min antes), metas do ano com progresso real da plataforma, painéis montados por voz com 11 quadros, anotações, horário ao chamar e o notebook pela ponte local (programas, sites, pastas, som, brilho, print, Wi-Fi, Bluetooth, modo noite, música, energia).',
+            ['Marca reunião com o João amanhã às 15h', 'O que eu tenho hoje?', 'Crie a meta do ano: 100 clientes novos', 'Como estão as metas?', 'Cria um painel agora com a minha agenda', 'Anota comprar cabo HDMI', 'Abre o YouTube', 'Volume em 40', 'Tira um print', 'Como está o notebook?', 'Desliga o notebook']],
         ['Rotinas de negócio que já existiam', count(jarvis_comandos()) - 1 + 11, 'Resumo do dia, dinheiro, cobranças, leads quentes, clientes em risco, radar, roteiros, aprovações, vendas, concorrentes, memória, conversa social.', ['Como estamos?', 'Leads quentes', 'Clientes em risco', 'Radar', 'Roteiro de reels sobre agendamento online', 'Lista do dia', 'Gastei 50 de anúncio']],
     ];
     return ['total' => array_sum(array_column($grupos, 1)), 'grupos' => $grupos, 'acoes' => $acoes, 'proprios' => $proprios];

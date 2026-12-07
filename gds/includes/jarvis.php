@@ -274,7 +274,10 @@ function jarvis_responder($entrada, $porVoz = false) {
     $resp['fala'] = jarvis_fala($resp);
     $resp['legenda'] = jarvis_fala($resp, false);
     $resp['falar'] = ($p['voz'] && ($porVoz || $p['voz_sempre'])) ? $resp['fala'] : '';
-    return ['ok' => true, 'intencao' => $intencao] + $resp;
+    $saida = ['ok' => true, 'intencao' => $intencao] + $resp;
+    // chamado pelo nome ("Jarvis, …"): diz o horário antes, se o dono deixou ligado
+    if (!empty($GLOBALS['jarvis_chamado'])) { require_once __DIR__ . '/jarvis_os.php'; $saida = jos_prefixar_hora($saida); }
+    return $saida;
 }
 
 // Roteador sem IA: devolve [intencao, resposta] ou null. Usado direto e pela camada que entende a intenção.
@@ -282,6 +285,8 @@ function jarvis_rotear($norm, $cmdTexto) {
     $resp = null; $intencao = null;
     // 2) conversa social ("obrigado", "tudo bem?", "tchau"…)
     if ($resp === null && ($r = jarvis_social($norm))) { $intencao = $r['intencao']; unset($r['intencao']); $resp = $r; }
+    // 2b) GDSOS: agenda do dono, metas do ano, painéis por voz, horário e comandos do notebook (só o dono)
+    if ($resp === null) { require_once __DIR__ . '/jarvis_os.php'; if ($r = jarvis_os($norm, $cmdTexto)) { $intencao = !empty($r['seguir']['acao']) ? 'confirmar' : 'poder'; $resp = $r; } }
     // 3) poderes: mexer na plataforma, nele mesmo, abrir telas, atalhos, lembretes (só o dono)
     if ($resp === null && ($r = jarvis_poderes($norm, $cmdTexto))) { $intencao = !empty($r['seguir']['acao']) ? 'confirmar' : 'poder'; $resp = $r; }
     // 4) utilitários (contas, porcentagens, conversões, datas, geradores)

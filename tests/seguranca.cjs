@@ -236,6 +236,32 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     exigir(semCsrf.status() === 419, 'Jarvis do admin sem CSRF respondeu ' + semCsrf.status());
     sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_seguir','jarvis_desfazer')");
   });
+  await teste('autorizacao', 'GDSOS: painéis do Jarvis só para o admin; POST sem CSRF não muda; vendedor não mexe na agenda nem no notebook', async () => {
+    const cfg = (k) => sql(`SELECT coalesce((SELECT valor FROM configuracoes WHERE chave='${k}'),'')`);
+    sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_agenda','jarvis_paineis','jarvis_metas')");
+    const anon = await L.request.newContext({ baseURL: BASE, maxRedirects: 0 });
+    let r = await anon.get('/admin/jarvis_painel.php'); exigir([302, 401].includes(r.status()), 'sem sessão abriu os painéis: ' + r.status());
+    r = await anon.post('/admin/jarvis_painel.php', { form: { acao: 'criar' } }); exigir(cfg('jarvis_paineis') === '', 'sem sessão criou painel');
+    const ea = await sessao(A.email); const tA = await csrfDe(ea, '/empresa/index.php');
+    r = await ea.get('/admin/jarvis_painel.php', { maxRedirects: 0 }); exigir([302, 401, 403].includes(r.status()), 'empresa abriu os painéis: ' + r.status());
+    await ea.post('/admin/jarvis_painel.php', { form: { csrf_token: tA, acao: 'criar' }, maxRedirects: 0 }); exigir(cfg('jarvis_paineis') === '', 'empresa criou painel');
+    const ad = await sessao(FIX.admin.email);
+    r = await ad.post('/admin/jarvis_painel.php', { form: { acao: 'criar' }, maxRedirects: 0 }); exigir(cfg('jarvis_paineis') === '', 'admin sem CSRF criou painel');
+    r = await ad.post('/admin/jarvis_painel.php', { form: { acao: 'criar' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } }); exigir(r.status() === 419 && cfg('jarvis_paineis') === '', 'admin sem CSRF (ajax) respondeu ' + r.status());
+    const v1 = await sessao(FIX.V1.email); const tv = await csrfDe(v1, '/vendedor/jarvis.php');
+    for (const texto of ['marca reunião amanhã às 10', 'crie a meta do ano: 100 clientes', 'cria um painel com a minha agenda', 'desliga o notebook', 'abre o terminal']) {
+      const j = await (await v1.post('/vendedor/jarvis.php', { form: { csrf_token: tv, acao: 'falar', texto }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+      exigir(!j.pc && !j.abrir?.includes('jarvis_painel'), 'vendedor recebeu comando do dono: ' + texto);
+    }
+    exigir(cfg('jarvis_agenda') === '' && cfg('jarvis_metas') === '' && cfg('jarvis_paineis') === '', 'vendedor gravou agenda/meta/painel do dono');
+    // desligar o notebook só depois do "sim", e a ação vem do servidor
+    const ta = await csrfDe(ad, '/admin/jarvis.php');
+    const fa = async (texto) => (await ad.post('/admin/jarvis.php', { form: { csrf_token: ta, acao: 'falar', texto }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+    let j = await fa('desliga o notebook'); exigir(!j.pc && j.seguir, 'desligou sem perguntar');
+    j = await fa('não'); exigir(!j.pc, '"não" desligou');
+    j = await fa('sim'); exigir(!j.pc, '"sim" depois do "não" desligou');
+    sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_seguir','jarvis_desfazer')");
+  });
   await teste('multi-tenant', 'regras de preço no servidor: criação abaixo da mínima ou plano abaixo do mínimo não viram venda', async () => {
     const v1 = await sessao(FIX.V1.email); const t = await csrfDe(v1, '/vendedor/leads.php'); const l = FIX.V1.lead2_id;
     const barato = sql("SELECT id FROM planos WHERE valor < 69.90 ORDER BY valor LIMIT 1");
@@ -273,6 +299,21 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     await pg.fill('input[name=email]', email); await pg.fill('input[name=senha]', FIX.senha);
     await Promise.all([pg.waitForNavigation(), pg.click('button[type=submit]')]); return pg;
   };
+  await teste('xss', 'GDSOS: compromisso, meta, anotação e painel com HTML malicioso não executam no painel nem na conversa', async () => {
+    const ad = await sessao(FIX.admin.email); const ta = await csrfDe(ad, '/admin/jarvis.php');
+    const fa = async (texto) => (await ad.post('/admin/jarvis.php', { form: { csrf_token: ta, acao: 'falar', texto }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+    await fa('marca <img src=x onerror=window.__xss=21> amanhã às 10h');
+    await fa('crie a meta do ano: 5 <img src=x onerror=window.__xss=22>');
+    await fa('anota <svg onload=window.__xss=23>');
+    await fa('cria um painel com tudo e notas chamado <img src=x onerror=window.__xss=24>');
+    const id = JSON.parse(sql("SELECT valor FROM configuracoes WHERE chave='jarvis_paineis'") || '[]').pop()?.id;
+    exigir(id, 'não criou o painel de teste');
+    const ctx = await br.newContext(); const pg = await login(ctx, FIX.admin.email); const exec = [];
+    for (const u of ['/admin/jarvis_painel.php', '/admin/jarvis_painel.php?id=' + id, '/admin/jarvis.php']) { await pg.goto(BASE + u); await pg.waitForTimeout(500); const x = await pg.evaluate(() => window.__xss); if (x) exec.push(u + ' ' + x); }
+    await ctx.close();
+    sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_agenda','jarvis_paineis','jarvis_metas','jarvis_notas','jarvis_lembretes','jarvis_seguir')");
+    exigir(!exec.length, 'XSS no GDSOS: ' + exec.join(', '));
+  });
   await teste('xss', 'dados do Google (nome/categoria/avaliação do lead) não executam no painel do admin', async () => {
     const ctx = await br.newContext(); const pg = await login(ctx, FIX.admin.email); const exec = [];
     for (const u of ['/admin/prospeccao.php', '/admin/comercial.php', '/admin/comercial.php?aba=score', `/admin/comercial.php?aba=pesquisa&id=${FIX.prospect_xss}`, '/admin/ligacoes.php', '/admin/index.php']) {
