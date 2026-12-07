@@ -529,6 +529,7 @@ falada, sem custo; funciona no Chrome e no Android). Princípio: **sem IA primei
   - **Régua de cobrança** na aba Aprovações: lembrete 3 dias antes, no dia, cobrança 3 e 7 dias depois e proposta
     de negociação (prazo ajustável), com o link do Mercado Pago quando configurado. **Segunda via** pela conversa:
     "manda a segunda via da Barbearia X". Nada é enviado sem aprovação.
+- **Jarvis faz qualquer coisa** (`includes/jarvis_qualquer.php`): quando nenhuma regra reconhece o pedido, ele (1) responde de fontes abertas sem IA e sem chave: tempo e previsão (Open-Meteo; "minha cidade é…" grava a cidade), cotação de dólar, euro, libra, peso argentino, bitcoin e ethereum (AwesomeAPI) e "quem foi / o que é" (Wikipédia em português); (2) com IA ligada, a IA traduz o pedido em até 3 comandos que o Jarvis já sabe (passando pelo mesmo roteador, com as mesmas permissões e o "sim" para ações perigosas) ou responde falando; (3) sem IA, abre a pesquisa no Google no notebook. Endereços trocáveis nos testes por `GDS_WIKI_BASE_URL`, `GDS_METEO_BASE_URL`, `GDS_GEO_BASE_URL`, `GDS_COTACAO_BASE_URL`.
 - **Jarvis no GDSOS (notebook), sem tabela nova** (`includes/jarvis_os.php`, tela `admin/jarvis_painel.php`):
   - **Agenda do dono**: "marca reunião com o João amanhã às 15h", "tenho dentista sexta às 10h30", "o que eu tenho
     amanhã?", "minha agenda da semana", "próximo compromisso", "desmarca a reunião" e "remarca… para…" (pedem

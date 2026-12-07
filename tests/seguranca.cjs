@@ -249,11 +249,11 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     r = await ad.post('/admin/jarvis_painel.php', { form: { acao: 'criar' }, maxRedirects: 0 }); exigir(cfg('jarvis_paineis') === '', 'admin sem CSRF criou painel');
     r = await ad.post('/admin/jarvis_painel.php', { form: { acao: 'criar' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } }); exigir(r.status() === 419 && cfg('jarvis_paineis') === '', 'admin sem CSRF (ajax) respondeu ' + r.status());
     const v1 = await sessao(FIX.V1.email); const tv = await csrfDe(v1, '/vendedor/jarvis.php');
-    for (const texto of ['marca reunião amanhã às 10', 'crie a meta do ano: 100 clientes', 'cria um painel com a minha agenda', 'desliga o notebook', 'abre o terminal', 'modo trabalho', 'cria a rotina x: abre o terminal', 'digita: oi']) {
+    for (const texto of ['marca reunião amanhã às 10', 'crie a meta do ano: 100 clientes', 'cria um painel com a minha agenda', 'desliga o notebook', 'abre o terminal', 'modo trabalho', 'cria a rotina x: abre o terminal', 'digita: oi', 'minha cidade é Itu', 'quem foi Zorblax Quantico']) {
       const j = await (await v1.post('/vendedor/jarvis.php', { form: { csrf_token: tv, acao: 'falar', texto }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
       exigir(!j.pc && !j.pcs && !j.abrir?.includes('jarvis_painel'), 'vendedor recebeu comando do dono: ' + texto);
     }
-    exigir(cfg('jarvis_agenda') === '' && cfg('jarvis_metas') === '' && cfg('jarvis_paineis') === '' && cfg('jarvis_rotinas') === '', 'vendedor gravou agenda/meta/painel/rotina do dono');
+    exigir(cfg('jarvis_agenda') === '' && cfg('jarvis_metas') === '' && cfg('jarvis_paineis') === '' && cfg('jarvis_rotinas') === '' && cfg('jarvis_cidade') === '', 'vendedor gravou agenda/meta/painel/rotina/cidade do dono');
     // desligar o notebook só depois do "sim", e a ação vem do servidor
     const ta = await csrfDe(ad, '/admin/jarvis.php');
     const fa = async (texto) => (await ad.post('/admin/jarvis.php', { form: { csrf_token: ta, acao: 'falar', texto }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
@@ -304,12 +304,13 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     await pg.fill('input[name=email]', email); await pg.fill('input[name=senha]', FIX.senha);
     await Promise.all([pg.waitForNavigation(), pg.click('button[type=submit]')]); return pg;
   };
-  await teste('xss', 'GDSOS: compromisso, meta, anotação e painel com HTML malicioso não executam no painel nem na conversa', async () => {
+  await teste('xss', 'GDSOS: compromisso, meta, anotação, painel e texto da Wikipédia com HTML malicioso não executam no painel nem na conversa', async () => {
     const ad = await sessao(FIX.admin.email); const ta = await csrfDe(ad, '/admin/jarvis.php');
     const fa = async (texto) => (await ad.post('/admin/jarvis.php', { form: { csrf_token: ta, acao: 'falar', texto }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
     await fa('marca <img src=x onerror=window.__xss=21> amanhã às 10h');
     await fa('crie a meta do ano: 5 <img src=x onerror=window.__xss=22>');
     await fa('anota <svg onload=window.__xss=23>');
+    await fa('o que é xssteste'); // a Wikipédia simulada devolve título e texto com HTML
     await fa('cria um painel com tudo e notas chamado <img src=x onerror=window.__xss=24>');
     const id = JSON.parse(sql("SELECT valor FROM configuracoes WHERE chave='jarvis_paineis'") || '[]').pop()?.id;
     exigir(id, 'não criou o painel de teste');

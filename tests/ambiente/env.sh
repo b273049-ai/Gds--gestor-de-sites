@@ -5,3 +5,4 @@ export GDS_DB_SSLMODE=disable GDS_DEBUG=1 GDS_CACHE=0 GDS_TESTE_PORTA=8090
 export GDS_GEMINI_BASE_URL=http://127.0.0.1:9 GDS_ANTHROPIC_BASE_URL=http://127.0.0.1:9 GDS_MP_BASE_URL=http://127.0.0.1:9
 # Fontes do radar do Jarvis apontam para o simulador local (tests/ambiente/mock_fontes.cjs)
 export GDS_TRENDS_BASE_URL=http://127.0.0.1:8095 GDS_GNEWS_BASE_URL=http://127.0.0.1:8095 GDS_HN_BASE_URL=http://127.0.0.1:8095 GDS_YT_BASE_URL=http://127.0.0.1:8095
+export GDS_WIKI_BASE_URL=http://127.0.0.1:8095 GDS_METEO_BASE_URL=http://127.0.0.1:8095 GDS_GEO_BASE_URL=http://127.0.0.1:8095 GDS_COTACAO_BASE_URL=http://127.0.0.1:8095

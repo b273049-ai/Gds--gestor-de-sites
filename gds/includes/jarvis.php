@@ -260,6 +260,7 @@ function jarvis_responder($entrada, $porVoz = false) {
     // 6) não reconheceu: entende a intenção (limpeza, sinônimos, semelhança) antes de ir para a IA
     if ($resp === null) { require_once __DIR__ . '/jarvis_entende.php'; if ($rt = je_entender($norm, $cmdTexto)) [$intencao, $resp] = $rt; }
     // 4) o resto: IA (se permitida) ou resposta honesta
+    if ($resp === null) { require_once __DIR__ . '/jarvis_qualquer.php'; if ($r = jarvis_qualquer($entrada, $norm)) { $intencao = 'qualquer'; $resp = $r; } }
     if ($resp === null) { $intencao = 'conversa'; $resp = jarvis_cmd_livre($entrada); }
     $resp += ['cartoes' => [], 'fonte' => 'regra'];
     $resp['texto'] = jarvis_plural($resp['texto']);
@@ -293,6 +294,8 @@ function jarvis_rotear($norm, $cmdTexto) {
     if ($resp === null && ($r = jos_app_cmd($norm))) { $intencao = 'poder'; $resp = $r; }
     // 4) utilitários (contas, porcentagens, conversões, datas, geradores)
     if ($resp === null && ($r = jarvis_utilitarios($norm, $cmdTexto))) { $intencao = 'utilitario'; $resp = $r; }
+    // 4b) fontes abertas exatas: clima, cotações, "minha cidade é…"
+    if ($resp === null) { require_once __DIR__ . '/jarvis_qualquer.php'; if ($r = jarvis_qualquer_fontes($norm, $cmdTexto, true)) { $intencao = 'saber'; $resp = $r; } }
     // 5) comandos do negócio (o motor de consultas entra no meio, antes dos comandos genéricos)
     if ($resp === null) foreach (jarvis_comandos() as [$nome, $regex, $fn]) {
         if (preg_match($regex, $norm, $m)) {
@@ -303,6 +306,8 @@ function jarvis_rotear($norm, $cmdTexto) {
             $intencao = $nome; $resp = $r; break;
         }
     }
+    // 6) fontes abertas sem IA: clima, cotações, "quem foi / o que é" (Wikipédia)
+    if ($resp === null) { require_once __DIR__ . '/jarvis_qualquer.php'; if ($r = jarvis_qualquer_fontes($norm, $cmdTexto)) { $intencao = 'saber'; $resp = $r; } }
     return $resp === null ? null : [$intencao, $resp];
 }
 
