@@ -554,6 +554,9 @@ function ia_pos_processar_html($html, $marcadoresEsperados = IA_MARCADORES_OBRIG
     if (stripos($html, 'charset') === false) {
         $html = preg_replace('/<head([^>]*)>/i', '<head$1><meta charset="UTF-8">', $html, 1);
     }
+    // A IA às vezes escreve o endereço das fontes sem o "fonts." (googleapis.com/css2): a fonte nunca carregava
+    $html = preg_replace('#(["\'])https://(googleapis\.com/css2?\?)#i', '$1https://fonts.$2', $html);
+    $html = preg_replace('#(["\'])https://(googleapis|gstatic)\.com(["\'/])#i', '$1https://fonts.$2.com$3', $html);
     // Scripts externos não são permitidos (podem quebrar o site ou vazar dados dos visitantes)
     // (exceto as bibliotecas de animação liberadas, com versão fixa)
     $html = preg_replace_callback('#<script\b[^>]*\bsrc\s*=\s*["\']?(https?://[^"\'\s>]+)[^>]*>\s*</script>#i', function ($m) {
