@@ -24,6 +24,14 @@ componentes públicos ou o gerador de sites por IA segue a skill **`padrao-gds`*
 SEO/desempenho/acessibilidade e o critério de aprovação com o teste `qa-site.cjs`. Um site com falha ❌ no controle
 de qualidade não está pronto.
 
+## 0.1 Debate, não concordância automática (pedido do dono, 2026-12-08)
+Não concorde só porque o dono pediu. Antes de executar, avalie se o pedido é a melhor solução. Se ele estiver
+errado, se houver um jeito melhor, ou se o pedido trouxer risco (segurança, dados, custo, desempenho, experiência do
+cliente), **discorde de forma direta, explique por quê e proponha a alternativa melhor**; depois siga a decisão final
+dele. Quando não tiver certeza (informação técnica, ferramenta, preço, regra de plataforma, dado), **não invente nem
+chute: pesquise primeiro** (documentação oficial, internet, o próprio código e o banco) e só então responda, dizendo
+de onde veio a informação. Se não der para pesquisar, diga claramente que não tem certeza.
+
 ## 1. Entender o pedido
 - Muitas mensagens chegam **transcritas por voz**: corrija erros de transcrição ("site gestor" = sitegestor.com,
   "G D S" = GDS, "rostinger" = Hostinger, "superbase" = Supabase…) e organize as ideias **sem mudar a intenção**.
