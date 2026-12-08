@@ -643,6 +643,12 @@ function site_fragmentos_marcadores($empresa, $dados, $estado, $extraServicos = 
                      'carrinho' => site_pedido_online($empresa, $modo), 'mais_pedidos' => $dados['mais_pedidos'] ?? []] + $extraServicos;
     $info = atendimento_modos()[$modo];
     $linkWhats = so_digitos_frag($empresa['whatsapp'] ?? '') ? frag_link_whatsapp($empresa['whatsapp'], trim((string)($empresa['whatsapp_mensagem'] ?? '')) ?: 'Olá! Vim pelo site e gostaria de mais informações.') : '#gds-contato';
+    // Sem WhatsApp e o design da IA sem o formulário de contato: "#gds-contato" seria um botão sem destino.
+    // Vai para o agendamento/orçamento da página, ou liga para o telefone, ou para a seção #contato do design.
+    if ($linkWhats === '#gds-contato' && !$modoTemplate && !str_contains($html, '{{CONTATO}}')) {
+        $tel = so_digitos_frag($empresa['telefone'] ?? '');
+        $linkWhats = $temAgenda ? '#gds-agendamento' : ($temOrcamento ? '#gds-orcamento' : ($tel !== '' ? 'tel:+' . (strlen($tel) <= 11 ? '55' : '') . $tel : '#contato'));
+    }
     $linkPrincipal = ['agendamento' => $temAgenda ? '#gds-agendamento' : $linkWhats, 'orcamento' => $temOrcamento ? '#gds-orcamento' : $linkWhats,
                       'contato' => $linkWhats, 'catalogo' => '#gds-servicos'][$modo];
     // Componentes do visual Vitrine pedidos pela IA (site_vitrine.php) — só calculados se o design usa
@@ -693,7 +699,9 @@ function site_garantir_componente_principal($html, $modo) {
     $titulo = $modo === 'agendamento' ? 'Agende seu horário' : 'Peça seu orçamento';
     $usaPaginas = str_contains($html, 'data-page=');
     $secao = "\n<section class=\"gds-secao-auto\"" . ($usaPaginas ? ' data-page="' . ($modo === 'agendamento' ? 'agendar' : 'orcamento') . '" style="display:none;' : ' style="') . "padding:56px 20px;max-width:820px;margin:0 auto;\">\n<h2 style=\"margin:0 0 20px\">$titulo</h2>\n$marcador\n</section>\n";
-    $pos = stripos($html, '<footer');
+    // dentro do <main> quando ele existe (fora dele a seção fica sem região para o leitor de tela)
+    $pos = strripos($html, '</main>');
+    if ($pos === false) $pos = stripos($html, '<footer');
     if ($pos === false) $pos = strripos($html, '</body>');
     return $pos === false ? $html . $secao : substr($html, 0, $pos) . $secao . substr($html, $pos);
 }
@@ -744,16 +752,32 @@ function site_script_preview() {
 // ------------------------------------------------------------
 function site_render_ia($empresa, $dados, $estado, $preview = false) {
     $empresa['html_gerado'] = site_garantir_componente_principal($empresa['html_gerado'], $dados['modo']);
+    // Sites de várias "páginas" (section data-page="sobre") com menu em "#sobre": a seção ganha o id, então o link
+    // tem destino (sem JS, no Google e no leitor de tela) e o endereço com # abre a página certa
+    preg_match_all('#\bid\s*=\s*["\']([^"\']+)#i', $empresa['html_gerado'], $idsJa);
+    $idsJa = array_flip($idsJa[1]);
+    $empresa['html_gerado'] = preg_replace_callback('#<(section|div)\b([^>]*)\bdata-page\s*=\s*(["\'])([a-z0-9_-]{1,40})\3([^>]*)>#i', function ($m) use (&$idsJa) {
+        if (preg_match('#\bid\s*=#i', $m[2] . $m[5]) || isset($idsJa[$m[4]])) return $m[0];
+        $idsJa[$m[4]] = 1;
+        return '<' . $m[1] . ' id="' . $m[4] . '"' . $m[2] . 'data-page=' . $m[3] . $m[4] . $m[3] . $m[5] . '>';
+    }, $empresa['html_gerado']);
+    // Item de menu <a data-page-link="sobre"> sem href não recebe foco do teclado: ganha href="#sobre"
+    $empresa['html_gerado'] = preg_replace_callback('#<a\b((?:(?!\bhref\s*=)[^>])*?)\bdata-page-link\s*=\s*(["\'])([a-z0-9_-]{1,40})\2((?:(?!\bhref\s*=)[^>])*)>#i', function ($m) {
+        return '<a href="#' . $m[3] . '"' . $m[1] . 'data-page-link=' . $m[2] . $m[3] . $m[2] . $m[4] . '>';
+    }, $empresa['html_gerado']);
     // Links de WhatsApp que a IA escreveu "na mão" (número inventado, errado ou vazio) passam a usar o número real
     $empresa['html_gerado'] = preg_replace('#href\s*=\s*(["\'])\s*(?:https?://)?(?:wa\.me|api\.whatsapp\.com|web\.whatsapp\.com|whatsapp://)[^"\']*\1#i', 'href="{{LINK_WHATSAPP}}"', $empresa['html_gerado']);
     // Planos do clube: se o design da IA não tem o marcador, entram sozinhos junto do agendamento (ou do contato)
     if (!empty($dados['planos']) && !str_contains($empresa['html_gerado'], '{{CLUBE}}')) {
-        $bloco = '<div class="gds-secao-auto" id="clube" style="padding:32px 16px;max-width:1100px;margin:0 auto;"><h2>Planos e pacotes</h2>{{CLUBE}}</div>';
+        $bloco = '<section class="gds-secao-auto" id="clube" aria-labelledby="clube-titulo" style="padding:32px 16px;max-width:1100px;margin:0 auto;"><h2 id="clube-titulo">Planos e pacotes</h2>{{CLUBE}}</section>';
         foreach (['{{AGENDAMENTO}}', '{{CONTATO}}'] as $alvo) {
             if (($pos = strpos($empresa['html_gerado'], $alvo)) !== false) { $empresa['html_gerado'] = substr($empresa['html_gerado'], 0, $pos) . $bloco . "\n" . substr($empresa['html_gerado'], $pos); break; }
         }
     }
     $html = strtr($empresa['html_gerado'], site_fragmentos_marcadores($empresa, $dados, $estado));
+    // Botão que a IA marcou para abrir "em nova aba" mas que leva a uma seção da própria página: abre no lugar
+    $html = preg_replace('#(<a\b[^>]*\bhref="\#[^"]*"[^>]*?)\s+target="_blank"#i', '$1', $html);
+    $html = preg_replace('#(<a\b[^>]*?)\s+target="_blank"([^>]*\bhref="\#[^"]*")#i', '$1$2', $html);
     // Site antigo sem o marcador do WhatsApp: o botão entra mesmo assim
     if (!str_contains($empresa['html_gerado'], '{{WHATSAPP_FLOAT}}') && site_mostrar_whatsapp_float($empresa)) {
         $html = preg_replace('/<\/body>/i', str_replace(['\\', '$'], ['\\\\', '\\$'], frag_whatsapp_float($empresa['whatsapp'], $empresa['whatsapp_mensagem'] ?? '', $empresa['nome'])) . '</body>', $html, 1);

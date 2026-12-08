@@ -52,6 +52,17 @@
     }
     window.gdsMostrarPaginaDe = mostrarPaginaDe;
 
+    // Menu de "páginas" (a data-page-link="sobre" href="#sobre"): mostra a página sem o pulo do # e guarda o endereço
+    document.addEventListener('click', function (ev) {
+        var a = ev.target.closest('a[data-page-link]');
+        if (!a || ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+        var chave = a.getAttribute('data-page-link');
+        if (!chave || !document.querySelector('[data-page="' + chave.replace(/[^a-z0-9_-]/gi, '') + '"]')) return;
+        ev.preventDefault();
+        if (typeof window.gdsMostrarPagina === 'function') { try { window.gdsMostrarPagina(chave); } catch (e) { } }
+        try { history.replaceState(null, '', '#' + chave); } catch (e) { }
+    });
+
     // ---------------- máscara de telefone ----------------
     $$('[data-gds-tel]').forEach(function (inp) {
         inp.addEventListener('input', function () {

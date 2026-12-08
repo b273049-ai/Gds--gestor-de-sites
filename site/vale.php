@@ -40,7 +40,7 @@ a.b{display:inline-block;margin-top:12px;background:#1d1b19;color:#fff;text-deco
             <?php if ($wa): ?><a class="b" href="https://wa.me/<?= strlen($wa) <= 11 ? '55' : '' ?><?= e($wa) ?>?text=<?= rawurlencode('Olá! Pedi um vale-presente de ' . $valor . ' pelo site (código ' . $v['codigo'] . '). Como faço o pagamento?') ?>" target="_blank" rel="noopener">Combinar pelo WhatsApp</a><?php endif; ?>
         <?php endif; ?></div>
     <?= $pag ? frag_pix_pagamento($pag, 'Pague o vale-presente') : '' ?>
-    <script src="/assets/js/gds-site.js?v=15" defer></script>
+    <script src="/assets/js/gds-site.js?v=16" defer></script>
     <?php if ($pag): ?><script>setInterval(function(){fetch('/site/pagamento.php?t=<?= e($pag['token']) ?>').then(function(r){return r.json()}).then(function(j){if(j.status==='pago')location.reload()})},5000)</script><?php endif; ?>
 <?php else: ?>
     <div class="cartao" role="img" aria-label="Vale-presente de <?= e($valor) ?> para <?= e($v['para_nome']) ?>">

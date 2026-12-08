@@ -629,7 +629,7 @@ function frag_css_apoio($tema = []) {
     return '<link rel="stylesheet" href="/assets/css/gds-componentes.css?v=21">'
          . '<style id="gds-tema">:root{--gds-tema-accent:' . $accent . ';--gds-tema-on-accent:' . frag_cor_contraste($accent) . ';--gds-tema-accent-txt:' . frag_cor_legivel($accent, $fundos) . ';}</style>'
          . '<link rel="stylesheet" href="/assets/css/gds-motion.css?v=1">'
-         . '<script src="/assets/js/gds-site.js?v=15" defer></script>'
+         . '<script src="/assets/js/gds-site.js?v=16" defer></script>'
          . '<script src="/assets/js/gds-motion.js?v=1" defer></script>';
 }
 
