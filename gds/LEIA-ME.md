@@ -105,6 +105,11 @@ Admin → Empresas → **Estúdio** (ou a própria empresa, se o plano tiver "Pe
 - **📎 Site de referência**: cole o código de um site (HTML ou React/Tailwind, como o que a Lovable entrega) no chat ou na
   aba Novo site; a IA copia o estilo (cores, fontes, espaçamentos, layout) com o conteúdo do seu negócio.
 - Depois de cada ajuste aparecem sugestões do que pedir em seguida, e toda versão pode ser restaurada.
+- **Acabamento automático** (vale para todo site da IA, novo ou antigo, na hora de exibir): menu sempre com destino e
+  alcançável pelo teclado, um único título principal (os extras viram subtítulo com a mesma aparência), títulos em ordem
+  para o leitor de tela, seção automática da agenda dentro da área principal, botão de WhatsApp sem número cadastrado
+  levando à agenda/orçamento/telefone, tags de compartilhamento (título, texto, foto e endereço oficial) e endereço do
+  Google Fonts corrigido. A IA também é orientada a fugir da combinação de cores mais batida de cada ramo.
 
 ## Segmentos e forma de atendimento
 Cada negócio conquista cliente de um jeito, e o site segue isso:

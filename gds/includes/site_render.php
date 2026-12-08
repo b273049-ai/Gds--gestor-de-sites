@@ -790,7 +790,8 @@ function site_render_ia($empresa, $dados, $estado, $preview = false) {
         $html = preg_replace('/<\/footer>/i', '<p style="font-size:.8rem;margin:10px 0 0"><a href="' . e($urlPriv) . '" style="color:inherit">Privacidade</a></p></footer>', $html, 1);
     }
     $html = site_garantir_main($html);
-    $extras = frag_css_apoio($dados['tema']) . site_json_ld($empresa, $dados);
+    $html = site_ia_ajustar_titulos($html);
+    $extras = frag_css_apoio($dados['tema']) . site_json_ld($empresa, $dados) . site_ia_tags_sociais($html, $empresa, $preview);
     if (vt_usa_ia($empresa['html_gerado'])) {
         $extras .= vt_ia_cabeca($empresa, $dados);
         $html = stripos($html, '</body>') !== false ? preg_replace('/<\/body>/i', str_replace(['\\', '$'], ['\\\\', '\\$'], vt_ia_corpo()) . '</body>', $html, 1) : $html . vt_ia_corpo();
@@ -803,6 +804,80 @@ function site_render_ia($empresa, $dados, $estado, $preview = false) {
     }
     if ($preview) {
         $html = stripos($html, '</body>') !== false ? preg_replace('/<\/body>/i', str_replace(['\\', '$'], ['\\\\', '\\$'], site_script_preview()) . '</body>', $html, 1) : $html . site_script_preview();
+    }
+    return $html;
+}
+
+// Site da IA sem as tags de compartilhamento: o link mandado no WhatsApp/Instagram saía sem título, texto e foto.
+// Usa o <title> e a descrição que a própria página tem, a primeira foto (ou o logo) e o endereço oficial.
+function site_ia_tags_sociais($html, $empresa, $preview) {
+    $txt = fn($s) => trim(html_entity_decode(strip_tags((string)$s), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    $t = '';
+    if (stripos($html, 'property="og:title"') === false && stripos($html, "property='og:title'") === false) {
+        $titulo = preg_match('#<title[^>]*>(.*?)</title>#is', $html, $m) ? $txt($m[1]) : '';
+        $titulo = mb_substr($titulo ?: (string)$empresa['nome'], 0, 120);
+        $desc = preg_match('#<meta\s+name=["\']description["\']\s+content=["\']([^"\']*)#i', $html, $m) ? mb_substr($txt($m[1]), 0, 300) : '';
+        $t .= '<meta property="og:title" content="' . e($titulo) . '"><meta property="og:type" content="website">';
+        if ($desc !== '') $t .= '<meta property="og:description" content="' . e($desc) . '">';
+    }
+    if (stripos($html, 'og:image') === false) {
+        $img = preg_match('#<img\b[^>]*\bsrc=["\'](https://[^"\'\s]+)#i', $html, $m) ? $m[1] : (string)($empresa['logo'] ?? '');
+        if ($img !== '' && preg_match('#^(https?:)?/#', $img)) $t .= '<meta property="og:image" content="' . e(html_entity_decode($img)) . '">';
+    }
+    if (!$preview && !empty($empresa['slug']) && stripos($html, 'rel="canonical"') === false && function_exists('wa_url_publica')) {
+        $u = wa_url_publica($empresa);
+        $t .= '<link rel="canonical" href="' . e($u) . '"><meta property="og:url" content="' . e($u) . '">';
+    }
+    return $t;
+}
+
+// Site feito pela IA com um <h1> em cada "página" e títulos pulando nível (h2 → h5 no rodapé): o Google e o leitor de
+// tela esperam um único h1 e uma ordem sem saltos. O primeiro h1 fica; os outros viram <h2 data-gds-h1> com a MESMA
+// aparência (as regras de CSS de "h1" são copiadas para eles). Um título que pula nível ganha aria-level (o leitor de
+// tela ouve a ordem certa e o visual não muda). Link de menu só com onclick="abrir('pagina')" ganha href="#pagina".
+function site_ia_ajustar_titulos($html) {
+    if (preg_match_all('#<h1\b#i', $html) > 1) {
+        $partes = preg_split('#(<h1\b[^>]*>|</h1\s*>)#i', $html, -1, PREG_SPLIT_DELIM_CAPTURE);
+        $vistos = 0; $rebaixando = false;
+        foreach ($partes as $i => $p) {
+            if (preg_match('#^<h1\b#i', $p)) {
+                $vistos++;
+                if ($vistos > 1) { $partes[$i] = '<h2 data-gds-h1' . substr($p, 3); $rebaixando = true; }
+            } elseif ($rebaixando && preg_match('#^</h1#i', $p)) {
+                $partes[$i] = '</h2>'; $rebaixando = false;
+            }
+        }
+        $html = implode('', $partes);
+        // Copia cada seletor de CSS que fala de "h1" para "h2[data-gds-h1]" (mais específico que "h2": vence as regras de h2)
+        $html = preg_replace_callback('#(<style\b[^>]*>)(.*?)(</style>)#is', function ($m) {
+            $css = preg_replace_callback('#(^|[{}])([^{}@]*\bh1\b[^{}]*)\{#i', function ($r) {
+                $sels = array_map('trim', explode(',', $r[2]));
+                $novos = [];
+                foreach ($sels as $sel) if (preg_match('#(?<![\w-])h1(?![\w-])#i', $sel)) $novos[] = preg_replace('#(?<![\w-])h1(?![\w-])#i', 'h2[data-gds-h1]', $sel);
+                return $r[1] . $r[2] . ($novos ? ',' . implode(',', $novos) : '') . '{';
+            }, $m[2]);
+            return $m[1] . $css . $m[3];
+        }, $html);
+    }
+    // Ordem dos títulos: nível efetivo nunca sobe mais de 1 de uma vez
+    // (cada "página" data-page e o rodapé recomeçam a contagem: o visitante só vê a página aberta)
+    $anterior = 0;
+    $html = preg_replace_callback('#<h([1-6])\b([^>]*)>|<footer\b|\bdata-page\s*=#i', function ($m) use (&$anterior) {
+        if (!isset($m[1]) || $m[1] === '') { if ($anterior) $anterior = 1; return $m[0]; }
+        $nivel = (int)$m[1];
+        if (preg_match('#\baria-level\s*=\s*["\']?(\d)#i', $m[2], $a)) { $anterior = (int)$a[1]; return $m[0]; }
+        if ($anterior && $nivel > $anterior + 1) { $anterior++; return '<h' . $m[1] . ' aria-level="' . $anterior . '"' . $m[2] . '>'; }
+        $anterior = $nivel;
+        return $m[0];
+    }, $html);
+    // Menu feito com onclick e sem href: não recebe foco do teclado nem funciona sem JavaScript
+    preg_match_all('#\bdata-page\s*=\s*["\']([a-z0-9_-]{1,40})["\']#i', $html, $pg);
+    if ($pg[1]) {
+        $chaves = array_flip($pg[1]);
+        $html = preg_replace_callback('#<a\b((?:(?!\bhref\s*=)[^>])*?)\bonclick\s*=\s*"([^"]*?)\(\s*\'([a-z0-9_-]{1,40})\'\s*\)\s*;?\s*"((?:(?!\bhref\s*=)[^>])*)>#i', function ($m) use ($chaves) {
+            if (!isset($chaves[$m[3]])) return $m[0];
+            return '<a href="#' . $m[3] . '"' . $m[1] . 'onclick="' . $m[2] . '(\'' . $m[3] . '\');return false"' . $m[4] . '>';
+        }, $html);
     }
     return $html;
 }
