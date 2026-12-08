@@ -54,6 +54,7 @@ try { require_once __DIR__ . '/includes/jarvis_acoes.php'; $res += jarvis_acoes_
 // Jarvis: espião de concorrentes (uma vez por dia, depois do horário do radar)
 try { require_once __DIR__ . '/includes/jarvis_concorrentes.php'; $res += jarvis_concorrentes_rotina(); } catch (Throwable $e) { $res['jarvis_concorrentes'] = 'erro'; }
 // Jarvis: relatório semanal (domingo, no horário do radar)
+try { require_once __DIR__ . '/includes/cerebro.php'; $c = cerebro_rotina(); $res['cerebro'] = !empty($c['pulou']) ? 'feito hoje' : (empty($c['ok']) ? 'sem banco' : (implode(', ', $c['feito'] ?? []) ?: 'ok')); } catch (Throwable $e) { $res['cerebro'] = 'erro'; }
 try { require_once __DIR__ . '/includes/jarvis_resultados.php'; $res += jarvis_relatorio_rotina(); } catch (Throwable $e) { $res['jarvis_relatorio'] = 'erro'; }
 // Lembretes que o dono pediu ao Jarvis ("me lembra amanhã às 9…"), enviados no WhatsApp de alertas
 try { require_once __DIR__ . '/includes/jarvis.php'; require_once __DIR__ . '/includes/jarvis_poderes.php'; $res += jarvis_lembretes_rotina(); } catch (Throwable $e) { $res['jarvis_lembretes'] = 'erro'; }

@@ -214,7 +214,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao'])) {
                     . "Identifique a intenção/objeção e sugira 2 respostas curtas (até 4 linhas cada), humanas, sem pressão, que avancem para uma conversa ou demonstração. "
                     . "Use dados reais do negócio quando ajudar. Nunca invente números, resultados ou depoimentos." . ($preco ? " Preço/condição: $preco." : '') . "\n\n"
                     . "Empresa: {$p['nome']} ({$p['categoria']}, " . ($p['bairro'] ?: $p['cidade']) . "), nota " . ($p['nota'] ?: '-') . " com {$p['avaliacoes']} avaliações. "
-                    . "Prévia do site: " . prosp_link_previa($p) . ($p['previa_aberta_em'] ? ' (ele já abriu a prévia)' : '') . "\n\nO CLIENTE RESPONDEU: \"$resposta\"\n\n"
+                    . "Prévia do site: " . prosp_link_previa($p) . ($p['previa_aberta_em'] ? ' (ele já abriu a prévia)' : '') . (function_exists('prosp_ficha_cerebro') ? prosp_ficha_cerebro($p) : '') . "\n\nO CLIENTE RESPONDEU: \"$resposta\"\n\n"
                     . 'Responda APENAS JSON: {"intencao":"interessado|preco|sem_tempo|ja_tenho|nao_preciso|duvida|nao_quer","leitura":"1 frase sobre o que ele quis dizer","respostas":["...","..."],"proximo_passo":"o que fazer agora"}';
             $r = chamar_ia_json($prompt, 900, 45, 0.6, ['esforco' => 'low']);
             if (!$r['ok']) responder_json(['ok' => false, 'erro' => $r['erro']]);
@@ -833,8 +833,8 @@ $webhookUrl = $aWa['tipo'] !== 'ponte' ? prosp_url_base() . '/api/whatsapp_receb
             <h3>🧠 O que está funcionando</h3>
             <p class="dica"><?= e($aprendeu['dica'] ?: 'Marque quem respondeu (respostas prontas ou situação "Respondeu") para o sistema aprender.') ?></p>
             <?php if ($aprendeu['segmentos']): ?>
-            <div class="tabela-wrap"><table><thead><tr><th>Segmento</th><th>Mensagens</th><th>Responderam</th><th>Taxa</th><th>Negociando/fechados</th></tr></thead><tbody>
-            <?php foreach ($aprendeu['segmentos'] as $sg): ?><tr><td><?= e($sg['seg']) ?></td><td><?= (int)$sg['enviados'] ?></td><td><?= (int)$sg['responderam'] ?></td><td><strong><?= $pct($sg['responderam'], $sg['enviados']) ?>%</strong></td><td><?= (int)$sg['avancaram'] ?></td></tr><?php endforeach; ?>
+            <div class="tabela-wrap"><table><thead><tr><th>Segmento</th><th>Mensagens</th><th>Responderam</th><th>Taxa</th><th>Fecharam</th><th>Receita</th></tr></thead><tbody>
+            <?php foreach ($aprendeu['segmentos'] as $sg): ?><tr><td><?= e($sg['seg']) ?></td><td><?= (int)$sg['enviados'] ?></td><td><?= (int)$sg['responderam'] ?></td><td><strong><?= $pct($sg['responderam'], $sg['enviados']) ?>%</strong></td><td><strong><?= (int)($sg['fecharam'] ?? 0) ?></strong></td><td>R$ <?= number_format((float)($sg['receita'] ?? 0), 2, ',', '.') ?></td></tr><?php endforeach; ?>
             </tbody></table></div>
             <?php endif; ?>
             <?php if ($aprendeu['horas']): $maxH = max(1, ...array_map(fn($h) => $h['enviados'] ? $h['responderam'] / $h['enviados'] : 0, $aprendeu['horas'])) ?>

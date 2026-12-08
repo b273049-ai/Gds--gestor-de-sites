@@ -309,9 +309,12 @@ function com_ias_disponiveis() {
 
 function com_arena($prompt) {
     $out = [];
+    if (!function_exists('ia_teto_estourado')) require_once __DIR__ . '/cerebro.php';
+    if (ia_teto_estourado()) return [['provedor' => '', 'nome' => 'IA', 'ok' => false, 'texto' => '', 'erro' => 'O teto mensal de custo de IA foi atingido (Admin → Cérebro).', 'ms' => 0]];
     foreach (com_ias_disponiveis() as $prov) {
         $t0 = microtime(true);
         $r = chamar_ia_provedor($prov, $prompt, 900, 45, 0.7, null, ['esforco' => 'low']);
+        ia_uso_registrar($prov, 'includes/comercial-arena', $prompt, $r['texto'] ?? '', !empty($r['ok']));
         $out[] = ['provedor' => $prov, 'nome' => ia_nome_provedor($prov), 'ok' => $r['ok'], 'texto' => $r['ok'] ? trim($r['texto']) : '', 'erro' => $r['ok'] ? '' : ($r['erro'] ?? 'falhou'),
             'ms' => (int)round((microtime(true) - $t0) * 1000)];
     }

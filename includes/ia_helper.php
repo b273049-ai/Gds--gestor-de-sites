@@ -56,13 +56,21 @@ function chamar_ia($prompt, $maxTokens = 800, $timeoutSegundos = 30, $temperatur
         ];
     }
 
+    // Cérebro: teto mensal de custo (0 = sem teto). Passou do teto, a chamada nem sai e o recurso usa o modo sem IA.
+    if (!function_exists('ia_teto_estourado')) require_once __DIR__ . '/cerebro.php';
+    if (ia_teto_estourado()) {
+        return ['ok' => false, 'teto' => true, 'erro' => 'O teto mensal de custo de IA foi atingido. Aumente o teto em Admin → Cérebro ou espere o próximo mês.'];
+    }
+    $recurso = mb_substr((string)($opcoes['recurso'] ?? ia_recurso_chamador()), 0, 60);
     $principal = get_config('ia_provider', 'gemini');
     $r = chamar_ia_provedor($principal, $prompt, $maxTokens, $timeoutSegundos, $temperatura, $modelo, $opcoes);
+    ia_uso_registrar($principal, $recurso, ($opcoes['sistema'] ?? '') . $prompt, $r['texto'] ?? '', !empty($r['ok']));
 
     // Deu limite/indisponibilidade? Tenta a IA reserva (se configurada) antes de mostrar erro
     $reserva = get_config('ia_provider_reserva', '');
     if (!$r['ok'] && !empty($r['temporario']) && $reserva !== '' && $reserva !== $principal && ia_chave($reserva) !== '') {
         $r2 = chamar_ia_provedor($reserva, $prompt, $maxTokens, $timeoutSegundos, $temperatura, null, $opcoes);
+        ia_uso_registrar($reserva, $recurso, ($opcoes['sistema'] ?? '') . $prompt, $r2['texto'] ?? '', !empty($r2['ok']));
         if ($r2['ok']) return $r2 + ['usou_reserva' => true];
         $r['erro'] .= ' A IA reserva (' . ia_nome_provedor($reserva) . ') também falhou: ' . $r2['erro'];
     }
