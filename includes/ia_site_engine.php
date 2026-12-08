@@ -362,7 +362,12 @@ CONTRATO TÉCNICO (obrigatório):
     curto → botões); botões com estados hover/focus/active e transição de 200-300ms; cartões com borda fina de 1px e
     sombra suave; ícones em SVG inline do mesmo traço; imagens com object-fit e cantos arredondados; cabeçalho fixo que
     ganha fundo ao rolar; nada desalinhado, nada encostado na borda no celular, nada com texto cinza ilegível.
-13. Evite clichês: hero centralizado com gradiente roxo-azul genérico, cards idênticos com a mesma sombra, grade de 3
+13. IDENTIDADE PRÓPRIA: o site não pode parecer o do concorrente. Fuja da combinação mais batida do ramo (barbearia
+    preto + dourado, pet azul-bebê, restaurante vermelho + amarelo, clínica azul + branco, advocacia azul-marinho +
+    dourado), a não ser que seja a cor real da marca. Tire a cor e o detalhe marcante do próprio mundo do negócio (ex.:
+    a faixa listrada do poste de barbeiro, o papel kraft da padaria, o giz do quadro do bar) e use uma fonte de título
+    com personalidade que combine com ele.
+    Evite clichês: hero centralizado com gradiente roxo-azul genérico, cards idênticos com a mesma sombra, grade de 3
     ícones genéricos, emoji no lugar de ícone, uma palavra só do título em outra cor/itálico, rótulos em CAIXA ALTA,
     selos/rótulos desnecessários acima do conteúdo. Ousadia em UM lugar (o elemento memorável); o resto quieto e
     disciplinado. Linhas de texto com menos de ~80 caracteres. Textos de botão dizem o que acontece ("Ver cardápio",
@@ -371,8 +376,13 @@ CONTRATO TÉCNICO (obrigatório):
     - botão só com ícone tem aria-label; ícone decorativo tem aria-hidden="true"; toda imagem tem alt (alt="" se
       decorativa) e width/height (evita pulo de layout); imagens abaixo da dobra com loading="lazy", a do topo com
       fetchpriority="high";
-    - um único <h1>, títulos em ordem (h2, h3…); link "Pular para o conteúdo" no começo; scroll-margin-top nas seções
-      (o cabeçalho fixo não cobre o título);
+    - um único <h1> no SITE INTEIRO (só na página inicial; nas outras páginas o título principal é <h2>), títulos em
+      ordem sem pular nível (h2 → h3; títulos das colunas do rodapé são <h2> ou <h3> pequenos, nunca h4/h5 soltos);
+      link "Pular para o conteúdo" no começo; scroll-margin-top nas seções (o cabeçalho fixo não cobre o título);
+    - todo item de menu e todo botão que leva a outra página é <a href="#chave" data-page-link="chave"> (nunca <a>
+      só com onclick e sem href); todo href="#algo" aponta para um id que existe na página;
+    - nada vaza da tela em 320px: filhos de flex/grid que têm texto ou imagem levam min-width:0, imagens max-width:100%,
+      linhas de botões e de abas com flex-wrap:wrap; texto sobre foto ou cor com contraste AA (inclusive no rodapé);
     - foco visível com :focus-visible em tudo que é clicável (nunca outline:none sem substituto); hover em botões e links;
     - nunca "transition: all" (liste as propriedades) e anime só transform/opacity;
     - touch-action: manipulation nos botões; overscroll-behavior: contain no menu do celular; respeitar
