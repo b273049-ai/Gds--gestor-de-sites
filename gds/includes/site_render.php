@@ -767,6 +767,11 @@ function site_render_ia($empresa, $dados, $estado, $preview = false) {
     }, $empresa['html_gerado']);
     // Links de WhatsApp que a IA escreveu "na mão" (número inventado, errado ou vazio) passam a usar o número real
     $empresa['html_gerado'] = preg_replace('#href\s*=\s*(["\'])\s*(?:https?://)?(?:wa\.me|api\.whatsapp\.com|web\.whatsapp\.com|whatsapp://)[^"\']*\1#i', 'href="{{LINK_WHATSAPP}}"', $empresa['html_gerado']);
+    // Sem WhatsApp cadastrado, o botão flutuante que a IA escreveu (depois do rodapé) some, como o oficial do GDS:
+    // ficaria um "WhatsApp" levando a outro lugar, solto fora das áreas da página
+    if (!so_digitos_frag($empresa['whatsapp'] ?? '') && ($pf = strripos($empresa['html_gerado'], '</footer>')) !== false) {
+        $empresa['html_gerado'] = substr($empresa['html_gerado'], 0, $pf) . preg_replace('#<a\b[^>]*href="\{\{LINK_WHATSAPP\}\}"[^>]*>.*?</a>#is', '', substr($empresa['html_gerado'], $pf));
+    }
     // Planos do clube: se o design da IA não tem o marcador, entram sozinhos junto do agendamento (ou do contato)
     if (!empty($dados['planos']) && !str_contains($empresa['html_gerado'], '{{CLUBE}}')) {
         $bloco = '<section class="gds-secao-auto" id="clube" aria-labelledby="clube-titulo" style="padding:32px 16px;max-width:1100px;margin:0 auto;"><h2 id="clube-titulo">Planos e pacotes</h2>{{CLUBE}}</section>';
