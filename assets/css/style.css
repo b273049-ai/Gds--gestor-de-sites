@@ -200,6 +200,11 @@ input, select, textarea { font: inherit; }
 details.form-box > summary { cursor: pointer; font-weight: 600; list-style: none; display: flex; align-items: center; gap: 8px; }
 details.form-box > summary::-webkit-details-marker { display: none; }
 details.form-box[open] > summary { margin-bottom: 6px; }
+/* Fechado, o "+ Novo …" é um botão do tamanho do texto (antes era uma faixa de 640px com metade vazia) */
+details.form-box:not([open]) { width: fit-content; max-width: 100%; padding: 0; background: var(--surface-2); border-color: var(--border); transition: border-color .15s, background .15s; }
+details.form-box:not([open]) > summary { padding: 11px 18px; color: var(--text); }
+details.form-box:not([open]):hover { border-color: color-mix(in srgb, var(--primary) 60%, var(--border)); background: color-mix(in srgb, var(--primary) 10%, var(--surface-2)); }
+details.form-box > summary svg { color: var(--primary); }
 
 /* ---------- BOTÕES ---------- */
 .btn, .form-box button {
