@@ -1,6 +1,10 @@
 # Cérebro do GDS — Diagnóstico e plano do Tópico 1
 
-Status: **PROPOSTA — aguardando aprovação do dono.** Nenhuma tabela foi criada e nada foi publicado.
+Status (2026-12-08): **aprovado ("comece tudo") e implementado na branch `claude/cerebro-topico1`; aguardando o OK
+final para publicar.** Implementado numa migração só (59) em vez de quatro. Diferenças em relação à proposta:
+as perguntas do cérebro ficam em `cerebro_mudancas` (status `pendente`), e não em `jarvis_acoes`, porque
+`jarvis_acoes` é feito para enviar mensagem a terceiros; e a "promoção automática" se aplica ao teste A/B da 1ª
+mensagem, decidido pela venda. Gerar versões novas de prompt com IA fica para depois, com aprovação.
 Base: branch `claude/platform-analysis-improvements-4icwxs` (commit cb82c3c). Branch de trabalho: `claude/cerebro-topico1`.
 
 ## 0. Ponto de partida (verificado em 2026-12-08)

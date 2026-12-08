@@ -236,6 +236,30 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     exigir(semCsrf.status() === 419, 'Jarvis do admin sem CSRF respondeu ' + semCsrf.status());
     sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_seguir','jarvis_desfazer')");
   });
+  await teste('autorizacao', 'Cérebro: só o admin abre e muda; sem CSRF não muda; empresa e vendedor não desfazem nem mexem no teto de IA', async () => {
+    const cfg = (k) => sql(`SELECT coalesce((SELECT valor FROM configuracoes WHERE chave='${k}'),'')`);
+    sql("DELETE FROM configuracoes WHERE chave IN ('ia_teto_mensal','prosp_ab_vencedora')");
+    const mid = sql("INSERT INTO cerebro_mudancas (tipo, descricao, antes, depois, status) VALUES ('ab_vencedora', 'teste', '{\"prosp_ab_vencedora\":\"\"}', '{\"prosp_ab_vencedora\":\"b\"}', 'aplicada') RETURNING id").split('\n')[0];
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('prosp_ab_vencedora','b') ON CONFLICT (chave) DO UPDATE SET valor='b'");
+    const anon = await L.request.newContext({ baseURL: BASE, maxRedirects: 0 });
+    let r = await anon.get('/admin/cerebro.php'); exigir([302, 401].includes(r.status()), 'sem sessão abriu o cérebro: ' + r.status());
+    await anon.post('/admin/cerebro.php', { form: { acao: 'config', ia_teto_mensal: '999' } }); exigir(cfg('ia_teto_mensal') === '', 'sem sessão mudou o teto');
+    const ea = await sessao(A.email); const tA = await csrfDe(ea, '/empresa/index.php');
+    r = await ea.get('/admin/cerebro.php', { maxRedirects: 0 }); exigir([302, 401, 403].includes(r.status()), 'empresa abriu o cérebro: ' + r.status());
+    await ea.post('/admin/cerebro.php', { form: { csrf_token: tA, acao: 'desfazer', id: mid }, maxRedirects: 0 });
+    await ea.post('/admin/cerebro.php', { form: { csrf_token: tA, acao: 'config', ia_teto_mensal: '999' }, maxRedirects: 0 });
+    exigir(cfg('prosp_ab_vencedora') === 'b' && cfg('ia_teto_mensal') === '', 'empresa desfez ou mudou o teto');
+    const v1 = await sessao(FIX.V1.email); const tv = await csrfDe(v1, '/vendedor/jarvis.php');
+    await v1.post('/admin/cerebro.php', { form: { csrf_token: tv, acao: 'desfazer', id: mid }, maxRedirects: 0 });
+    exigir(cfg('prosp_ab_vencedora') === 'b', 'vendedor desfez mudança do cérebro');
+    const ad = await sessao(FIX.admin.email);
+    r = await ad.post('/admin/cerebro.php', { form: { acao: 'desfazer', id: mid }, maxRedirects: 0 });
+    exigir(cfg('prosp_ab_vencedora') === 'b', 'admin sem CSRF desfez (' + r.status() + ')');
+    const t = await csrfDe(ad, '/admin/cerebro.php');
+    await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'desfazer', id: mid } });
+    exigir(cfg('prosp_ab_vencedora') === '', 'admin com CSRF não conseguiu desfazer');
+    r = await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'qualquer' }, maxRedirects: 0 }); exigir(r.status() === 400, 'ação desconhecida respondeu ' + r.status());
+  });
   await teste('autorizacao', 'GDSOS: painéis do Jarvis só para o admin; POST sem CSRF não muda; vendedor não mexe na agenda nem no notebook', async () => {
     const cfg = (k) => sql(`SELECT coalesce((SELECT valor FROM configuracoes WHERE chave='${k}'),'')`);
     sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_agenda','jarvis_paineis','jarvis_metas','jarvis_rotinas')");

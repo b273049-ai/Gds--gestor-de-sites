@@ -174,6 +174,33 @@ link da bio). Mais: faturamento, ticket médio, mais vendidos e **comissão por 
   **taxa por bairro** (Configurações → Pedidos pelo site), **alerta sonoro** de pedido novo e **comanda para
   impressora térmica** (botão Imprimir em cada pedido).
 
+## Cérebro — a plataforma aprende pela venda (Admin → Cérebro, migração 59)
+O cérebro junta as "ilhas" de inteligência (prospecção, Jarvis, Central de inteligência, IA) numa memória só e
+aprende com cada uso — medindo **quem fecha e quanto entra**, não só quem responde.
+- **Memória de eventos:** gatilhos no banco registram sozinhos mensagem enviada, resposta, intenção lida pela IA,
+  prévia aberta, pedido do site, proposta enviada/vista/aceita, venda (lead que virou empresa), pagamento,
+  cancelamento, agendamento e pedido (do site ou do painel), edição de site, comando do Jarvis e venda de vendedor.
+  Pega qualquer caminho do código. **LGPD:** só tipo, IDs e valores — nunca nome, telefone ou texto de mensagem.
+  Guarda por 18 meses (ajustável) e apaga o que passou disso.
+- **Aprender pela venda:** a aba Funil da Prospecção e a tela do Cérebro mostram, por ramo, horário e vendedor:
+  mensagens → respostas → **vendas → receita**.
+- **Teste A/B da 1ª mensagem decidido pela venda:** com 30 envios e 14 dias por versão, 3+ vendas na vencedora e 30%
+  de vantagem, o cérebro passa a usar só a vencedora para os leads novos. Fica registrado em "O que eu mudei", com
+  **Desfazer**. Cada texto diferente da 1ª mensagem é uma versão (editar o modelo cria uma versão nova sozinha).
+- **Objeções por ramo:** as intenções que a IA lê nas respostas ("quanto custa?", "já tenho site"…) e quantos fecharam
+  mesmo assim.
+- **Ficha viva:** a linha do tempo do lead e as objeções comuns do ramo entram como contexto nas respostas da IA
+  (copiloto e piloto automático), marcadas como fatos, não instruções.
+- **O que funciona em cada ramo (todas as empresas):** só números agregados e só com 5 empresas ou mais no ramo.
+- **Perguntas ao dono:** quando o cérebro vê uma lacuna (preço não preenchido, ramo que responde e não fecha, IA sem
+  teto) ele pergunta, no máximo uma vez por semana por assunto.
+- **Custo de IA:** toda chamada de IA é contada por recurso (arquivo que chamou), com tokens estimados e custo pelo
+  preço por 1 milhão de tokens que você informar. **Teto mensal** (0 = sem teto): aviso em 80%; passou do teto, as
+  funções usam o modo sem IA até o mês virar.
+- **Limites:** sozinho, o cérebro só mexe na versão da 1ª mensagem (texto sem dinheiro). Preço, plano, envio em massa
+  e dado de cliente nunca mudam sem você.
+- Rotina diária no `cron.php`; o resumo "🧠 O que aprendi" entra no relatório semanal do Jarvis (domingo).
+
 ## Central de inteligência (Admin)
 Funciona sem chave de IA. Com a IA ligada, o briefing fica mais detalhado.
 - **Dashboard**: *briefing do dia*, *próximas ações* em ordem do dinheiro em jogo (mensalidades atrasadas, quem

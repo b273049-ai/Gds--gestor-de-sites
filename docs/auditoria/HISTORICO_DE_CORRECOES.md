@@ -31,3 +31,19 @@ Isto fica registrado para transparência; o teste não foi afrouxado.
 - Testes novos:
   - `seguranca.cjs`: o V1 abre a apresentação, a proposta e as mensagens com IDs do V2 e não vê nada dele (inclusive o link da prévia, que não é gerado); uma meta sem CSRF não grava; o V1 não consegue gravar a meta do V2.
   - `funcional.cjs`: abas, mensagens preenchidas, mínimo da proposta, apresentação, meta, botões nos leads e objeção no Jarvis; sem rolagem lateral nem erro de JS em 390 e 1366.
+
+## 2026-12-08 — Cérebro do GDS (função nova, migração 59) e teste instável do áudio do Jarvis
+- **Teste instável:** "áudio sem IA deveria ser avisado" reprovou 1 vez em 2 rodadas no notebook. Causa: o Jarvis
+  processa a mensagem depois de responder ao conector e o teste esperava 1,5 s fixos. Correção: `aguardar()` em
+  `tests/lib.cjs` confere a condição a cada 250 ms até 10 s. O que é verificado não mudou (não foi afrouxado).
+- **Cérebro:** tabelas `cerebro_eventos`, `ia_uso`, `cerebro_prompts`, `cerebro_objecoes`, `cerebro_mudancas` (todas
+  com RLS) e coluna `prospects.msg_versao_id`; gatilhos que nunca derrubam a operação original (EXCEPTION → RETURN NEW);
+  `includes/cerebro.php`; tela `admin/cerebro.php` (admin, CSRF, PRG, ação desconhecida = 400); medição e teto de custo
+  em `chamar_ia()`, na comparação de IAs do Comercial e na transcrição de áudio do Jarvis.
+- **`.htaccess`:** bloco de compressão e cache dos arquivos estáticos que existia só na pasta antiga do notebook
+  (commit local 94f3b89, nunca enviado ao GitHub) entrou no Git.
+- Testes novos:
+  - `seguranca.cjs`: o cérebro sem sessão, como empresa e como vendedor não abre nem muda nada; admin sem CSRF não
+    desfaz; ação desconhecida responde 400.
+  - `funcional.cjs`: eventos por gatilho sem dado pessoal; A/B decidido pela venda, registrado e desfeito; sem venda
+    não decide; custo contado por recurso e teto que bloqueia a chamada.

@@ -8,6 +8,7 @@
         <?= menu_item('/admin/jarvis.php', 'jarvis.php', 'estrela', (json_decode((string)get_config('jarvis_perfil', ''), true)['nome'] ?? '') ?: 'Jarvis') ?>
         <?= menu_item('/admin/index.php', 'index.php', 'dashboard', 'Dashboard') ?>
         <?= menu_item('/admin/relatorios.php', 'relatorios.php', 'grafico', 'Relatórios') ?>
+        <?= menu_item('/admin/cerebro.php', 'cerebro.php', 'brilho', 'Cérebro') ?>
         <div class="sidebar-grupo">Clientes da plataforma</div>
         <?= menu_item('/admin/empresas.php', 'empresas.php', 'predio', 'Empresas') ?>
         <?= menu_item('/admin/financeiro.php', 'financeiro.php', 'dinheiro', 'Financeiro') ?>

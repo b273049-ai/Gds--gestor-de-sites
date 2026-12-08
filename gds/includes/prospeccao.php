@@ -508,9 +508,12 @@ function prosp_resposta_modelo($chave) {
 }
 
 // Versão da 1ª mensagem (teste A/B): alterna entre as duas, a não ser que uma esteja vazia/desligada
+// Quando o Cérebro decide o teste pela VENDA (prosp_ab_vencedora), os leads novos recebem só a vencedora.
 function prosp_variante($p) {
     if (!empty($p['variante'])) return $p['variante'];
     if (get_config('prosp_ab', '1') !== '1') return 'a';
+    $vence = get_config('prosp_ab_vencedora', '');
+    if ($vence === 'a' || $vence === 'b') return $vence;
     return ((int)($p['id'] ?? 0)) % 2 === 0 ? 'a' : 'b';
 }
 
@@ -610,10 +613,14 @@ function prosp_aprendizado() {
     $out = ['segmentos' => [], 'horas' => [], 'dias' => [], 'dica' => '', 'base' => 0];
     try {
         $out['base'] = (int)$pdo->query("SELECT COUNT(*) FROM prospects WHERE contatado_em IS NOT NULL")->fetchColumn();
+        // Cérebro: o que vale é FECHAR (virou empresa ou status fechado) e a receita que entrou; resposta é sinal secundário
         $out['segmentos'] = $pdo->query("SELECT COALESCE(s.nome, p.categoria, 'Outros') seg, COUNT(*) enviados, COUNT(*) FILTER (WHERE p.respondeu_em IS NOT NULL) responderam,
-                COUNT(*) FILTER (WHERE p.status IN ('negociando','fechado')) avancaram
+                COUNT(*) FILTER (WHERE p.status IN ('negociando','fechado')) avancaram,
+                COUNT(*) FILTER (WHERE p.empresa_id IS NOT NULL OR p.status = 'fechado') fecharam,
+                COALESCE(SUM((SELECT SUM(pa.valor) FROM pagamentos_assinaturas pa WHERE pa.empresa_id = p.empresa_id AND pa.status = 'pago')), 0) receita
             FROM prospects p LEFT JOIN segmentos s ON s.slug = p.segmento_slug WHERE p.contatado_em IS NOT NULL GROUP BY 1 HAVING COUNT(*) >= 3
-            ORDER BY (COUNT(*) FILTER (WHERE p.respondeu_em IS NOT NULL))::float / COUNT(*) DESC, COUNT(*) DESC LIMIT 12")->fetchAll();
+            ORDER BY COUNT(*) FILTER (WHERE p.empresa_id IS NOT NULL OR p.status = 'fechado') DESC,
+                     (COUNT(*) FILTER (WHERE p.respondeu_em IS NOT NULL))::float / COUNT(*) DESC, COUNT(*) DESC LIMIT 12")->fetchAll();
         $out['horas'] = $pdo->query("SELECT (EXTRACT(HOUR FROM contatado_em)::int / 2) * 2 faixa, COUNT(*) enviados, COUNT(*) FILTER (WHERE respondeu_em IS NOT NULL) responderam
             FROM prospects WHERE contatado_em IS NOT NULL GROUP BY 1 ORDER BY 1")->fetchAll();
         $out['dias'] = $pdo->query("SELECT EXTRACT(ISODOW FROM contatado_em)::int dia, COUNT(*) enviados, COUNT(*) FILTER (WHERE respondeu_em IS NOT NULL) responderam
@@ -629,7 +636,10 @@ function prosp_aprendizado() {
     if ($boasHoras && $taxa($boasHoras[0]) > 0) $partes[] = 'entre ' . $boasHoras[0]['faixa'] . 'h e ' . ($boasHoras[0]['faixa'] + 2) . 'h (' . round(100 * $taxa($boasHoras[0])) . '% respondem)';
     if ($bonsDias && $taxa($bonsDias[0]) > 0) $partes[] = 'na ' . $nomesDia[$bonsDias[0]['dia']];
     $segBom = array_values(array_filter($out['segmentos'], fn($s) => $s['enviados'] >= 5 && $s['responderam'] > 0));
-    if ($partes) $out['dica'] = 'Seus leads respondem mais ' . implode(', ', $partes) . '.' . ($segBom ? ' O segmento que mais responde é ' . $segBom[0]['seg'] . ' (' . round(100 * $taxa($segBom[0])) . '%).' : '');
+    $segFecha = array_values(array_filter($out['segmentos'], fn($s) => (int)$s['fecharam'] > 0));
+    $txtFecha = $segFecha ? ' O que mais FECHA é ' . $segFecha[0]['seg'] . ' (' . (int)$segFecha[0]['fecharam'] . ' de ' . (int)$segFecha[0]['enviados'] . ').' : '';
+    if ($partes) $out['dica'] = 'Seus leads respondem mais ' . implode(', ', $partes) . '.' . ($segBom ? ' O segmento que mais responde é ' . $segBom[0]['seg'] . ' (' . round(100 * $taxa($segBom[0])) . '%).' : '') . $txtFecha;
+    elseif ($txtFecha) $out['dica'] = trim($txtFecha);
     elseif ($out['base'] < 20) $out['dica'] = 'Com umas 20 mensagens enviadas (e as respostas marcadas), aparece aqui o melhor horário, dia e segmento para chamar.';
     return $out;
 }
@@ -639,12 +649,14 @@ function prosp_resultado_ab() {
     global $pdo;
     try {
         $r = $pdo->query("SELECT variante, COUNT(*) enviados, COUNT(*) FILTER (WHERE respondeu_em IS NOT NULL) responderam,
-                COUNT(*) FILTER (WHERE status IN ('negociando','fechado')) avancaram
+                COUNT(*) FILTER (WHERE status IN ('negociando','fechado')) avancaram,
+                COUNT(*) FILTER (WHERE empresa_id IS NOT NULL OR status = 'fechado') fecharam
             FROM prospects WHERE passo > 0 AND variante IN ('a','b') GROUP BY variante")->fetchAll();
     } catch (PDOException $e) { return []; }
     $out = [];
     foreach ($r as $l) $out[$l['variante']] = ['enviados' => (int)$l['enviados'], 'responderam' => (int)$l['responderam'], 'avancaram' => (int)$l['avancaram'],
-        'taxa' => $l['enviados'] ? round(100 * $l['responderam'] / $l['enviados']) : 0];
+        'fecharam' => (int)$l['fecharam'], 'taxa' => $l['enviados'] ? round(100 * $l['responderam'] / $l['enviados']) : 0,
+        'taxa_fechou' => $l['enviados'] ? round(100 * $l['fecharam'] / $l['enviados'], 1) : 0];
     return $out;
 }
 
@@ -652,7 +664,14 @@ function prosp_resultado_ab() {
 function prosp_registrar_envio($id) {
     global $pdo;
     $st = $pdo->prepare("SELECT * FROM prospects WHERE id=?"); $st->execute([$id]);
-    if (($p = $st->fetch()) && (int)$p['passo'] === 0 && empty($p['variante'])) $pdo->prepare("UPDATE prospects SET variante=? WHERE id=?")->execute([prosp_variante($p), $id]);
+    if (($p = $st->fetch()) && (int)$p['passo'] === 0 && empty($p['variante'])) {
+        $v = prosp_variante($p);
+        $pdo->prepare("UPDATE prospects SET variante=? WHERE id=?")->execute([$v, $id]);
+        // Cérebro: guarda QUAL texto da 1ª mensagem ele recebeu (cada texto diferente é uma versão), para medir quem fecha
+        if (!function_exists('cerebro_versao_de')) require_once __DIR__ . '/cerebro.php';
+        $versao = cerebro_versao_de('prosp_abertura_' . $v, prosp_modelo($v === 'b' ? '1b' : 1), get_config('prosp_mensagem_' . ($v === 'b' ? '1b' : 1), '') !== '' ? 'dono' : 'codigo');
+        if ($versao) { try { $pdo->prepare("UPDATE prospects SET msg_versao_id=? WHERE id=?")->execute([$versao, $id]); } catch (PDOException $e) {} }
+    }
     $pdo->prepare("UPDATE prospects SET passo = LEAST(passo + 1, 3),
             status = CASE WHEN status IN ('novo') THEN 'contatado' ELSE status END,
             contatado_em = COALESCE(contatado_em, NOW()), ultimo_envio_em = NOW(),

@@ -2,7 +2,7 @@
 // suspensão/reativação, prévia e o seletor do Estúdio IA (postMessage) funcionando, responsividade básica.
 // Uso: tests/ambiente/subir.sh && node tests/funcional.cjs
 const L = require('./lib.cjs');
-const { FIX, sql, teste, exigir, sessao, csrfDe, paginas, BASE } = L;
+const { FIX, sql, teste, exigir, aguardar, sessao, csrfDe, paginas, BASE } = L;
 const A = FIX.A, B = FIX.B;
 const ERRO_PHP = /(Fatal error|Parse error|Warning: |Notice: |Deprecated: |Uncaught |SQLSTATE)/;
 const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
@@ -356,7 +356,8 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
         { instancia: 'gds-plataforma', numero: '5511900001111', texto: 'oi, quero saber o preço', nome: 'Outro', id: 'm2', em: Math.floor(Date.now() / 1000) },
         { instancia: 'gds-plataforma', numero: '5511988887777', texto: '[áudio]', audio: 'AAAA', mime: 'audio/ogg; codecs=opus', nome: 'Dono', id: 'm3', em: Math.floor(Date.now() / 1000) }] }) })).json();
     exigir(r.ok && r.ouvir.includes('gds-plataforma') && r.audio_de.includes('5511988887777'), 'resposta da ponte: ' + JSON.stringify(r).slice(0, 200));
-    await new Promise(s => setTimeout(s, 1500));
+    // o Jarvis processa DEPOIS de responder ao conector: espera o último efeito (o aviso do áudio) com prazo
+    await aguardar(() => +sql("SELECT count(*) FROM jarvis_historico WHERE detalhe LIKE 'Áudio não transcrito%'") >= 1);
     exigir(+sql("SELECT count(*) FROM jarvis_mensagens WHERE papel='dono'") === antes + 1, 'a mensagem do dono não chegou ao Jarvis (ou a de outro número chegou)');
     exigir(sql("SELECT texto FROM jarvis_mensagens WHERE papel='dono' ORDER BY id DESC LIMIT 1") === 'Jarvis, quem eu preciso cobrar?', 'texto errado');
     exigir(sql("SELECT intencao FROM jarvis_mensagens WHERE papel='jarvis' ORDER BY id DESC LIMIT 1") === 'cobrar', 'o Jarvis não respondeu com o comando certo');
@@ -565,6 +566,66 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     exigir((await ctx.get('/gds-sw.js')).status() === 200, 'service worker fora do ar');
   });
 
+  console.log('== Cérebro (memória de eventos, venda, custo de IA) ==');
+  const phpCerebro = (codigo) => require('child_process').execFileSync('php', ['-r', `require "config/db.php"; require "includes/migracoes.php"; require "includes/ia_helper.php"; require "includes/cerebro.php"; ${codigo}`],
+    { cwd: require('path').join(__dirname, '..', 'gds'), encoding: 'utf8', env: { ...process.env, GDS_DB_HOST: '/tmp', GDS_DB_PORT: process.env.GDS_DB_PORT || '5434', GDS_DB_NAME: 'gds_teste', GDS_DB_USER: 'postgres', GDS_DB_PASS: '', GDS_DB_SSLMODE: 'disable', GDS_GEMINI_BASE_URL: 'http://127.0.0.1:9' } });
+  await teste('cerebro', 'eventos por gatilho: envio, resposta, venda, pagamento e agendamento entram na memória sem dado pessoal', async () => {
+    const pid = +sql("INSERT INTO prospects (nome, telefone, whatsapp, status, passo, segmento_slug) VALUES ('Lead Cérebro', '11999990000', '5511999990000', 'novo', 0, 'barbearia') RETURNING id").split('\n')[0];
+    sql(`UPDATE prospects SET passo=1, status='contatado', contatado_em=NOW() WHERE id=${pid}`);
+    sql(`UPDATE prospects SET respondeu_em=NOW(), ia_intencao='preco' WHERE id=${pid}`);
+    sql(`UPDATE prospects SET empresa_id=${A.empresa_id}, status='fechado' WHERE id=${pid}`);
+    const tipos = sql(`SELECT string_agg(tipo, ',' ORDER BY id) FROM cerebro_eventos WHERE prospect_id=${pid}`);
+    for (const t of ['lead_novo', 'msg_enviada', 'respondeu', 'intencao', 'venda']) exigir(tipos.split(',').includes(t), `faltou o evento ${t}: ${tipos}`);
+    const antes = +sql("SELECT count(*) FROM cerebro_eventos WHERE tipo='pagamento'");
+    const pg = +sql(`INSERT INTO pagamentos_assinaturas (empresa_id, valor, vencimento, status) VALUES (${A.empresa_id}, 500, CURRENT_DATE, 'pendente') RETURNING id`).split('\n')[0];
+    sql(`UPDATE pagamentos_assinaturas SET status='pago', pago_em=NOW() WHERE id=${pg}`);
+    exigir(+sql("SELECT count(*) FROM cerebro_eventos WHERE tipo='pagamento'") === antes + 1, 'pagamento não virou evento');
+    exigir(sql(`SELECT valor FROM cerebro_eventos WHERE tipo='pagamento' ORDER BY id DESC LIMIT 1`) === '500.00', 'valor do pagamento errado');
+    sql(`INSERT INTO agendamentos (empresa_id, data_hora, status, origem) VALUES (${A.empresa_id}, NOW() + interval '2 days', 'agendado', 'site')`);
+    exigir(sql("SELECT ator FROM cerebro_eventos WHERE tipo='agendamento' ORDER BY id DESC LIMIT 1") === 'visitante', 'agendamento pelo site deveria ser do visitante');
+    // LGPD: nenhum telefone, nome ou texto de mensagem na memória
+    exigir(+sql("SELECT count(*) FROM cerebro_eventos WHERE meta::text ~ '\\d{10,}' OR meta::text ILIKE '%Lead Cérebro%'") === 0, 'dado pessoal entrou na memória');
+    // um gatilho com problema nunca derruba a operação original
+    sql(`UPDATE prospects SET status='negociando' WHERE id=${pid}`);
+    exigir(sql(`SELECT status FROM prospects WHERE id=${pid}`) === 'negociando', 'a operação original falhou');
+  });
+  await teste('cerebro', 'teste A/B da 1ª mensagem decidido pela VENDA: aplica a vencedora, registra e o desfazer volta atrás', async () => {
+    sql("DELETE FROM configuracoes WHERE chave IN ('prosp_ab_vencedora','cerebro_rotina_dia')"); sql("DELETE FROM cerebro_mudancas");
+    sql(`INSERT INTO prospects (nome, status, passo, variante, contatado_em, respondeu_em)
+         SELECT 'AB ' || g, CASE WHEN g % 2 = 1 AND g <= 9 THEN 'fechado' ELSE 'contatado' END, 1, CASE WHEN g % 2 = 1 THEN 'b' ELSE 'a' END,
+                NOW() - interval '20 days', CASE WHEN g <= 20 THEN NOW() - interval '19 days' END
+         FROM generate_series(1, 64) g`);
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/cerebro.php');
+    let h = await (await ad.get('/admin/cerebro.php')).text();
+    exigir(!ERRO_PHP.test(h) && /Teste da 1ª mensagem/.test(h) && /Custo de IA por recurso/.test(h), 'tela do cérebro com erro');
+    await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'rodar' } });
+    exigir(sql("SELECT valor FROM configuracoes WHERE chave='prosp_ab_vencedora'") === 'b', 'a versão que mais vende (B) não foi aplicada');
+    const mid = sql("SELECT id FROM cerebro_mudancas WHERE tipo='ab_vencedora' AND status='aplicada' ORDER BY id DESC LIMIT 1");
+    exigir(mid !== '', 'a mudança não foi registrada');
+    h = await (await ad.get('/admin/cerebro.php')).text(); exigir(/em uso para todos/.test(h) && /Desfazer/.test(h), 'tela não mostra a vencedora e o desfazer');
+    await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'desfazer', id: mid } });
+    exigir(sql("SELECT coalesce((SELECT valor FROM configuracoes WHERE chave='prosp_ab_vencedora'),'')") === '', 'desfazer não voltou a configuração');
+    exigir(sql(`SELECT status FROM cerebro_mudancas WHERE id=${mid}`) === 'desfeita', 'mudança não ficou como desfeita');
+    // sem venda, não decide (resposta sozinha não basta)
+    sql("UPDATE prospects SET status='contatado' WHERE nome LIKE 'AB %'"); sql("DELETE FROM configuracoes WHERE chave='cerebro_rotina_dia'");
+    await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'rodar' } });
+    exigir(sql("SELECT coalesce((SELECT valor FROM configuracoes WHERE chave='prosp_ab_vencedora'),'')") === '', 'decidiu o A/B sem nenhuma venda');
+    sql("DELETE FROM prospects WHERE nome LIKE 'AB %'");
+  });
+  await teste('cerebro', 'custo de IA por recurso e teto mensal: passou do teto, a chamada nem sai', async () => {
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('ia_provider','gemini'),('ia_api_key_gemini','chave-falsa-teste'),('ia_teto_mensal','0') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor");
+    sql("DELETE FROM ia_uso");
+    let out = phpCerebro(`$r = chamar_ia("Diga oi", 50, 3); echo json_encode(['ok' => $r['ok'], 'teto' => !empty($r['teto'])]);`);
+    exigir(/"teto":false/.test(out), 'teto zerado não deveria bloquear: ' + out);
+    exigir(+sql("SELECT coalesce(sum(chamadas),0) FROM ia_uso") === 1, 'a chamada não foi contada');
+    const rec = sql("SELECT recurso FROM ia_uso LIMIT 1"); exigir(rec !== '' && rec !== 'desconhecido', 'recurso não identificado: ' + rec);
+    sql("INSERT INTO ia_uso (dia, recurso, provedor, chamadas, custo_estimado) VALUES (CURRENT_DATE, 'teste/gasto', 'gemini', 1, 10)");
+    sql("UPDATE configuracoes SET valor='5' WHERE chave='ia_teto_mensal'");
+    out = phpCerebro(`$r = chamar_ia("Diga oi", 50, 3); echo json_encode(['ok' => $r['ok'], 'teto' => !empty($r['teto'])]);`);
+    exigir(/"teto":true/.test(out), 'passou do teto e a IA foi chamada: ' + out);
+    exigir(+sql("SELECT coalesce(sum(chamadas),0) FROM ia_uso WHERE recurso <> 'teste/gasto'") === 1, 'chamada bloqueada foi contada como feita');
+    sql("UPDATE configuracoes SET valor='0' WHERE chave='ia_teto_mensal'"); sql("DELETE FROM configuracoes WHERE chave='ia_api_key_gemini'");
+  });
   console.log('== Prévia e Estúdio IA ==');
   const br = await L.chromium.launch();
   const login = async (ctx, email) => { const pg = await ctx.newPage(); await pg.goto(BASE + '/login.php'); await pg.fill('input[name=email]', email); await pg.fill('input[name=senha]', FIX.senha); await Promise.all([pg.waitForNavigation(), pg.click('button[type=submit]')]); return pg; };

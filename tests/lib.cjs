@@ -45,6 +45,13 @@ async function teste(categoria, nome, fn) {
   }
 }
 function exigir(cond, msg) { if (!cond) throw new Error(msg); }
+// Espera uma condição que depende de trabalho feito DEPOIS da resposta HTTP (ex.: Jarvis pelo WhatsApp).
+// Confere a cada 250 ms até o prazo; não afrouxa nada: se o prazo acabar, o teste reprova igual.
+async function aguardar(cond, prazoMs = 10000) {
+  const fim = Date.now() + prazoMs;
+  while (Date.now() < fim) { if (cond()) return true; await new Promise(s => setTimeout(s, 250)); }
+  return cond();
+}
 
 // Sessão HTTP (cookies próprios) já logada
 async function sessao(email, senha = FIX.senha) {
@@ -68,4 +75,4 @@ function salvar(nome) {
   return resumo;
 }
 
-module.exports = { BASE, FIX, sql, digitalEmpresa, digitalPorTabela, diferencas, teste, exigir, sessao, csrfDe, paginas, salvar, resultados, chromium, request };
+module.exports = { BASE, FIX, sql, digitalEmpresa, digitalPorTabela, diferencas, teste, exigir, aguardar, sessao, csrfDe, paginas, salvar, resultados, chromium, request };

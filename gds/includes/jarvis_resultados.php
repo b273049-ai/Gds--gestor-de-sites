@@ -82,6 +82,8 @@ function jarvis_relatorio_texto($dias = 7) {
     if (!empty($r['melhor']['tema'])) $l[] = '🏆 Melhor post do Jarvis (30 dias): "' . mb_strimwidth($r['melhor']['tema'], 0, 70, '…') . '" — nota ' . number_format((float)$r['melhor']['nota_real'], 1, ',', '') . '.';
     if ($ap['nichos']) { $top = array_key_first($ap['nichos']); if ($ap['nichos'][$top] > 0) $l[] = '🧠 Aprendi: você aprova mais conteúdo de "' . $top . '"' . ($ap['formato_preferido'] ? ' em formato ' . (JARVIS_FORMATOS_ROT[$ap['formato_preferido']] ?? $ap['formato_preferido']) : '') . '. Vou priorizar isso no radar.'; }
     $l[] = '🤖 IA usada na semana: ' . $r['ia'] . ' chamada(s).';
+    // Cérebro: o que a plataforma aprendeu pela venda (sem IA)
+    try { if (!function_exists('cerebro_resumo_semana')) require_once __DIR__ . '/cerebro.php'; $cer = cerebro_resumo_semana(); if ($cer !== '') { $l[] = ''; $l[] = $cer; } } catch (Throwable $e) {}
     $l[] = ''; $l[] = 'Plano da semana: aprove as ações pendentes, publique 3 roteiros do radar e chame os leads quentes logo cedo.';
     return function_exists('jarvis_plural') ? jarvis_plural(implode("\n", $l)) : implode("\n", $l);
 }
