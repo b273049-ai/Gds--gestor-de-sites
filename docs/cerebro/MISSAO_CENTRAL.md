@@ -1,0 +1,104 @@
+# Cérebro + Jarvis: centro de inteligência do GDS — diagnóstico, arquitetura e plano
+
+Status (2026-12-08): **Etapas 1 e 2 concluídas; decisões do dono na seção 6; Etapa 3 (fundação) em andamento.** Base: branch `claude/cerebro-topico1`, produção na versão de banco 60.
+
+Tudo abaixo foi conferido no código, no banco de produção (só metadados e contagens) e na Hostinger, em 2026-12-08.
+
+## 1. Estrutura atual (verificada)
+
+| Camada | O que existe |
+|---|---|
+| Hospedagem | Hostinger compartilhada (Apache + CDN `hcdn`), PHP 8 puro, sem framework nem Composer |
+| Banco | Supabase Postgres 17, 103 tabelas com RLS, migrações automáticas na 1ª visita (`includes/migracoes.php`, versão 60) |
+| Segundo plano | **Cron real**: `*/5 * * * *` chama `cron.php` com chave (`hash_equals`), `set_time_limit(120)`. 16 rotinas encadeadas, cada uma em `try/catch`. Não existe worker permanente, fila nem processo longo |
+| IA | `includes/ia_helper.php`: adaptadores para Gemini, Anthropic e qualquer API compatível com OpenAI (Groq, OpenRouter). Principal em produção: **Gemini** (`gemini-3.5-flash`), com chave. Chave do Groq também salva, **mas a IA reserva está vazia** (o fallback existe no código e está desligado). Sem chave da Anthropic. Teto mensal configurado: 15 |
+| Jarvis | ~9,3 mil linhas (`includes/jarvis*.php`, `admin/jarvis*.php`), 64 poderes, roteador "sem IA primeiro", voz no navegador (Web Speech API, `assets/js/jarvis-voz.js`), áudio no WhatsApp, radar diário, roteiros, espião de concorrentes, relatório semanal, lembretes, ponte do notebook (`gdsos-ponte`) |
+| Cérebro (publicado hoje) | Migração 59/60: `cerebro_eventos` (9 gatilhos), `ia_uso` com teto, `cerebro_prompts` (A/B decidido pela venda), `cerebro_objecoes`, `cerebro_mudancas` (com desfazer), tela Admin → Cérebro |
+| Prospecção | 6.810 leads; piloto automático com freios (aquecimento, horário, opt-out, pausa sozinho); IA classifica a intenção da resposta |
+| Comercial | 3 propostas, 8 pagamentos de assinatura, 12 empresas, 0 vendas de vendedor |
+
+## 2. Funcionalidades: completas, parciais e só aparentes
+
+| Item | Situação real |
+|---|---|
+| Chat por voz do Jarvis | **Funciona** no navegador (reconhecimento e voz do sistema, grátis). Fora do navegador, só áudio pelo WhatsApp |
+| "Jarvis controla o GDS pelo Claude" | **Não existe.** "Abre o Claude" só abre `claude.ai` numa aba. O Jarvis controla o GDS pelos próprios 64 poderes em PHP, não pelo Claude |
+| Pesquisa fora da plataforma | Parcial: radar com fontes gratuitas (Trends, YouTube, Notícias, HN). Busca web geral com IA está **desligada** (paga) |
+| Aprendizado do Jarvis | Parcial: aprende com aprovações e recusas de marketing. `jarvis_memoria` tem **0 registros** em produção |
+| Ações com aprovação | **Funciona**, mas está travado: **94 ações aguardando** sua aprovação (66 reativar, 22 leads…) e 8 executadas. O gargalo hoje é a fila de aprovação, não a falta de inteligência |
+| Fallback de IA | Código pronto, **desligado** em produção (`ia_provider_reserva` vazio) |
+| Memória de eventos do cérebro | Publicada hoje, ainda com 0 eventos (começa agora) |
+| Trabalho 24 h | **Parcial e real**: o cron de 5 em 5 min roda mesmo com tudo fechado. Mas cada execução tem no máximo 120 s, então "trabalho contínuo" = blocos curtos a cada 5 min, não um processo pensando sem parar |
+
+## 3. Limites técnicos que mudam o pedido (sem eles o sistema prometeria o que não faz)
+
+1. **Claude Pro não é API.** A assinatura serve para o claude.ai e para o **Claude Code**. O PHP do site não pode usá-la:
+   chamar o Claude pelo servidor exige uma chave de API paga, à parte. Contornar isso violaria os termos.
+   O jeito oficial de usar o Pro no projeto é o **Claude Code** (este notebook, ou tarefas agendadas na nuvem pelo
+   `/schedule`), sujeito aos limites de uso do plano.
+2. **"Engenheiro autônomo" não roda dentro do site.** Um PHP em hospedagem compartilhada não pode editar e testar o
+   próprio código com segurança. O desenho seguro: o Cérebro **registra** bugs e melhorias numa fila; uma sessão do
+   Claude Code (agendada) pega a fila, trabalha numa branch, roda as duas suítes e devolve o resultado ao Cérebro.
+3. **300 investigações por dia** cabem na infraestrutura atual: 288 execuções do cron por dia. A maioria das
+   perguntas internas e comerciais se responde com **SQL sobre dados reais**, sem IA. As de "aprendizado geral"
+   (tecnologia, mercado) precisam de busca na web, que hoje é paga ou limitada. Com orçamento de IA zero, a meta
+   realista é: as perguntas internas e comerciais respondidas por dados, e as gerais limitadas às fontes gratuitas.
+   **Nenhuma pergunta é inventada para bater a meta.**
+4. **Contato comercial autônomo:** o piloto já envia a cadência com freios. Deixar a IA **negociar sozinha** com o
+   lead (sem você aprovar cada resposta) é a parte de maior risco: banimento do número e mensagem errada em seu nome.
+   Desconto 0% e preços só os cadastrados (R$ 1.000, promoção de R$ 500 até 31/12/2026, mensalidade R$ 99,90).
+
+## 4. Arquitetura proposta (sobre o que existe, sem um segundo Jarvis)
+
+```
+                 ┌──────────────── CÉREBRO (decide, aprende) ────────────────┐
+ eventos (59) ──►│ investigações → evidências → conhecimento (validado)      │
+ ia_uso (59)  ──►│ objetivos/metas reais · prioridade (segurança > dados > $)│
+                 └───────┬───────────────────────────────▲───────────────────┘
+                         │ tarefa (id, tipo, estado)      │ resultado + evidência
+                 ┌───────▼───────────────────────────────┴───────────────────┐
+                 │        FILA ÚNICA: cerebro_tarefas (nova)                 │
+                 │  estados: nova → em_andamento → aguardando_aprovacao →    │
+                 │  concluida | falhou | cancelada ; tentativas, trava, prazo│
+                 └───────┬──────────────────────┬────────────────────────────┘
+                         │                      │
+            ┌────────────▼─────────┐  ┌─────────▼──────────────────────────┐
+            │ JARVIS (executa)     │  │ ENGENHEIRO (Claude Code agendado)  │
+            │ 64 poderes existentes│  │ lê a fila por API com chave,       │
+            │ voz, WhatsApp, painel│  │ branch + testes + relatório        │
+            └──────────────────────┘  └────────────────────────────────────┘
+            Aprovação humana: reaproveita jarvis_acoes (já tem tela, histórico e desfazer)
+```
+
+- **Memória compartilhada:** `cerebro_conhecimento` (categoria, afirmação, tipo fato|hipótese|conclusão, fontes,
+  confiança, versão, status ativo|revisar|expirado, `valido_ate`), com histórico de versões. `jarvis_memoria`
+  passa a ler e escrever nela (o Jarvis não ganha uma segunda memória).
+- **Investigações:** `cerebro_perguntas` (área geral|comercial|interna, texto, chave única normalizada contra
+  duplicata, prioridade, estado, resposta, evidência, confiança, tentativas com limite para não entrar em ciclo).
+- **Provedores de IA:** o `ia_helper` já tem adaptadores; falta um **roteador por tarefa** (barato/rápido ×
+  qualidade), registro de latência e erro por provedor em `ia_uso`, e ligar a reserva (Groq).
+- **Segurança:** todas as tabelas com RLS; tudo só `exigir_login('admin')`; conteúdo externo (páginas, respostas de
+  lead) entra como dado e nunca muda regra; o Cérebro não tem poder de mudar as próprias permissões (a tabela de
+  limites só é alterada pela tela, por você); botão de **pausa de emergência** checado pelo cron antes de cada rotina.
+
+## 5. Plano por etapas (cada uma com testes do zero, documentação e publicação pela regra 11)
+
+| # | Etapa | Entrega | IA? |
+|---|---|---|---|
+| 3 | Fundação | `cerebro_tarefas`, `cerebro_conhecimento` (versionado), `cerebro_limites` + pausa de emergência; Jarvis lê e grava na memória única; reserva de IA ligada; latência e erro por provedor | Não |
+| 4 | Aprendizado | `cerebro_perguntas` + gerador por regras sobre dados reais (funil, objeções, saúde das empresas, erros de log, lentidão) + validação com evidência; até 300/dia só se houver perguntas reais | Pouca |
+| 5 | Comercial | Pontuação pela venda, ciclo do cliente (17 etapas mapeadas sobre tabelas existentes), risco de cancelamento, pós-venda, limpeza da fila de 94 aprovações (agrupar/expirar o que perdeu validade) | Pouca |
+| 6 | Engenharia | Fila de engenharia + API com chave para o Claude Code agendado; relatório de testes volta ao Cérebro | Claude Code (Pro) |
+| 7 | Painel | Admin → Cérebro com as abas A–I e relatório diário, só com dados reais | Não |
+| 8 | Operação | Trava por rotina (sem execução duplicada), retentativas, alerta no WhatsApp quando o cron para | Não |
+| 9–10 | Segurança e validação | Casos novos em `seguranca.cjs` e `funcional.cjs`, cenários de falha (IA fora, tarefa interrompida, duplicata, acesso indevido) | — |
+
+## 6. Decisões do dono (2026-12-08)
+1. **Engenharia autônoma:** o Claude Code agendado corrige numa branch e roda os testes, mas **só publica com OK do
+   dono**. Para o agente autônomo, isso é uma exceção à regra 11.
+2. **Negociação:** a IA responde sozinha "quem é", "quanto custa", "o que inclui" e manda o link da prévia.
+   Proposta, fechamento e o que fugir do roteiro voltam para o dono. Desconto 0%. **O preço é dinâmico, definido pelo
+   dono para cada cliente:** a IA só informa o valor que o dono definiu para aquele lead. Sem valor definido, a
+   pergunta volta para o dono. Hoje não existe esse campo por lead; ele será criado na Etapa 5.
+3. **Orçamento de IA: zero.** Gemini grátis como principal e Groq (chave já salva) como reserva.
+4. **Fila de 94 ações:** expirar (sem apagar) as que têm mais de 14 dias ou já perderam o sentido, e agrupar o resto em lotes.
