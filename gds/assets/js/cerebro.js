@@ -30,12 +30,6 @@
     var t = document.getElementById('cbCopTexto'); if (t) setTimeout(function () { t.focus(); }, 60);
     rolarLog();
   });
-  document.addEventListener('keydown', function (ev) {
-    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === 'k' || ev.key === 'K')) {
-      ev.preventDefault();
-      if (cop && cop.open) fechar(cop); else { abrir(cop); var t = document.getElementById('cbCopTexto'); if (t) t.focus(); rolarLog(); }
-    }
-  });
 
   // ---------- Copiloto ----------
   var log = document.getElementById('cbCopLog'), form = document.getElementById('cbCopForm'), caixa = document.getElementById('cbCopTexto');
@@ -230,4 +224,106 @@
   document.addEventListener('visibilitychange', function () { if (!document.hidden) atualizar(); else estadoVivo(); });
   ultimaHora = hhmm(new Date()); estadoVivo('ok');
   agendar();
+})();
+
+// ---------- Núcleo vivo (tela Agora) ----------
+// Esfera de rede desenhada em canvas. O comportamento vem SÓ do estado real que o servidor pôs em
+// data-atividade (ocioso, executando, aprendendo, aguardando, erro, parado): não simula "pensamento".
+// A atualização ao vivo troca o HTML; o laço reencontra o canvas novo sozinho. Pausa com a aba oculta;
+// com "reduzir movimento" desenha um quadro parado.
+(function () {
+  var PERFIS = {
+    ocioso:     { cor: [120, 190, 255], vel: .0018, brilho: .85, pulsos: 0,  faisca: 0 },
+    executando: { cor: [120, 175, 255], vel: .0042, brilho: 1,   pulsos: 9,  faisca: 0 },
+    aprendendo: { cor: [110, 220, 255], vel: .0028, brilho: .9,  pulsos: 3,  faisca: .05 },
+    aguardando: { cor: [233, 190, 110], vel: .0016, brilho: .7,  pulsos: 0,  faisca: 0 },
+    erro:       { cor: [242, 120, 115], vel: .0014, brilho: .7,  pulsos: 0,  faisca: 0 },
+    parado:     { cor: [130, 142, 165], vel: 0,     brilho: .35, pulsos: 0,  faisca: 0 }
+  };
+  var reduzir = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var N = 110, pts = [], arestas = [], i, j;
+  for (i = 0; i < N; i++) { // distribuição de Fibonacci na esfera
+    var y = 1 - (i / (N - 1)) * 2, r = Math.sqrt(1 - y * y), th = i * 2.399963;
+    pts.push({ x: Math.cos(th) * r, y: y, z: Math.sin(th) * r, luz: 0 });
+  }
+  for (i = 0; i < N; i++) for (j = i + 1; j < N; j++) {
+    var dx = pts[i].x - pts[j].x, dy = pts[i].y - pts[j].y, dz = pts[i].z - pts[j].z;
+    if (dx * dx + dy * dy + dz * dz < .085) arestas.push([i, j]);
+  }
+  var tela = null, ctx = null, fig = null, ang = 0, t = 0, pulsos = [], lado = 0, dpr = 1, rodando = false;
+  function ligar() {
+    var c = document.querySelector('.cb-nucleo-tela');
+    if (c === tela) return !!c;
+    tela = c; if (!c) return false;
+    fig = c.closest('.cb-nucleo'); ctx = c.getContext('2d');
+    dpr = Math.min(2, window.devicePixelRatio || 1); lado = c.clientWidth || 300;
+    c.width = Math.round(lado * dpr); c.height = Math.round(lado * dpr);
+    return true;
+  }
+  function rgba(c, a) { return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a.toFixed(3) + ')'; }
+  function quadro() {
+    var p = PERFIS[(fig && fig.getAttribute('data-atividade')) || 'ocioso'] || PERFIS.ocioso;
+    var W = lado, cx = W / 2, cy = W / 2, R = W * .33, c = p.cor;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, W);
+    t++; ang += p.vel;
+    // halo
+    var respira = p === PERFIS.aguardando ? .75 + .25 * Math.sin(t / 40) : 1;
+    var g = ctx.createRadialGradient(cx, cy, R * .1, cx, cy, R * 1.55);
+    g.addColorStop(0, rgba(c, .32 * p.brilho * respira)); g.addColorStop(.55, rgba(c, .08 * p.brilho)); g.addColorStop(1, rgba(c, 0));
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, W);
+    // órbitas
+    ctx.lineWidth = 1;
+    [[1.38, .3, .35], [1.6, .22, -.5]].forEach(function (o, k) {
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(o[2]);
+      ctx.beginPath(); ctx.ellipse(0, 0, R * o[0], R * o[0] * o[1], 0, 0, Math.PI * 2);
+      ctx.strokeStyle = rgba(c, .18 * p.brilho); ctx.stroke();
+      if (p.vel) { var a = ang * (k ? -2.2 : 3) + k * 2; ctx.beginPath(); ctx.arc(Math.cos(a) * R * o[0], Math.sin(a) * R * o[0] * o[1], 2.2, 0, 7); ctx.fillStyle = rgba(c, .9); ctx.fill(); }
+      ctx.restore();
+    });
+    // projeção
+    var ca = Math.cos(ang), sa = Math.sin(ang), inc = .38, ci = Math.cos(inc), si = Math.sin(inc), pr = [];
+    for (i = 0; i < N; i++) {
+      var q = pts[i], x = q.x * ca + q.z * sa, z = -q.x * sa + q.z * ca, y2 = q.y * ci - z * si, z2 = q.y * si + z * ci;
+      var esc = 1 / (1.9 - z2 * .55);
+      pr.push({ x: cx + x * R * esc * 1.5, y: cy + y2 * R * esc * 1.5, z: z2 });
+      if (p.faisca && Math.random() < p.faisca * .08) q.luz = 1;
+      q.luz *= .96;
+    }
+    ctx.lineWidth = .7;
+    arestas.forEach(function (e) {
+      var a = pr[e[0]], b = pr[e[1]], prof = (a.z + b.z) / 2;
+      ctx.strokeStyle = rgba(c, (.08 + .32 * (prof + 1) / 2) * p.brilho);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    });
+    for (i = 0; i < N; i++) {
+      var s = pr[i], f = (s.z + 1) / 2, l = pts[i].luz;
+      ctx.beginPath(); ctx.arc(s.x, s.y, .7 + f * 1.5 + l * 2.2, 0, 7);
+      ctx.fillStyle = l > .05 ? rgba([235, 250, 255], .5 + l * .5) : rgba(c, Math.min(1, (.35 + .75 * f) * p.brilho));
+      ctx.fill();
+    }
+    // pulsos correndo pelas ligações (só quando há tarefa executando de verdade)
+    while (pulsos.length < p.pulsos) pulsos.push({ e: arestas[(Math.random() * arestas.length) | 0], k: 0, v: .012 + Math.random() * .02 });
+    if (pulsos.length > p.pulsos) pulsos.length = p.pulsos;
+    pulsos.forEach(function (u, n) {
+      u.k += u.v; if (u.k >= 1) { pulsos[n] = { e: arestas[(Math.random() * arestas.length) | 0], k: 0, v: u.v }; return; }
+      var a = pr[u.e[0]], b = pr[u.e[1]], x = a.x + (b.x - a.x) * u.k, y = a.y + (b.y - a.y) * u.k;
+      var gg = ctx.createRadialGradient(x, y, 0, x, y, 7); gg.addColorStop(0, 'rgba(240,250,255,.95)'); gg.addColorStop(1, rgba(c, 0));
+      ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.fill();
+    });
+  }
+  function laco() {
+    if (document.hidden) { rodando = false; return; }
+    if (ligar()) quadro();
+    requestAnimationFrame(laco);
+  }
+  function iniciar() {
+    if (reduzir) { if (ligar()) quadro(); return; }
+    if (!rodando) { rodando = true; requestAnimationFrame(laco); }
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) iniciar(); });
+  if (reduzir) { // sem laço: redesenha quando a atualização ao vivo troca o canvas
+    var alvo = document.getElementById('cbAgora') || document.body;
+    new MutationObserver(function () { if (ligar()) quadro(); }).observe(alvo, { childList: true, subtree: true });
+  }
+  if (document.querySelector('.cb-nucleo-tela')) iniciar();
 })();

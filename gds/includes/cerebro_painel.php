@@ -164,6 +164,9 @@ function painel_agora() {
         'ia' => ['custo' => function_exists('ia_custo_mes') ? (float)ia_custo_mes() : 0.0, 'teto' => (float)get_config('ia_teto_mensal', '0')],
         'conversa' => $conversa,
         'sem_rls' => painel_n("SELECT COUNT(*)::int n FROM pg_class c JOIN pg_namespace s ON s.oid=c.relnamespace WHERE s.nspname='public' AND c.relkind='r' AND NOT c.relrowsecurity"),
+        // para o núcleo vivo: minutos desde o último aprendizado e desde a última falha (null = nunca)
+        'aprendeu_min' => cerebro_q("SELECT FLOOR(EXTRACT(EPOCH FROM NOW() - MAX(atualizado_em)) / 60)::int m FROM cerebro_conhecimento WHERE empresa_id IS NULL")[0]['m'] ?? null,
+        'falha_min' => cerebro_q("SELECT FLOOR(EXTRACT(EPOCH FROM NOW() - MAX(concluida_em)) / 60)::int m FROM cerebro_tarefas WHERE estado='falhou'")[0]['m'] ?? null,
     ];
 }
 

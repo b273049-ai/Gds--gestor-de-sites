@@ -50,14 +50,18 @@ if ($a['falhas_24h'] > 0) $alertas[] = ['aviso', $pl($a['falhas_24h'], 'tarefa f
 if ($a['ia']['teto'] > 0 && $a['ia']['custo'] >= 0.8 * $a['ia']['teto']) $alertas[] = ['aviso', 'O custo de IA do mês chegou a ' . round(100 * $a['ia']['custo'] / $a['ia']['teto']) . '% do teto.', 'cerebro.php?aba=aprendizado#limites', 'Ver limites'];
 if ($a['sem_rls'] > 0) $alertas[] = ['perigo', $pl($a['sem_rls'], 'tabela', 'tabelas') . ' do banco sem RLS.', 'cerebro.php?aba=engenharia', 'Ver engenharia'];
 $esperandoN = (int)($c['aguardando_aprovacao'] ?? 0) + count($a['perguntas']);
+// O que o núcleo mostra agora: sempre derivado de dado real (nada de "pensando" inventado)
+if (in_array($s['nivel'], ['parado', 'pausa'], true)) { $ativ = 'parado'; $ativRot = $s['rotulo']; }
+elseif ($a['falha_min'] !== null && (int)$a['falha_min'] < 60) { $ativ = 'erro'; $ativRot = 'Uma tarefa falhou há ' . (int)$a['falha_min'] . ' min'; }
+elseif ((int)($c['em_andamento'] ?? 0) > 0) { $ativ = 'executando'; $ativRot = 'Executando ' . $pl($c['em_andamento'], 'tarefa', 'tarefas'); }
+elseif ($a['aprendeu_min'] !== null && (int)$a['aprendeu_min'] < 15) { $ativ = 'aprendendo'; $ativRot = 'Aprendendo: memória atualizada há ' . (int)$a['aprendeu_min'] . ' min'; }
+elseif ($esperandoN > 0) { $ativ = 'aguardando'; $ativRot = 'Aguardando você: ' . $pl($esperandoN, 'item', 'itens'); }
+else { $ativ = 'ocioso'; $ativRot = 'Em espera: nada rodando agora'; }
 ?>
-<div class="cb-agora-vivo" data-gerado="<?= (int)$a['gerado'] ?>" data-saude="<?= e($s['nivel']) ?>" data-rotulo="<?= e($s['rotulo']) ?>"<?= $min !== null ? ' data-min="' . (int)$min . '"' : '' ?>>
+<div class="cb-agora-vivo" data-atividade="<?= e($ativ) ?>" data-gerado="<?= (int)$a['gerado'] ?>" data-saude="<?= e($s['nivel']) ?>" data-rotulo="<?= e($s['rotulo']) ?>"<?= $min !== null ? ' data-min="' . (int)$min . '"' : '' ?>>
 <section class="cb-heroi" aria-labelledby="cbHeroiT">
-    <div class="cb-nucleo" data-saude="<?= e($s['nivel']) ?>" style="--prog:<?= round($prog, 3) ?>">
-        <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="cb-nucleo-trilho" cx="60" cy="60" r="52"/><circle class="cb-nucleo-arco" cx="60" cy="60" r="52" pathLength="100"/></svg>
-        <div class="cb-nucleo-centro"><strong><?= $min === null ? '—' : (int)$min ?></strong><span><?= $min === null ? 'sem ciclo' : 'min desde o ciclo' ?></span></div>
-    </div>
     <div class="cb-heroi-texto">
+        <p class="cb-heroi-rotulo"><span class="cb-atividade" data-atividade="<?= e($ativ) ?>"><?= e($ativRot) ?></span></p>
         <h2 id="cbHeroiT"><?= e($s['nivel'] === 'ok' || $s['nivel'] === 'lento' ? 'O Cérebro está ativo' : $s['rotulo']) ?></h2>
         <p><?= e($frase) ?></p>
         <ul class="cb-sinais" aria-label="Partes do sistema">
@@ -66,11 +70,16 @@ $esperandoN = (int)($c['aguardando_aprovacao'] ?? 0) + count($a['perguntas']);
             <li data-estado="on"><?= e($pl($a['memoria'], 'conhecimento', 'conhecimentos')) ?> na memória</li>
         </ul>
     </div>
+    <figure class="cb-nucleo" data-saude="<?= e($s['nivel']) ?>" data-atividade="<?= e($ativ) ?>" style="--prog:<?= round($prog, 3) ?>">
+        <canvas class="cb-nucleo-tela" width="320" height="320" aria-hidden="true"></canvas>
+        <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="cb-nucleo-trilho" cx="60" cy="60" r="57"/><circle class="cb-nucleo-arco" cx="60" cy="60" r="57" pathLength="100"/></svg>
+        <figcaption><strong><?= $min === null ? '—' : (int)$min . ' min' ?></strong> <?= $min === null ? 'sem ciclo registrado' : 'desde o último ciclo (limite ' . $vig . ' min)' ?></figcaption>
+    </figure>
     <dl class="cb-vitais">
         <div><dt>Executando</dt><dd><?= (int)($c['em_andamento'] ?? 0) ?></dd></div>
         <div><dt>Na fila</dt><dd><?= (int)($c['nova'] ?? 0) ?></dd></div>
         <div<?= $esperandoN ? ' data-destaque' : '' ?>><dt>Esperando você</dt><dd><?= $esperandoN ?></dd></div>
-        <div><dt>Concluídas em 24 h</dt><dd><?= (int)$a['concluidas_24h'] ?></dd><?php if ($a['falhas_24h']): ?><small><?= (int)$a['falhas_24h'] ?> falharam</small><?php endif; ?></div>
+        <div><dt>Feitas em 24 h</dt><dd><?= (int)$a['concluidas_24h'] ?></dd><?php if ($a['falhas_24h']): ?><small><?= (int)$a['falhas_24h'] ?> falharam</small><?php endif; ?></div>
     </dl>
 </section>
 

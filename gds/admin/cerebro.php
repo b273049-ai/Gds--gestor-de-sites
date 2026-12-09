@@ -135,8 +135,8 @@ $esperandoTopo = nucleo_pronto() ? painel_n("SELECT COUNT(*)::int n FROM cerebro
 <html lang="pt-br">
 <head><?= painel_head(CEREBRO_ABAS[$aba] . ' · Cérebro - GDS Admin') ?>
 <meta name="theme-color" content="#05070b">
-<link rel="stylesheet" href="/assets/css/cerebro.css?v=1">
-<script src="/assets/js/cerebro.js?v=1" defer></script>
+<link rel="stylesheet" href="/assets/css/cerebro.css?v=2">
+<script src="/assets/js/cerebro.js?v=2" defer></script>
 </head>
 <body class="cb-app" data-aba="<?= e($aba) ?>">
 <a class="pular-conteudo" href="#cbConteudo">Pular para o conteúdo</a>
@@ -156,7 +156,7 @@ $esperandoTopo = nucleo_pronto() ? painel_n("SELECT COUNT(*)::int n FROM cerebro
             <?php endif; ?>
             <form method="post" class="cb-so-largo"><?= csrf_campo() ?><input type="hidden" name="acao" value="rodar"><input type="hidden" name="aba" value="<?= e($aba) ?>">
                 <button class="btn btn-ghost btn-sm" type="submit" title="Roda agora a rotina do Cérebro (o que o cron faria no próximo ciclo)"><?= icone('atualizar', 16) ?><span>Rodar ciclo</span></button></form>
-            <button type="button" class="btn btn-sm cb-btn-jarvis js-copiloto-abrir" aria-haspopup="dialog" aria-controls="cbCopiloto"><?= icone('chat', 16) ?><span>Perguntar ao <?= e($jvNome) ?></span><kbd class="cb-so-largo">Ctrl K</kbd></button>
+            <button type="button" class="btn btn-sm cb-btn-jarvis js-copiloto-abrir" aria-haspopup="dialog" aria-controls="cbCopiloto"><?= icone('chat', 16) ?><span>Perguntar ao <?= e($jvNome) ?></span></button>
         </div>
     </header>
     <nav class="cb-nav" aria-label="Seções do Cérebro">

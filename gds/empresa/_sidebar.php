@@ -56,3 +56,4 @@ $soRastreio = ($mods['empresa']['segmento_slug'] ?? '') === 'rastreio-motoboy';
         <a href="/logout.php" class="logout"><?= icone('sair') ?><span>Sair</span></a>
     </div>
 </aside>
+<?= painel_topo('Meu negócio') ?>

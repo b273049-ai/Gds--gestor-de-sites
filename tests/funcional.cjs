@@ -935,11 +935,43 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     const ruins = [];
     for (const aba of ['aprendizado', 'investigacoes', 'comercial', 'jarvis', 'engenharia', 'objetivos', 'memoria', 'tarefas', 'controles', 'linha']) {
       const r = await ad.get('/admin/cerebro.php?aba=' + aba); const t = await r.text();
-      if (r.status() !== 200 || ERRO_PHP.test(t) || !t.includes('aria-current="page"')) ruins.push(aba + '=' + r.status());
+      if (r.status() !== 200 || ERRO_PHP.test(t) || !/class="cb-nav[\s\S]*aria-current="page"/.test(t)) ruins.push(aba + '=' + r.status());
     }
     exigir(!ruins.length, 'seções com problema: ' + ruins.join(', '));
     sql("DELETE FROM cerebro_tarefas WHERE chave='func-cb1'"); sql("DELETE FROM configuracoes WHERE chave='cron_ultimo'");
     return { detalhe: 'Agora + 10 seções + parcial' };
+  });
+  await teste('design', 'redesign: barra superior e busca Ctrl+K nos três painéis, sem misturar papéis; núcleo do Cérebro mostra a atividade real', async () => {
+    const casos = [[FIX.admin.email, '/admin/index.php', 'admin'], [FIX.A.email, '/empresa/index.php', 'empresa'], [FIX.V1.email, '/vendedor/index.php', 'vendedor']];
+    for (const [email, url, papel] of casos) {
+      const h = await (await (await sessao(email)).get(url)).text();
+      exigir(!ERRO_PHP.test(h), `erro de PHP em ${url}`);
+      exigir(h.includes('<header class="topo"') && h.includes('id="gdsPaleta"'), `${papel}: faltou a barra superior ou a paleta`);
+      const menu = (h.match(/<aside class="sidebar[\s\S]*?<\/aside>/) || [''])[0];
+      exigir(menu.length > 100, `${papel}: menu lateral não encontrado`);
+      for (const outro of ['admin', 'empresa', 'vendedor'].filter(x => x !== papel)) exigir(!menu.includes(`href="/${outro}/`), `${papel}: o menu (fonte da paleta) tem link de ${outro}`);
+      exigir(papel === 'admin' ? h.includes('class="topo-estado"') : !h.includes('class="topo-estado"'), `${papel}: estado do sistema no lugar errado`);
+    }
+    const ad = await sessao(FIX.admin.email);
+    const ativ = async () => ((await (await ad.get('/admin/cerebro.php?aba=agora&parcial=1')).text()).match(/class="cb-nucleo"[^>]*data-atividade="([a-z]+)"/) || [])[1];
+    sql("DELETE FROM configuracoes WHERE chave IN ('cerebro_pausado','cerebro_emergencia')");
+    sql(`INSERT INTO configuracoes (chave, valor) VALUES ('cron_ultimo', '{"quando":${Math.floor(Date.now() / 1000) - 60},"segundos":1}') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor`);
+    sql("DELETE FROM cerebro_tarefas WHERE chave LIKE 'func-ds%'");
+    sql("UPDATE cerebro_tarefas SET estado='cancelada' WHERE estado IN ('em_andamento','aguardando_aprovacao')");
+    sql("UPDATE cerebro_tarefas SET concluida_em = NOW() - interval '3 hours' WHERE estado='falhou'");
+    sql("UPDATE cerebro_conhecimento SET atualizado_em = NOW() - interval '1 hour' WHERE empresa_id IS NULL");
+    sql("UPDATE cerebro_mudancas SET status='pendente_ds' WHERE status='pendente'"); // conta como "esperando você"; volta no fim
+    const base = await ativ();
+    exigir(base === 'ocioso', 'sem nada rodando o núcleo deveria estar em espera, veio ' + base);
+    sql("INSERT INTO cerebro_tarefas (chave, tipo, titulo, destino, estado) VALUES ('func-ds1', 'verificar', 'Rodando agora', 'sistema', 'em_andamento')");
+    exigir(await ativ() === 'executando', 'tarefa em andamento não virou "executando"');
+    sql("INSERT INTO cerebro_tarefas (chave, tipo, titulo, destino, estado, concluida_em) VALUES ('func-ds2', 'verificar', 'Falhou agora', 'sistema', 'falhou', NOW())");
+    exigir(await ativ() === 'erro', 'falha recente não virou "erro"');
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('cerebro_emergencia','1') ON CONFLICT (chave) DO UPDATE SET valor='1'");
+    exigir(await ativ() === 'parado', 'parada de emergência não virou "parado"');
+    sql("DELETE FROM configuracoes WHERE chave IN ('cerebro_emergencia','cron_ultimo')"); sql("DELETE FROM cerebro_tarefas WHERE chave LIKE 'func-ds%'");
+    sql("UPDATE cerebro_mudancas SET status='pendente' WHERE status='pendente_ds'");
+    return { detalhe: '3 painéis + 4 estados do núcleo' };
   });
   await teste('engenheiro', 'ciclo do engenheiro: chave mostrada uma vez, pega, relata no branch com testes, só publica depois do OK do dono', async () => {
     sql("DELETE FROM cerebro_tarefas"); sql("DELETE FROM configuracoes WHERE chave IN ('engenheiro_chave_hash','cerebro_pausado','cerebro_emergencia')");

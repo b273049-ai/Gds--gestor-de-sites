@@ -33,3 +33,4 @@
         <a href="/logout.php" class="logout"><?= icone('sair') ?><span>Sair</span></a>
     </div>
 </aside>
+<?= painel_topo('Admin') ?>

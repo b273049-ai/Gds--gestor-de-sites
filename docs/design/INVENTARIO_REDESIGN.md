@@ -4,6 +4,13 @@ Gerado na auditoria de 2026-12-09. Estado: **Pendente** = visual antigo; **1ª v
 
 Todas as telas dos três painéis carregam `assets/css/style.css` por `painel_head()` (exceções marcadas). Por isso o redesign começa pelo design system global: ele muda as ~70 telas de uma vez; depois cada tela recebe a sua composição.
 
+## Onda 1 — base global (2026-12-09, publicada)
+- **Design system** em `assets/css/style.css` (tokens no `:root` + camada "DESIGN SYSTEM GDS" no fim): preto profundo `#04070e`, superfícies de vidro escuro com borda luminosa fina, azul `#3d74ff`/`#2f62e8`, azul-gelo `#9fd0ff` nos destaques, ciano `#4cc3ff` no lugar do roxo antigo. Vale para as ~70 telas dos três painéis.
+- **Barra superior** em todas as telas (`painel_topo()` em `includes/ui.php`, chamada no fim de cada `_sidebar.php`): onde você está, busca **Ctrl+K**, estado do sistema (só admin), atalho do Jarvis (admin e vendedor) e menu da conta.
+- **Paleta de comandos** (`gds-app.js`): montada a partir do menu do próprio papel, então nunca mostra tela de outro papel (teste `design` em `tests/funcional.cjs`).
+- **Cérebro ao vivo**: núcleo central em canvas (esfera de rede com órbitas), inspirado nas referências "JARVIS AI Core" e "Data Observability" de `docs/design/referencias/` — não é cópia delas. O comportamento sai do estado real: `ocioso`, `executando` (pulsos correndo pelas ligações), `aprendendo` (memória atualizada há menos de 15 min), `aguardando` (âmbar), `erro` (falha há menos de 1 h), `parado` (pausa/emergência, sem movimento). Com "reduzir movimento", quadro parado.
+- Validação: funcional 56/56, segurança 41/41 (ambiente limpo), axe sem violações em admin/empresa/vendedor a 390 e 1366 px.
+
 | Tela | Área | Linhas | Estilo local (inline / `<style>`) | Estado anterior | Redesign | Funções preservadas | Testes | Validação visual |
 |---|---|---|---|---|---|---|---|---|
 | Cérebro (11 seções) (`admin/cerebro.php`) | Admin | 334 | 13 / 0 | Antigo | 1ª versão (aguarda aprovação) | — | — | — |
