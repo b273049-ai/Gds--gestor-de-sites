@@ -37,7 +37,7 @@ function jarvis_perfil() {
         'radar_hora' => '07:30',
         'radar_whatsapp' => true,                  // manda o resumo da manhã no WhatsApp de alertas
         'nichos' => null,                          // null = nichos padrão (JARVIS_NICHOS_PADRAO)
-        'publico' => 'donos de pequenos negócios', // para quem o conteúdo é feito (roteiros)
+        'publico' => 'quem usa celular e redes sociais todo dia (público geral, não especialista)', // para quem os roteiros são feitos
         'relatorio' => true,                       // relatório semanal (domingo)
         'whatsapp_comando' => true,                // atende por WhatsApp (texto e áudio) os números de alerta do dono
     ], array_intersect_key($salvo, array_flip(['whatsapp_comando', 'nome', 'tratamento', 'personalidade', 'voz', 'voz_sempre', 'velocidade', 'tom', 'ia', 'limite_ia_dia', 'radar', 'radar_hora', 'radar_whatsapp', 'nichos', 'publico', 'relatorio'])),
@@ -62,7 +62,7 @@ function jarvis_perfil_salvar($dados) {
         'radar_whatsapp' => array_key_exists('radar_hora', $dados) ? !empty($dados['radar_whatsapp']) : $atual['radar_whatsapp'],
         'relatorio' => array_key_exists('radar_hora', $dados) ? !empty($dados['relatorio']) : $atual['relatorio'],
         'whatsapp_comando' => array_key_exists('radar_hora', $dados) ? !empty($dados['whatsapp_comando']) : $atual['whatsapp_comando'],
-        'publico' => mb_substr(trim(strip_tags((string)($dados['publico'] ?? $atual['publico']))), 0, 80) ?: 'donos de pequenos negócios',
+        'publico' => mb_substr(trim(strip_tags((string)($dados['publico'] ?? $atual['publico']))), 0, 80) ?: 'quem usa celular e redes sociais todo dia (público geral, não especialista)',
         'nichos' => array_key_exists('nicho_nome', $dados) ? jarvis_nichos_normalizar((array)$dados['nicho_nome'], (array)($dados['nicho_palavras'] ?? [])) : $atual['nichos'],
     ];
     set_config('jarvis_perfil', json_encode($novo, JSON_UNESCAPED_UNICODE));

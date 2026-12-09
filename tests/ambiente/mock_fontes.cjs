@@ -10,6 +10,8 @@ const rssTrends = (geo) => `<?xml version="1.0"?><!DOCTYPE x [<!ENTITY xxe SYSTE
 const rssNews = `<?xml version="1.0"?><rss version="2.0"><channel><title>News</title>
 <item><title>Pequenos negócios apostam em vendas pelo WhatsApp - E-Commerce Brasil</title><link>https://exemplo.com/whats</link><source url="https://ecb">E-Commerce Brasil</source></item>
 <item><title>Barbearias usam agendamento online para lotar a agenda - Portal X</title><link>https://exemplo.com/barbearia</link></item>
+<item><title>OpenAI lança novo modelo de linguagem que supera benchmarks - Portal Tech</title><link>https://exemplo.com/openai</link></item>
+<item><title>Golpe novo no WhatsApp rouba conta com código de 6 dígitos - Portal Y</title><link>https://exemplo.com/golpe</link></item>
 </channel></rss>`;
 http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');

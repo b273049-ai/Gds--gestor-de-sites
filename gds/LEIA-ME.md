@@ -572,17 +572,26 @@ falada, sem custo; funciona no Chrome e no Android). Princípio: **sem IA primei
   - IA "só quando precisar" ou "nunca", com limite de chamadas por dia.
 - **IA:** só é usada no que os comandos não cobrem e dentro do limite. Quando o limite acaba, ele continua
   funcionando pelos comandos e avisa.
-- **Radar de tendências (etapa 2, migração 51), sem IA e sem custo:**
-  - Fontes: Google Trends (Brasil e EUA), Google Notícias (uma busca por nicho, montada a partir das palavras do
-    nicho), Hacker News (IA e tecnologia) e YouTube em alta no Brasil (opcional, com chave gratuita do Google Cloud
-    em Jarvis → Ajustes). O Reddit bloqueia servidores e não é usado.
-  - Ranking por regras: afinidade com os nichos, volume, mesmo assunto em várias fontes e novidade. O que está
-    fora dos nichos aparece depois.
-  - Cada tendência vem com uma ideia de conteúdo (Reels, Stories ou Carrossel).
-  - Aba **Radar de tendências**: filtro por nicho e botão "Atualizar agora".
+- **Radar de tendências VIRAIS (etapa 2, migração 51; virado para vídeo viral em 2026-12), sem IA e sem custo:**
+  - Não é radar de notícia: procura assunto de tecnologia com chance de **viralizar em vídeo com o público geral**.
+    Notícia de bastidor (empresa lançou modelo, investimento, mercado) cai para o fim e vem marcada "assunto de
+    bastidor", porque só interessa a quem trabalha com tecnologia.
+  - Fontes: YouTube em alta no Brasil, geral e Ciência e tecnologia (o que **já** está viralizando; opcional, com chave
+    gratuita do Google Cloud em Jarvis → Ajustes), Google Trends (Brasil e EUA), Google Notícias (busca de virais por
+    nicho) e 5 **formatos que costumam viralizar** por dia, em rodízio (ex.: "Funções escondidas do WhatsApp…"), para
+    sempre haver o que gravar. O Hacker News saiu (público de programador). O Reddit bloqueia servidores.
+  - Número de cada item = **potencial viral**: público amplo (WhatsApp, celular, Pix, Instagram…) + gatilhos (medo de
+    golpe, segredo, utilidade na hora, surpresa, polêmica, teste/comparação, mudança que afeta todo mundo) + o que já
+    está em alta, menos assunto de bastidor. Fora de tecnologia aparece só como contexto.
+  - Cada item vem com **Ângulo** (o vídeo, já virado para o público geral), **Formato** e **Por que pode viralizar**.
+    "Criar roteiro deste vídeo" usa o ângulo como tema.
+  - Nichos padrão: Celular e apps, IA que impressiona, Golpes e segurança, Redes e trends, Gadgets e curiosidades,
+    Dinheiro na internet. Quem tinha os nichos antigos (negócios/marketing) gravados passa para os novos sozinho.
+  - Aba **Radar de tendências**: filtro por nicho e botão "Atualizar agora". Atualizar no mesmo dia não desliga mais os
+    roteiros da tendência de origem.
   - Comando "radar" ou "o que está em alta?" na conversa.
-  - **Resumo da manhã:** todo dia no horário escolhido (padrão 7h30), pelo `cron.php`. Vai para a conversa e para
-    o WhatsApp de alertas.
+  - **Resumo da manhã:** todo dia no horário escolhido (padrão 7h30), pelo `cron.php`: os 5 vídeos com mais chance de
+    viralizar. Vai para a conversa e para o WhatsApp de alertas.
   - Os nichos são editáveis em Ajustes (nome + palavras em botões, até 6).
 - **Roteiros (etapa 3, migração 52):**
   - Pacote completo por formato:
@@ -591,8 +600,12 @@ falada, sem custo; funciona no Chrome e no Android). Princípio: **sem IA primei
     - Stories (5, com enquete, quiz e pergunta);
     - YouTube longo (capítulos).
     Todos vêm com legenda, hashtags, capa, áudio sugerido e chamada ("Comenta QUERO…").
-  - **Sem IA:** modelo testado, preenchido com o tema; os trechos entre [colchetes] são para a sua opinião ou exemplo.
-  - **Com IA** (se permitida e dentro do limite): mesmo formato, no seu estilo (usa a memória).
+  - Todo roteiro segue a **estrutura de vídeo viral**: gancho nos 2 primeiros segundos (sem "oi, gente"), promessa que
+    segura até o fim, demonstração na tela, virada/surpresa e fechamento pedindo comentário e compartilhamento.
+    Público padrão: quem usa celular e redes sociais todo dia (público geral, não especialista).
+  - **Sem IA:** estrutura viral preenchida com o tema; os trechos entre [colchetes] são o que você vai mostrar.
+  - **Com IA** (se permitida e dentro do limite): mesmo formato e mesmas regras do viral, no seu estilo (usa a memória);
+    tema de bastidor vira o efeito no dia a dia ou um teste prático, sem inventar fatos.
   - Também há "Melhorar com IA".
   - Pedido pela aba **Roteiros**, pelo botão "Criar roteiro" de cada tendência do radar, ou na conversa:
     "roteiro de reels/carrossel/stories/youtube sobre …".

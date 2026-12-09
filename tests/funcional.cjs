@@ -201,16 +201,30 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/jarvis.php?aba=radar');
     const r = await (await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'radar_atualizar' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
     exigir(r.ok && r.itens >= 8, 'coleta falhou: ' + JSON.stringify(r).slice(0, 200));
-    exigir(r.fontes.trends_BR >= 3 && r.fontes.trends_US >= 3 && r.fontes.noticias >= 2 && r.fontes.hn === 1 && r.fontes.youtube === 1, 'fontes: ' + JSON.stringify(r.fontes));
+    exigir(r.fontes.trends_BR >= 3 && r.fontes.trends_US >= 3 && r.fontes.noticias >= 2 && r.fontes.youtube === 1 && r.fontes.formatos === 5 && r.fontes.hn === undefined, 'fontes: ' + JSON.stringify(r.fontes));
+    // radar VIRAL: o que já viraliza e o que o público geral sente (golpe no WhatsApp) fica acima do bastidor (OpenAI lançou modelo)
+    const pts = (like) => +sql(`SELECT pontos FROM jarvis_trends WHERE titulo LIKE '${like}' LIMIT 1`);
     const top = sql("SELECT titulo || ' | ' || COALESCE(nicho,'-') FROM jarvis_trends ORDER BY pontos DESC LIMIT 1");
-    exigir(/instagram/i.test(top) && /Marketing/.test(top), 'o assunto do nicho deveria liderar: ' + top);
+    exigir(/viralizar no TikTok/.test(top), 'o vídeo já viralizando deveria liderar: ' + top);
+    exigir(pts('Golpe novo no WhatsApp%') > pts('novo algoritmo do instagram%') - 30 && pts('Golpe novo no WhatsApp%') > pts('OpenAI lança%') + 40, 'golpe no WhatsApp deveria ficar bem acima do lançamento da OpenAI');
+    exigir(pts('OpenAI lança%') < pts('Barbearias usam%') + 10 && /bastidor/.test(sql("SELECT ideia FROM jarvis_trends WHERE titulo LIKE 'OpenAI lança%'")), 'lançamento da OpenAI deveria cair e vir marcado como bastidor');
+    const ideia = sql("SELECT ideia FROM jarvis_trends WHERE titulo LIKE 'Golpe novo no WhatsApp%'");
+    exigir(/^Ângulo: Cuidado: Golpe novo no WhatsApp/.test(ideia) && /Formato: Reels/.test(ideia) && /Por que pode viralizar: .*(whatsapp|golpe)/i.test(ideia), 'ideia de vídeo viral incompleta: ' + ideia);
+    exigir(+sql("SELECT count(*) FROM jarvis_trends WHERE fonte='formato' AND ideia LIKE 'Ângulo:%'") === 5, 'formatos que viralizam não entraram');
+    exigir(+sql("SELECT pontos FROM jarvis_trends WHERE titulo LIKE 'final do campeonato%'") < pts('novo algoritmo do instagram%'), 'assunto fora de tecnologia não pode passar do de tecnologia');
     exigir(sql("SELECT COALESCE(nicho,'-') FROM jarvis_trends WHERE titulo LIKE 'final do campeonato%'") === '-', 'futebol não deveria cair num nicho');
     exigir(sql("SELECT count(*) FROM jarvis_trends WHERE link LIKE 'javascript%'") === '0', 'link javascript: gravado');
     exigir(sql("SELECT count(*) FROM jarvis_trends WHERE titulo = 'Pequenos negócios apostam em vendas pelo WhatsApp'") === '1', 'nome do jornal (com hífen) ficou no título');
     exigir(!/root:/.test(sql("SELECT string_agg(titulo, ' ') FROM jarvis_trends")), 'XXE: arquivo do servidor entrou no título');
     const c = await (await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'falar', texto: 'o que está em alta hoje?' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
-    exigir(c.intencao === 'radar' && c.fonte === 'regra' && /Radar de hoje/.test(c.texto) && c.cartoes.length >= 1, 'comando radar: ' + JSON.stringify(c).slice(0, 200));
-    const h = await (await ad.get('/admin/jarvis.php?aba=radar')).text(); exigir(!ERRO_PHP.test(h) && /novo algoritmo do instagram/.test(h), 'aba Radar não mostrou');
+    exigir(c.intencao === 'radar' && c.fonte === 'regra' && /Radar de hoje — vídeos de tecnologia com mais chance de viralizar/.test(c.texto) && c.cartoes.length >= 1 && !/OpenAI lança/.test(c.texto), 'comando radar: ' + JSON.stringify(c).slice(0, 300));
+    exigir(/^jarvis\.php\?aba=roteiros&trend=\d+&tema=/.test(c.cartoes[0].itens[0].link), 'o cartão do radar não leva ao roteiro do vídeo: ' + c.cartoes[0].itens[0].link);
+    const h = await (await ad.get('/admin/jarvis.php?aba=radar')).text();
+    exigir(!ERRO_PHP.test(h) && /novo algoritmo do instagram/.test(h) && /Radar de tendências virais/.test(h) && /Criar roteiro deste vídeo/.test(h) && /tema=Cuidado%3A%20Golpe/.test(h), 'aba Radar não mostrou as ideias virais');
+    // roteiro por modelo segue a estrutura viral (gancho sem apresentação, demonstração, pedido de compartilhamento)
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'roteiro_criar', tema: 'Cuidado: golpe novo no WhatsApp', formato: 'reels', duracao: '30-60' } });
+    const rot = JSON.parse(sql('SELECT conteudo FROM jarvis_roteiros ORDER BY id DESC LIMIT 1'));
+    exigir(rot.cenas[0].tempo === '0-2s' && /sem "oi, gente"/.test(rot.cenas[0].visual) && /manda esse vídeo para quem precisa ver/i.test(rot.cta) && rot.hashtags.includes('#viral') && !rot.hashtags.includes('#empreendedorismo'), 'roteiro não seguiu a estrutura viral: ' + JSON.stringify(rot).slice(0, 300));
   });
   await teste('jarvis', 'rotina da manhã: respeita o horário, roda uma vez por dia e guarda o resumo na conversa', async () => {
     sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_radar_dia')");
@@ -325,10 +339,14 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     const depois = +sql("SELECT pontos FROM jarvis_trends WHERE titulo LIKE 'Barbearias usam agendamento%'");
     const depoisMkt = +sql("SELECT pontos FROM jarvis_trends WHERE titulo = 'novo algoritmo do instagram reels'");
     // o bônus tem limite de ±15: o nicho aprovado sobe até +15; o recusado desce até chegar a −15 (pode já ter começado negativo)
-    exigir(depois === antes + 15, `nicho aprovado deveria subir 15: ${antes}→${depois}`);
+    // (o nicho pode já ter bônus de roteiros aprovados em testes anteriores: sobe até o teto de +15)
+    exigir(depois > antes && depois - antes <= 15, `nicho aprovado deveria subir (máx. 15): ${antes}→${depois}`);
+    exigir(+sql(`SELECT count(*) FROM jarvis_roteiros r JOIN jarvis_trends t ON t.id = r.trend_id WHERE r.tema LIKE 'Barbearia tema%'`) === 3, 'atualizar o radar no mesmo dia desligou os roteiros da tendência de origem');
     exigir(depoisMkt < antesMkt && antesMkt - depoisMkt <= 15, `nicho recusado deveria descer (máx. 15): ${antesMkt}→${depoisMkt}`);
     const ab = await (await ad.get('/admin/jarvis.php?aba=resultados')).text();
-    exigir(/Marketing e criadores<small>nicho · desce 15 pontos no radar/.test(ab) && /Ramos dos clientes<small>nicho · sobe 15 pontos no radar/.test(ab), 'aba Resultados não mostra o aprendizado com o limite');
+    const nRamo = sql(`SELECT nicho FROM jarvis_trends WHERE id=${trendRamo}`), nMkt = sql(`SELECT nicho FROM jarvis_trends WHERE id=${trendMkt}`);
+    exigir(nRamo && nMkt && nRamo !== nMkt, `os dois assuntos deveriam cair em nichos diferentes: ${nRamo} × ${nMkt}`);
+    exigir(ab.includes(`${nMkt}<small>nicho · desce 15 pontos no radar`) && ab.includes(`${nRamo}<small>nicho · sobe 15 pontos no radar`), 'aba Resultados não mostra o aprendizado com o limite');
     const f = await (await ad.get('/admin/jarvis.php?aba=roteiros')).text();
     exigir(/value="carrossel" checked/.test(f), 'formato preferido (carrossel) não veio marcado');
   });
@@ -342,7 +360,7 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     const r = await (await ad.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'falar', texto: 'o que funcionou essa semana?' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
     exigir(r.intencao === 'resultados' && /1 lead virou cliente \(Padaria Lead Quente\)/.test(r.texto) && /1 cobrança paga.*R\$ 49,90/.test(r.texto), 'relatório: ' + r.texto.slice(0, 400));
     const h = await (await ad.get('/admin/jarvis.php?aba=resultados')).text();
-    exigir(!ERRO_PHP.test(h) && /Placar das trends/.test(h) && /Ramos dos clientes/.test(h) && /R\$ 49,90/.test(h), 'aba Resultados');
+    exigir(!ERRO_PHP.test(h) && /Placar das trends/.test(h) && h.includes('Radar · ' + sql("SELECT nicho FROM jarvis_trends WHERE titulo LIKE 'Barbearias usam%' LIMIT 1")) && /R\$ 49,90/.test(h), 'aba Resultados');
   });
 
   console.log('== Jarvis: WhatsApp (texto e áudio do dono) e concorrentes ==');
