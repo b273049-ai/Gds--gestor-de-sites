@@ -218,6 +218,7 @@ $hud = $n ? [
 .jc-ex a:hover { border-color: var(--jv-c); } .jc-ex a:focus-visible { outline: 3px solid var(--jv-c); outline-offset: 2px; }
 .jc-det summary { cursor: pointer; color: #bfeeff; min-height: 44px; display: flex; align-items: center; } .jc-det ul { columns: 2 260px; color: #a9c7d6; font-size: 14px; padding-left: 18px; }
 .jv-lista small { color: #8fb3c4; display: block; } .jv-lista form { flex: none; } .jv-lista .btn-sm { min-height: 44px; padding: 8px 14px; font-size: 13px; }
+.jv-radar li > div { min-width: 0; } .jv-radar strong { white-space: normal; overflow-wrap: anywhere; }
 .jv-dois { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
 </style>
 </head>
@@ -281,10 +282,10 @@ $hud = $n ? [
         <?php endforeach; ?></ul><?php endif; ?>
     </section>
     </div>
-<?php elseif ($aba === 'radar'): $filtro = (string)($_GET['nicho'] ?? ''); $tr = jarvis_radar_hoje(80, $filtro); $nomesNichos = array_column(jarvis_nichos(), 'nome'); $fonteRot = ['trends' => 'Google Trends', 'noticias' => 'Google Notícias', 'hn' => 'Hacker News', 'youtube' => 'YouTube']; ?>
+<?php elseif ($aba === 'radar'): $filtro = (string)($_GET['nicho'] ?? ''); $tr = jarvis_radar_hoje(80, $filtro); $nomesNichos = array_column(jarvis_nichos(), 'nome'); $fonteRot = ['trends' => 'Google Trends', 'noticias' => 'Google Notícias', 'hn' => 'Hacker News', 'youtube' => 'Em alta no YouTube', 'formato' => 'Formato que viraliza']; ?>
     <section class="jv-bloco">
         <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">
-            <div><h2>Radar de tendências</h2><p>Fontes gratuitas, ranking por regras (sem IA). Última coleta: <?= e(get_config('jarvis_radar_ultima', '') ?: 'nunca') ?><?= $p['radar'] ? ' · resumo automático às ' . e($p['radar_hora']) : ' · resumo automático desligado' ?>.</p></div>
+            <div><h2>Radar de tendências virais</h2><p>Ideias de vídeo de tecnologia com chance de viralizar com o público geral, não notícia de bastidor. O número é o potencial viral (público amplo, curiosidade, medo, utilidade, surpresa, o que já está em alta). Sem IA. Última coleta: <?= e(get_config('jarvis_radar_ultima', '') ?: 'nunca') ?><?= $p['radar'] ? ' · resumo automático às ' . e($p['radar_hora']) : ' · resumo automático desligado' ?>.</p></div>
             <button class="btn" type="button" id="jvRadarAtualizar">Atualizar agora</button>
         </div>
         <nav class="jv-abas" aria-label="Filtrar por nicho" style="margin:8px 0 14px">
@@ -293,13 +294,13 @@ $hud = $n ? [
         </nav>
         <p id="jvRadarMsg" aria-live="polite" style="min-height:1.2em"></p>
         <?php if (!$tr): ?><p>Nenhuma tendência coletada ainda. Toque em "Atualizar agora".</p><?php else: ?>
-        <ul class="jv-lista">
+        <ul class="jv-lista jv-radar">
         <?php foreach ($tr as $t): ?>
             <li><div><strong><?= preg_match('#^https?://#i', (string)$t['link']) ? '<a href="' . e($t['link']) . '" target="_blank" rel="noopener noreferrer" style="color:#e7fbff">' . e($t['titulo']) . '</a>' : e($t['titulo']) ?></strong>
                 <small><?= e($fonteRot[$t['fonte']] ?? $t['fonte']) ?> · <?= e($t['regiao'] === 'BR' ? 'Brasil' : 'Mundo') ?><?= $t['nicho'] ? ' · ' . e($t['nicho']) : '' ?><?= $t['volume'] ? ' · volume ' . e(number_format((int)$t['volume'], 0, ',', '.')) : '' ?></small>
-                <?php if ($t['ideia']): ?><small style="color:#bfeeff;margin-top:4px">💡 <?= e($t['ideia']) ?></small><?php endif; ?>
-                <a class="btn btn-sm btn-ghost" style="margin-top:8px;display:inline-flex" href="jarvis.php?aba=roteiros&amp;trend=<?= (int)$t['id'] ?>&amp;tema=<?= e(rawurlencode(mb_substr($t['titulo'], 0, 160))) ?>#novo">Criar roteiro</a></div>
-                <span class="jv-pontos" title="Pontos do ranking" style="font:700 14px ui-monospace,monospace;color:var(--jv-c);white-space:nowrap"><?= (int)$t['pontos'] ?></span></li>
+                <?php if ($t['ideia']): ?><small style="color:#bfeeff;margin-top:4px;white-space:pre-line">🎬 <?= e($t['ideia']) ?></small><?php endif; ?>
+                <a class="btn btn-sm btn-ghost" style="margin-top:8px;display:inline-flex" href="jarvis.php?aba=roteiros&amp;trend=<?= (int)$t['id'] ?>&amp;tema=<?= e(rawurlencode(jr_angulo($t['ideia'], $t['titulo']))) ?>#novo">Criar roteiro deste vídeo</a></div>
+                <span class="jv-pontos" title="Potencial viral" style="font:700 14px ui-monospace,monospace;color:var(--jv-c);white-space:nowrap"><?= (int)$t['pontos'] ?></span></li>
         <?php endforeach; ?>
         </ul><?php endif; ?>
     </section>

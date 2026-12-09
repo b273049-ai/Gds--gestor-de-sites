@@ -3,7 +3,8 @@
 // JARVIS — ROTEIROS (etapa 3, migração 52).
 // Pacote completo por formato (Reels/TikTok, Carrossel, Stories, YouTube longo): 3 ganchos, cenas com tempo
 // (fala, texto na tela, o que mostrar), legenda, hashtags, capa, áudio sugerido e chamada.
-// SEM IA PRIMEIRO: modelos testados (gancho → contexto → 3 pontos → exemplo → chamada) preenchidos com o tema.
+// Todo roteiro é pensado para VIRALIZAR com o público geral que curte tecnologia (não é resumo de notícia).
+// SEM IA PRIMEIRO: estrutura viral (gancho → promessa → demonstração → virada → comentário/compartilhamento).
 // Com IA (se permitida e dentro do limite do dia): mesmo formato, escrito pela IA com o estilo do dono.
 // Aprovado → entra PRONTO no plano de marketing (status 'pronto': o Marketing não gasta IA de novo).
 // ============================================================
@@ -13,69 +14,78 @@ require_once __DIR__ . '/jarvis_radar.php';   // jarvis_nichos() e jr_nicho_de()
 const JARVIS_FORMATOS = ['reels' => 'Reels / TikTok', 'carrossel' => 'Carrossel', 'stories' => 'Stories', 'youtube' => 'YouTube longo'];
 const JARVIS_DURACOES = ['15-30' => '15 a 30 s', '30-60' => '30 a 60 s', '60-90' => '60 a 90 s'];
 
-function jr_publico() { return trim((string)(jarvis_perfil()['publico'] ?? '')) ?: 'donos de pequenos negócios'; }
+// Público dos roteiros: gente comum que usa celular e redes (vídeo viral é para o público geral, não para especialista).
+// O antigo padrão ("donos de pequenos negócios") e respostas vagas como "viral" caem no público geral.
+const JR_PUBLICO_GERAL = 'quem usa celular e redes sociais todo dia (público geral, não especialista)';
+function jr_publico() {
+    $p = trim((string)(jarvis_perfil()['publico'] ?? ''));
+    return (mb_strlen($p) < 12 || jarvis_normalizar($p) === 'donos de pequenos negocios') ? JR_PUBLICO_GERAL : $p;
+}
 function jr_palavra() { return mb_strtoupper(trim((string)get_config('mkt_palavra', '')) ?: 'QUERO'); }
 function jr_marca() { return trim((string)get_config('mkt_marca', '')) ?: 'GDS Sites'; }
 
 // Hashtags simples a partir do tema + nicho (sem IA)
 function jr_hashtags($tema, $nicho) {
-    $base = ['empreendedorismo', 'pequenosnegocios', 'marketingdigital', 'dicasdenegocio'];
-    $extra = ['IA e tecnologia' => ['inteligenciaartificial', 'tecnologia'], 'Marketing e criadores' => ['reels', 'instagramparanegocios'],
-        'Ramos dos clientes' => ['negociolocal', 'atendimento'], 'Pequenos negócios' => ['mei', 'vendasonline']][$nicho] ?? [];
+    $base = ['tecnologia', 'curiosidades', 'dicas', 'viral'];
+    $extra = ['Celular e apps' => ['dicasdecelular', 'truquesdecelular'], 'IA que impressiona' => ['inteligenciaartificial', 'ia'],
+        'Golpes e segurança' => ['golpe', 'seguranca'], 'Redes e trends' => ['trend', 'tiktokbrasil'], 'Gadgets e curiosidades' => ['gadgets', 'achadinhos'],
+        'Dinheiro na internet' => ['rendaextra', 'empreendedorismo'], 'IA e tecnologia' => ['inteligenciaartificial', 'tecnologia']][$nicho] ?? [];
     $doTema = array_slice(array_filter(explode(' ', jr_termo_simples($tema)), fn($w) => mb_strlen($w) >= 5), 0, 2);
     return array_values(array_unique(array_map(fn($h) => '#' . $h, array_merge($doTema, $extra, $base))));
 }
 function jr_termo_simples($t) { return trim(preg_replace('/[^a-z0-9 ]+/', ' ', jarvis_normalizar($t))); }
 
 // ---------- modelos sem IA ----------
+// Estrutura de vídeo viral: gancho nos 2 primeiros segundos (sem "oi, gente") → promessa que segura até o fim →
+// demonstração na tela → virada/surpresa → fechamento que pede comentário e compartilhamento.
 function jarvis_roteiro_modelo($tema, $formato, $duracao = '30-60', $nicho = '') {
     $tema = mb_substr(trim(strip_tags($tema)), 0, 160);
     $t = mb_strimwidth($tema, 0, 70, '…');
-    $pub = jr_publico(); $pal = jr_palavra();
+    $pal = jr_palavra();
     $ganchos = [
-        "Ninguém está te contando isso sobre $t.",
-        "Se você é um dos $pub, presta atenção nisto: $t.",
-        "$t — o que isso muda no seu negócio, em 30 segundos.",
+        "Para tudo: $t.",
+        "Quase ninguém sabe disso: $t.",
+        "Eu testei e não esperava esse resultado: $t.",
     ];
-    $cta = "Comenta $pal que eu te mando como aplicar isso no seu negócio.";
+    $cta = "Manda esse vídeo para quem precisa ver e comenta $pal que eu te mando o passo a passo.";
     $pacote = ['tema' => $tema, 'formato' => $formato, 'duracao' => $duracao, 'nicho' => $nicho, 'ganchos' => $ganchos, 'cta' => $cta,
-        'legenda' => "$t\n\nO que isso significa para quem tem negócio próprio — e o que fazer agora.\n\n👉 $cta",
+        'legenda' => "$t\n\nSalva para não esquecer e manda para quem precisa ver isso.\n\n👉 $cta",
         'hashtags' => jr_hashtags($tema, $nicho),
-        'capa' => ['titulo' => mb_strimwidth($tema, 0, 48, '…'), 'subtitulo' => 'O que muda para o seu negócio'],
-        'audio' => 'Escolha um áudio em alta na aba Áudios do Instagram (seta ↗ = em alta), batida média, volume baixo por trás da fala.',
-        'observacao' => 'Roteiro por modelo (sem IA): complete os trechos entre [colchetes] com a sua opinião e um exemplo real.'];
+        'capa' => ['titulo' => mb_strimwidth($tema, 0, 48, '…'), 'subtitulo' => 'Você precisa ver isso'],
+        'audio' => 'Áudio em alta no Instagram/TikTok (seta ↗ = em alta), batida rápida e baixa por trás da fala.',
+        'observacao' => 'Roteiro por modelo (sem IA): troque os [colchetes] pelo que você vai mostrar. Regra do viral: resultado na tela no 1º segundo, sem apresentação, uma ideia só.'];
     if ($formato === 'reels') {
         $cenas = [
-            ['tempo' => '0-3s', 'fala' => $ganchos[0], 'texto_tela' => mb_strimwidth($tema, 0, 40, '…'), 'visual' => 'Você olhando para a câmera, enquadramento fechado'],
-            ['tempo' => '3-10s', 'fala' => "Aconteceu o seguinte: $t. [explique em 1 frase]", 'texto_tela' => 'O que aconteceu', 'visual' => 'Print da notícia ou da tela'],
-            ['tempo' => '10-25s', 'fala' => "Isso muda 3 coisas para $pub: [1º ponto], [2º ponto] e [3º ponto].", 'texto_tela' => '3 coisas que mudam', 'visual' => 'Cortes rápidos, um ponto por corte'],
-            ['tempo' => '25-35s', 'fala' => '[Exemplo real: um cliente ou um caso do seu dia a dia]', 'texto_tela' => 'Na prática', 'visual' => 'Mostre o exemplo (celular, site, conversa)'],
-            ['tempo' => '35-45s', 'fala' => $cta, 'texto_tela' => "Comenta $pal", 'visual' => 'Você de novo, apontando para os comentários'],
+            ['tempo' => '0-2s', 'fala' => $ganchos[0], 'texto_tela' => mb_strimwidth($tema, 0, 40, '…'), 'visual' => 'Já começa no meio da ação: o resultado/a tela do celular na mão, sem "oi, gente"'],
+            ['tempo' => '2-6s', 'fala' => 'Fica até o final, porque o último é o que mais surpreende.', 'texto_tela' => 'Espera o final', 'visual' => 'Corte rápido, zoom no rosto'],
+            ['tempo' => '6-25s', 'fala' => 'Olha só: [mostre o passo 1], [o passo 2] e [o passo 3].', 'texto_tela' => 'Passo a passo', 'visual' => 'Gravação da tela do celular, zoom no botão certo, um corte por passo'],
+            ['tempo' => '25-35s', 'fala' => '[A virada: o resultado, o perigo ou o detalhe que ninguém espera]', 'texto_tela' => 'Agora o melhor', 'visual' => 'Antes e depois lado a lado ou sua reação'],
+            ['tempo' => '35-45s', 'fala' => $cta, 'texto_tela' => "Comenta $pal", 'visual' => 'Você apontando para os comentários'],
         ];
-        if ($duracao === '15-30') { $cenas = [$cenas[0], ['tempo' => '3-15s', 'fala' => "$t. O que fazer: [1 dica direta].", 'texto_tela' => 'Faça isto', 'visual' => 'Cortes rápidos'], ['tempo' => '15-25s', 'fala' => $cta, 'texto_tela' => "Comenta $pal", 'visual' => 'Você apontando']]; }
-        if ($duracao === '60-90') { array_splice($cenas, 4, 0, [['tempo' => '35-60s', 'fala' => '[O erro mais comum e como evitar]', 'texto_tela' => 'O erro que todo mundo comete', 'visual' => 'Antes e depois']]); $cenas[5]['tempo'] = '60-75s'; }
+        if ($duracao === '15-30') { $cenas = [$cenas[0], ['tempo' => '2-15s', 'fala' => 'Olha: [mostre o resultado e o passo principal].', 'texto_tela' => 'Faz assim', 'visual' => 'Gravação da tela, cortes rápidos'], ['tempo' => '15-22s', 'fala' => $cta, 'texto_tela' => "Comenta $pal", 'visual' => 'Você apontando']]; }
+        if ($duracao === '60-90') { array_splice($cenas, 4, 0, [['tempo' => '35-60s', 'fala' => '[O erro que quase todo mundo comete e como evitar]', 'texto_tela' => 'O erro de todo mundo', 'visual' => 'Mostre o erro na tela e depois o jeito certo']]); $cenas[5]['tempo'] = '60-70s'; }
         $pacote['cenas'] = $cenas;
     } elseif ($formato === 'carrossel') {
-        $pacote['slides'] = [mb_strimwidth($tema, 0, 60, '…'), 'O que aconteceu: [resumo em 1 frase]', 'Por que importa para ' . $pub,
-            'O erro mais comum: [qual]', 'O que fazer agora: [passo 1]', '[passo 2]', $cta];
+        $pacote['slides'] = [$ganchos[1], 'O que quase ninguém percebe: [o detalhe]', '[Passo 1, com print]', '[Passo 2, com print]',
+            'O erro que todo mundo comete: [qual]', '[O resultado: antes e depois]', 'Salva e manda para alguém que precisa ver. ' . $cta];
     } elseif ($formato === 'stories') {
         $pacote['stories'] = [
-            ['texto' => "Você viu isso? $t", 'adesivo' => 'enquete', 'opcoes' => ['Vi', 'Não vi']],
-            ['texto' => '[Sua opinião em 1 frase]', 'adesivo' => 'nenhum'],
-            ['texto' => 'Isso afeta o seu negócio?', 'adesivo' => 'quiz', 'opcoes' => ['Muito', 'Um pouco', 'Nada']],
-            ['texto' => 'Me manda sua dúvida sobre isso', 'adesivo' => 'pergunta'],
-            ['texto' => "Responde $pal que eu te ajudo a aplicar", 'adesivo' => 'nenhum'],
+            ['texto' => "Você sabia disso? $t", 'adesivo' => 'enquete', 'opcoes' => ['Sabia', 'Não fazia ideia']],
+            ['texto' => '[Mostre na tela, em 1 passo]', 'adesivo' => 'nenhum'],
+            ['texto' => 'Já aconteceu com você?', 'adesivo' => 'quiz', 'opcoes' => ['Já', 'Ainda não', 'Quase']],
+            ['texto' => 'Me manda sua dúvida', 'adesivo' => 'pergunta'],
+            ['texto' => "Responde $pal que eu te mando o passo a passo", 'adesivo' => 'nenhum'],
         ];
     } else { // youtube longo
         $pacote['capitulos'] = [
-            ['tempo' => '0:00', 'titulo' => 'Gancho', 'roteiro' => $ganchos[1] . ' Neste vídeo: o que aconteceu, o que muda e o que fazer.'],
-            ['tempo' => '0:45', 'titulo' => 'O que aconteceu', 'roteiro' => "$t. [contexto com fonte]"],
-            ['tempo' => '3:00', 'titulo' => 'O que muda para ' . $pub, 'roteiro' => '[3 impactos com exemplos]'],
-            ['tempo' => '6:00', 'titulo' => 'Passo a passo', 'roteiro' => '[como aplicar, mostrando na tela]'],
-            ['tempo' => '9:00', 'titulo' => 'Erros comuns', 'roteiro' => '[o que evitar]'],
-            ['tempo' => '11:00', 'titulo' => 'Fechamento', 'roteiro' => $cta . ' E se inscreva para o próximo.'],
+            ['tempo' => '0:00', 'titulo' => 'O resultado primeiro', 'roteiro' => $ganchos[2] . ' [Mostre o resultado final logo de cara e prometa explicar como.]'],
+            ['tempo' => '0:40', 'titulo' => 'Por que isso importa para você', 'roteiro' => "$t. [Em linguagem do dia a dia, sem termo técnico.]"],
+            ['tempo' => '2:30', 'titulo' => 'Teste na prática', 'roteiro' => '[Faça o teste na frente da câmera, mostrando a tela.]'],
+            ['tempo' => '6:00', 'titulo' => 'O que ninguém esperava', 'roteiro' => '[A surpresa ou o detalhe escondido.]'],
+            ['tempo' => '8:30', 'titulo' => 'Erros comuns', 'roteiro' => '[O que evitar.]'],
+            ['tempo' => '10:30', 'titulo' => 'Fechamento', 'roteiro' => $cta . ' E se inscreva para o próximo teste.'],
         ];
-        $pacote['capa']['subtitulo'] = 'Guia completo';
+        $pacote['capa']['subtitulo'] = 'Testei na prática';
     }
     return $pacote;
 }
@@ -89,12 +99,19 @@ function jarvis_roteiro_ia($tema, $formato, $duracao, $nicho = '', $base = null)
         'carrossel' => 'CARROSSEL de 7 slides em "slides" (cada um uma ideia curta; o último é a chamada).',
         'stories' => 'SEQUÊNCIA DE 5 STORIES em "stories" ({"texto","adesivo":"enquete|pergunta|quiz|nenhum","opcoes":[]}).',
         'youtube' => 'VÍDEO DE YOUTUBE de 8 a 12 minutos em "capitulos" ({"tempo","titulo","roteiro"}).'][$formato];
-    $prompt = "Você é roteirista de conteúdo para redes sociais da marca \"" . jr_marca() . "\" (sites, agendamento e WhatsApp para pequenos negócios). "
-        . "Público: " . jr_publico() . ". Português do Brasil, tom de gente falando, sem exageros, sem inventar números ou fatos que não estão no tema.\n"
-        . "Tema (tendência de hoje): $tema\nFormato: $forma\n"
+    $prompt = "Você é roteirista de vídeos VIRAIS de tecnologia para o Instagram/TikTok/YouTube de \"" . jr_marca() . "\". "
+        . "Público: " . jr_publico() . ". O objetivo é viralizar (alcance, compartilhamento, comentário), não informar como jornal.\n"
+        . "Regras do viral:\n"
+        . "- Gancho nos 2 primeiros segundos com curiosidade, medo, surpresa ou utilidade imediata; nada de \"oi, gente\" ou apresentação.\n"
+        . "- Linguagem de conversa, sem termo técnico; uma ideia só; frases curtas.\n"
+        . "- Mostre em vez de explicar: tela do celular, teste na prática, antes e depois, reação.\n"
+        . "- Prenda até o fim (\"o último é o melhor\") e termine pedindo comentário e compartilhamento (\"manda para quem precisa ver\").\n"
+        . "- Se o tema for bastidor (empresa lançou modelo, investimento, mercado), transforme no efeito que a pessoa comum sente ou num teste prático; se não houver efeito real, diga isso na fala.\n"
+        . "- Português do Brasil. Não invente números, recursos ou fatos que não estão no tema; o que precisar ser conferido fica entre [colchetes].\n"
+        . "Tema: $tema\nFormato: $forma\n"
         . ($mem ? "Estilo e preferências do dono:\n" . implode("\n", $mem) . "\n" : '')
-        . ($base ? "Melhore este roteiro (mantenha a estrutura, troque os [colchetes] por conteúdo real e concreto):\n" . json_encode($base, JSON_UNESCAPED_UNICODE) . "\n" : '')
-        . "Chamada final: \"Comenta " . jr_palavra() . " …\".\n"
+        . ($base ? "Melhore este roteiro (mantenha a estrutura, troque os [colchetes] por conteúdo real e concreto, deixe o gancho mais forte):\n" . json_encode($base, JSON_UNESCAPED_UNICODE) . "\n" : '')
+        . "Chamada final: \"Comenta " . jr_palavra() . " …\" + pedido de compartilhamento.\n"
         . 'Responda só JSON: {"ganchos":["3 opções"],"cenas":[],"slides":[],"stories":[],"capitulos":[],"legenda":"","hashtags":["#…"],"capa":{"titulo":"","subtitulo":""},"audio":"tipo de áudio/música que combina","cta":""}';
     jarvis_contar_ia();
     $r = chamar_ia_json($prompt, 2200, 70, 0.8, ['esforco' => 'low']);
