@@ -1277,3 +1277,11 @@ a IA só decide onde eles ficam. No Estúdio IA, "Cor dos botões" troca a cor d
 - Todas as queries usam prepared statements (proteção contra SQL Injection).
 - Saída de dados do usuário é escapada (`htmlspecialchars`) contra XSS.
 - **Apague `install.php` depois de usar.**
+
+## Novo visual da plataforma (redesign 2026-12)
+- Todos os painéis (admin, empresa, vendedor) ganharam o visual novo: fundo preto profundo, painéis de vidro escuro e destaques em azul.
+- **Barra superior** em todas as telas: mostra onde você está, tem a busca e o menu da conta (com "Sair").
+- **Buscar ou ir para (Ctrl+K):** aperte Ctrl+K (ou toque na lupa no celular), digite parte do nome da tela ("agenda", "config") e Enter. Só aparecem as telas do seu próprio painel.
+- No admin, a barra mostra se o sistema está em dia (último ciclo do cron) e leva ao Cérebro; o botão do Jarvis abre a conversa.
+- **Cérebro → Agora:** o núcleo no centro mostra o que o Cérebro está fazendo de verdade: em espera, executando tarefa, aprendendo, aguardando você, com erro ou parado. Ele não se mexe à toa: parado fica parado.
+

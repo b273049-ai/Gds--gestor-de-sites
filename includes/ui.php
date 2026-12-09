@@ -58,12 +58,47 @@ function icone($nome, $tamanho = 18) {
 
 function menu_item($href, $arquivo, $icone, $rotulo, $extraClasse = '') {
     $ativo = basename($_SERVER['PHP_SELF']) === $arquivo ? ' active' : '';
+    if ($ativo && empty($GLOBALS['gds_pagina_rotulo'])) $GLOBALS['gds_pagina_rotulo'] = $rotulo; // a barra superior mostra onde você está
     return '<a href="' . e($href) . '" class="' . trim($ativo . ' ' . $extraClasse) . '" title="' . e($rotulo) . '"' . ($ativo ? ' aria-current="page"' : '') . '>' . icone($icone) . '<span>' . e($rotulo) . '</span></a>';
 }
 
 // Botão de recolher a barra lateral no computador (o estado fica no aparelho; gds-app.js troca e grava)
 function sidebar_recolher_botao() {
     return '<button type="button" class="sidebar-recolher js-sidebar-recolher" aria-pressed="false" aria-label="Recolher menu lateral" title="Recolher menu lateral">' . icone('painel', 18) . '</button>';
+}
+
+// Barra superior de todas as telas dos painéis + paleta de comandos (Ctrl+K). Chamada no fim de cada _sidebar.php,
+// depois do menu (é ele que diz qual é a página atual). A paleta é montada no navegador a partir dos links do menu
+// do próprio papel: ela nunca mostra tela de outro papel.
+function painel_topo($area) {
+    $papel = $_SESSION['role'] ?? '';
+    $rotulo = $GLOBALS['gds_pagina_rotulo'] ?? '';
+    $nome = (string)($_SESSION['nome'] ?? '');
+    $h = '<header class="topo" role="banner"><nav class="topo-trilha" aria-label="Você está em"><span>' . e($area) . '</span>'
+       . '<span class="sep" aria-hidden="true">/</span><strong class="js-topo-pagina">' . e($rotulo) . '</strong></nav>'
+       . '<button type="button" class="topo-busca js-paleta-abrir" aria-haspopup="dialog" aria-controls="gdsPaleta" aria-label="Buscar ou ir para (Ctrl K)" aria-keyshortcuts="Control+K">' . icone('lupa', 16) . '<span>Buscar ou ir para…</span><kbd>Ctrl K</kbd></button>'
+       . '<div class="topo-acoes">';
+    if ($papel === 'admin' && function_exists('get_config')) {
+        $u = json_decode((string)get_config('cron_ultimo', ''), true);
+        $min = is_array($u) && !empty($u['quando']) ? (int)floor((time() - (int)$u['quando']) / 60) : null;
+        $emerg = get_config('cerebro_emergencia', '0') === '1';
+        $nivel = $emerg ? 'parado' : ($min === null ? 'sem' : ($min >= 20 ? 'atraso' : ($min >= 10 ? 'lento' : 'ok')));
+        $txt = $emerg ? 'Parada de emergência' : ($min === null ? 'Sem ciclo registrado' : ($nivel === 'ok' ? 'Sistema em dia' : "Cron há $min min"));
+        $h .= '<a class="topo-estado" data-saude="' . $nivel . '" href="/admin/cerebro.php" title="' . e($txt . ($min !== null ? " (último ciclo há $min min)" : '')) . '"><i aria-hidden="true"></i><span>' . e($txt) . '</span></a>';
+    }
+    if ($papel === 'admin' || $papel === 'vendedor') {
+        $jn = (json_decode((string)(function_exists('get_config') ? get_config('jarvis_perfil', '') : ''), true)['nome'] ?? '') ?: 'Jarvis';
+        $h .= '<a class="topo-jarvis js-topo-jarvis" href="/' . ($papel === 'admin' ? 'admin' : 'vendedor') . '/jarvis.php" aria-label="Falar com o ' . e($jn) . '">' . icone('chat', 16) . '<span>' . e($jn) . '</span></a>';
+    }
+    $h .= '<details class="topo-menu"><summary class="topo-usuario" aria-label="Menu da conta"><span class="avatar">' . e(mb_strtoupper(mb_substr($nome ?: 'U', 0, 1))) . '</span><span class="topo-usuario-nome">' . e($nome) . '</span></summary>'
+        . '<div class="topo-menu-caixa"><strong>' . e($nome) . '</strong><small>' . e($area) . '</small><a href="/logout.php">' . icone('sair', 16) . ' Sair da conta</a></div></details>';
+    $h .= '</div></header>';
+    $h .= '<dialog class="paleta" id="gdsPaleta" aria-label="Buscar ou ir para">'
+        . '<div class="paleta-campo">' . icone('lupa', 18) . '<label class="sr-only" for="gdsPaletaBusca">Buscar tela ou ação</label>'
+        . '<input id="gdsPaletaBusca" type="text" autocomplete="off" placeholder="Digite uma tela ou ação…" role="combobox" aria-expanded="true" aria-controls="gdsPaletaLista" aria-autocomplete="list"><kbd>Esc</kbd></div>'
+        . '<ul class="paleta-lista" id="gdsPaletaLista" role="listbox" aria-label="Resultados"></ul>'
+        . '<div class="paleta-rodape"><span>↑ ↓ para escolher</span><span>Enter para abrir</span></div></dialog>';
+    return $h;
 }
 
 // <head> padrão do painel
@@ -73,10 +108,10 @@ function painel_head($titulo) {
          . '<script>try{if(localStorage.getItem("gds-sidebar")==="1")document.documentElement.classList.add("sidebar-recolhida")}catch(e){}</script>'
          . '<title>' . e($titulo) . '</title>'
          . '<link rel="preload" href="/assets/fontes/inter-latin.woff2" as="font" type="font/woff2" crossorigin>'
-         . '<link rel="stylesheet" href="/assets/css/style.css?v=11"><script src="/assets/js/gds-painel-editores.js?v=2" defer></script>'
+         . '<link rel="stylesheet" href="/assets/css/style.css?v=12"><script src="/assets/js/gds-painel-editores.js?v=2" defer></script>'
          . '<link rel="manifest" href="/app/manifest.php"><meta name="theme-color" content="#0b0d18">'
          . '<link rel="icon" type="image/png" sizes="192x192" href="/assets/img/app/icone-192.png?v=1"><link rel="apple-touch-icon" href="/assets/img/app/apple-touch-180.png?v=1">'
          . '<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="GDS">'
-         . '<script src="/assets/js/gds-app.js?v=2" defer></script>'
+         . '<script src="/assets/js/gds-app.js?v=3" defer></script>'
          . '<meta name="csrf-token" content="' . csrf_token() . '">';
 }
