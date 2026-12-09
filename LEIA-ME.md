@@ -201,6 +201,20 @@ aprende com cada uso — medindo **quem fecha e quanto entra**, não só quem re
   e dado de cliente nunca mudam sem você.
 - Rotina diária no `cron.php`; o resumo "🧠 O que aprendi" entra no relatório semanal do Jarvis (domingo).
 
+### Tela inicial "Agora" e o novo visual do Cérebro (2026-12)
+- **Agora** (tela inicial do Cérebro): o anel mostra há quantos minutos o cron rodou pela última vez, contra o limite
+  de 20 min do vigia (azul em dia, amarelo demorando, vermelho atrasado, cinza pausado). Ao lado: executando, na
+  fila, esperando você e concluídas em 24 h. Abaixo, painéis com o que espera o seu OK (autorizar/cancelar ali
+  mesmo), a atividade de hoje, a fila, as descobertas da memória, os números do dia, as metas do mês e a última
+  conversa com o Jarvis. A tela se atualiza sozinha a cada 30 s enquanto está aberta (pausa em segundo plano).
+- **Personalizar:** recolha qualquer painel pela seta; em "Personalizar" dá para reordenar e ocultar. A arrumação
+  fica guardada no aparelho (celular e computador podem ter arrumações diferentes).
+- **Perguntar ao Jarvis** (botão no topo, Ctrl+K, ou "Jarvis" na barra de baixo do celular): conversa com o mesmo
+  Jarvis da página dele, e a conversa entra no histórico dele.
+- No celular, a barra de baixo leva a Agora, Tarefas, Atividade, Jarvis e Seções (todas as outras).
+- Em todos os painéis (admin, empresa, vendedor), a barra lateral pode ser recolhida no computador pelo botão ao
+  lado do logo; a escolha fica guardada no aparelho.
+
 ### Central do Cérebro + Jarvis (migração 61)
 O Cérebro decide e aprende; o Jarvis executa. Os dois usam a mesma fila de tarefas e a mesma memória.
 - **Fila de tarefas (aba Tarefas):** cada tarefa tem destino (Jarvis, Cérebro, engenheiro ou você), área, prioridade

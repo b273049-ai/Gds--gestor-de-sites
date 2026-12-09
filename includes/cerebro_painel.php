@@ -131,3 +131,50 @@ function painel_relatorio($dia) {
         'proximas' => cerebro_q("SELECT id, titulo, destino, area, estado FROM cerebro_tarefas WHERE estado IN ('nova','aguardando_aprovacao') ORDER BY (estado='aguardando_aprovacao') DESC, prioridade DESC, id LIMIT 6"),
     ];
 }
+
+// A. Agora: o retrato ao vivo do Cérebro para a tela inicial (redesign 2026-12). Só leituras do que o banco e as
+// configurações registram; a tela consulta de novo a cada 30 s. Nada aqui é simulado: se o cron não rodou, o
+// núcleo mostra isso.
+function painel_agora() {
+    require_once __DIR__ . '/cron_vigia.php';
+    require_once __DIR__ . '/jarvis_vendas.php';
+    $hoje = date('Y-m-d');
+    $cont = array_column(cerebro_q("SELECT estado, COUNT(*)::int n FROM cerebro_tarefas GROUP BY 1"), 'n', 'estado');
+    $vig = cron_vigia_estado();
+    $prev = function_exists('jv_previsao_mes') ? jv_previsao_mes() : ['fechados' => 0, 'meta' => 0, 'previsto' => 0];
+    $conversa = array_reverse(cerebro_q("SELECT papel, texto, criado_em FROM jarvis_mensagens ORDER BY id DESC LIMIT 6"));
+    return [
+        'gerado' => time(),
+        'emergencia' => cerebro_emergencia(), 'pausado' => cerebro_pausado(), 'jarvis_pausado' => jarvis_auto_pausado(),
+        'cron' => $vig, 'vigia_min' => CRON_VIGIA_MIN,
+        'engenheiro' => get_config('engenheiro_chave_hash', '') !== '',
+        'cont' => $cont,
+        'concluidas_24h' => painel_n("SELECT COUNT(*)::int n FROM cerebro_tarefas WHERE estado='concluida' AND concluida_em > NOW() - INTERVAL '24 hours'"),
+        'falhas_24h' => painel_n("SELECT COUNT(*)::int n FROM cerebro_tarefas WHERE estado='falhou' AND concluida_em > NOW() - INTERVAL '24 hours'"),
+        'executando' => cerebro_q("SELECT id, titulo, destino, area, atualizado_em FROM cerebro_tarefas WHERE estado='em_andamento' ORDER BY atualizado_em DESC LIMIT 5"),
+        'fila' => cerebro_q("SELECT id, titulo, destino, area, prioridade FROM cerebro_tarefas WHERE estado='nova' ORDER BY prioridade DESC, id LIMIT 5"),
+        'esperando' => cerebro_q("SELECT id, titulo, destino, area, prioridade, criado_em FROM cerebro_tarefas WHERE estado='aguardando_aprovacao' ORDER BY prioridade DESC, id LIMIT 5"),
+        'perguntas' => cerebro_q("SELECT id, descricao, criado_em FROM cerebro_mudancas WHERE status='pendente' ORDER BY id DESC LIMIT 4"),
+        'descobertas' => cerebro_q("SELECT texto, tipo, categoria, confianca, origem, atualizado_em FROM cerebro_conhecimento
+            WHERE status='ativo' AND empresa_id IS NULL AND chave NOT LIKE 'jarvis_memoria:%' ORDER BY atualizado_em DESC LIMIT 5"),
+        'memoria' => painel_n("SELECT COUNT(*)::int n FROM cerebro_conhecimento WHERE status='ativo'"),
+        'linha' => array_slice(painel_linha($hoje), 0, 12),
+        'hoje' => painel_relatorio($hoje),
+        'vendas' => ['fechados' => (int)$prev['fechados'], 'meta' => (int)$prev['meta'], 'previsto' => (int)$prev['previsto']],
+        'ia' => ['custo' => function_exists('ia_custo_mes') ? (float)ia_custo_mes() : 0.0, 'teto' => (float)get_config('ia_teto_mensal', '0')],
+        'conversa' => $conversa,
+        'sem_rls' => painel_n("SELECT COUNT(*)::int n FROM pg_class c JOIN pg_namespace s ON s.oid=c.relnamespace WHERE s.nspname='public' AND c.relkind='r' AND NOT c.relrowsecurity"),
+    ];
+}
+
+// Estado resumido do núcleo (usado pelo topo de todas as abas e pelo anel da tela inicial)
+function painel_saude() {
+    require_once __DIR__ . '/cron_vigia.php';
+    $v = cron_vigia_estado();
+    if (cerebro_emergencia()) return ['nivel' => 'parado', 'rotulo' => 'Parada de emergência', 'min' => $v['min'] ?? null];
+    if (cerebro_pausado()) return ['nivel' => 'pausa', 'rotulo' => 'Pausado', 'min' => $v['min'] ?? null];
+    if (!$v) return ['nivel' => 'sem', 'rotulo' => 'Sem registro de ciclo', 'min' => null];
+    if ($v['min'] >= CRON_VIGIA_MIN) return ['nivel' => 'atraso', 'rotulo' => 'Ciclo atrasado', 'min' => $v['min']];
+    if ($v['min'] >= 10) return ['nivel' => 'lento', 'rotulo' => 'Ativo, ciclo demorando', 'min' => $v['min']];
+    return ['nivel' => 'ok', 'rotulo' => 'Ativo', 'min' => $v['min']];
+}
