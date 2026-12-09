@@ -54,7 +54,7 @@ guardada só como hash. O corpo é JSON.
 > 3. Tarefa `nova` sem autorização (a de maior prioridade, uma por vez):
 >    - chame `pegar`;
 >    - investigue a causa raiz;
->    - corrija num branch `eng/<id>-<assunto>`;
+>    - corrija num branch `engenheiro/<id>-<assunto>` (a API recusa outro nome: push em main, master ou no branch de trabalho publica sozinho);
 >    - suba o ambiente de teste e rode as duas suítes;
 >    - faça o commit e o push do branch;
 >    - chame `relatar` com o resultado real dos testes.
@@ -65,5 +65,13 @@ guardada só como hash. O corpo é JSON.
 ## O que o dono precisa fazer uma vez
 
 1. Em Admin → Cérebro → Controles, clique em "Gerar chave do engenheiro" e copie a chave.
-2. Crie o agendamento do Claude Code com o prompt acima. Ponha a chave numa variável de ambiente (`GDS_ENG_CHAVE`), nunca no prompt nem no Git.
+2. Neste computador, crie o arquivo `~/.config/gds/engenheiro.env` (a pasta já existe, só o seu usuário lê) com uma
+   linha `GDS_ENG_CHAVE=<a chave>` e deixe-o com `chmod 600`. Nunca cole a chave no chat, no prompt ou no Git.
 3. Para cortar o acesso na hora, use "Revogar a chave" (ou a parada de emergência).
+
+## Como o agendamento roda (decisão do dono, 2026-12-09)
+- Tarefa agendada do Claude Code no ambiente **deste computador** (só roda com ele ligado), de hora em hora.
+- O engenheiro **publica** as tarefas que o dono autorizou (conector da Hostinger, regra 11). A API recusa relato em
+  branch que não comece com `engenheiro/`, porque push em `main`, `master` ou no branch de trabalho publica sozinho.
+- Testes: `tests/ambiente/subir.sh` (sem root usa `~/.cache/gds-teste`) e
+  `NODE_PATH=$HOME/.cache/gds-teste/pw/node_modules node tests/seguranca.cjs` / `tests/funcional.cjs`.

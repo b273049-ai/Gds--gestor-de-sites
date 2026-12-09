@@ -818,6 +818,18 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     sql("UPDATE configuracoes SET valor='0' WHERE chave='cerebro_pausado'");
     sql("DELETE FROM prospects WHERE nome LIKE 'Inv %'"); sql("DELETE FROM cerebro_perguntas"); sql("DELETE FROM cerebro_tarefas"); sql("DELETE FROM cerebro_conhecimento");
   });
+  await teste('prospeccao', 'cidade do lead vem do endereço do Google (não do termo da busca); "Brasil" não vira cidade', async () => {
+    const lista = JSON.stringify([
+      { origem_id: 'cid1', fonte: 'google', nome: 'Barbearia Cidade 1', categoria: 'barbearia', endereco: 'R. X, 39 - Jardim Irene, Santo André - SP, 09170-645', telefone: '', whatsapp: '', site: '', nota: null, avaliacoes: 0, maps_url: '' },
+      { origem_id: 'cid2', fonte: 'google', nome: 'Barbearia Cidade 2', categoria: 'barbearia', endereco: 'Rua sem cidade', telefone: '', whatsapp: '', site: '', nota: null, avaliacoes: 0, maps_url: '' }]);
+    for (const busca of ['Sao paulo', 'Brasil']) phpCerebro(`require "includes/prospeccao.php"; prosp_salvar_lista(json_decode(base64_decode("${Buffer.from(lista).toString('base64')}"), true), "barbearia", "${busca}");`);
+    exigir(sql("SELECT cidade FROM prospects WHERE origem_id='cid1'") === 'Santo André', 'cidade do endereço não usada: ' + sql("SELECT cidade FROM prospects WHERE origem_id='cid1'"));
+    exigir(sql("SELECT cidade FROM prospects WHERE origem_id='cid2'") === 'São Paulo', 'termo da busca não padronizado');
+    sql("UPDATE prospects SET cidade=NULL WHERE origem_id='cid2'");
+    phpCerebro(`require "includes/prospeccao.php"; prosp_salvar_lista([["origem_id" => "cid3", "fonte" => "google", "nome" => "B3", "categoria" => "x", "endereco" => "Rua sem cidade", "telefone" => "", "whatsapp" => "", "site" => "", "nota" => null, "avaliacoes" => 0, "maps_url" => ""]], "x", "Brasil");`);
+    exigir(sql("SELECT coalesce(cidade,'') FROM prospects WHERE origem_id='cid3'") === '', '"Brasil" virou cidade');
+    sql("DELETE FROM prospects WHERE origem_id IN ('cid1','cid2','cid3')");
+  });
   await teste('comercial', 'política da IA: responde sozinha só o roteiro, preço só o do lead (sem preço avisa o dono), apresenta-se como assistente virtual, nunca fecha; preço pelo painel; aprovação em lote', async () => {
     const cfgs = { wa_api_tipo: 'ponte', wa_api_chave: 'chave-ponte-teste', wa_plataforma_ativo: '1', prosp_ia_responde: 'auto', mkt_marca: 'GDS Teste', prosp_vendedor: 'Breno', prosp_inclui: 'agenda online e lembrete no WhatsApp', prosp_alerta_respostas: '0' };
     for (const [k, v] of Object.entries(cfgs)) sql(`INSERT INTO configuracoes (chave, valor) VALUES ('${k}', '${v}') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor`);
@@ -920,18 +932,19 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     exigir((await api({ acao: 'pegar', id: tid })).j.ok, 'pegar falhou');
     exigir((await api({ acao: 'pegar', id: tid })).st === 409, 'pegou a mesma tarefa duas vezes');
     exigir((await api({ acao: 'relatar', id: tid, branch: 'main', testes: { seguranca: '40/40' } })).st === 400, 'aceitou relatar no main');
-    exigir((await api({ acao: 'relatar', id: tid, branch: 'eng/radar', resumo: 'corrigido' })).st === 400, 'aceitou relato sem testes');
-    r = await api({ acao: 'relatar', id: tid, branch: 'eng/radar', commit: 'abc1234', resumo: 'Corrigi o timeout do radar <b>x</b>', testes: { seguranca: '40/40', funcional: '52/52' }, arquivos: ['gds/includes/jarvis_radar.php'] });
+    exigir((await api({ acao: 'relatar', id: tid, branch: 'claude/platform-analysis-improvements-4icwxs', testes: { seguranca: '40/40' } })).st === 400, 'aceitou relatar no branch que publica sozinho');
+    exigir((await api({ acao: 'relatar', id: tid, branch: 'engenheiro/radar', resumo: 'corrigido' })).st === 400, 'aceitou relato sem testes');
+    r = await api({ acao: 'relatar', id: tid, branch: 'engenheiro/radar', commit: 'abc1234', resumo: 'Corrigi o timeout do radar <b>x</b>', testes: { seguranca: '40/40', funcional: '52/52' }, arquivos: ['gds/includes/jarvis_radar.php'] });
     exigir(r.j.ok && sql(`SELECT estado FROM cerebro_tarefas WHERE id=${tid}`) === 'aguardando_aprovacao', 'relato não pediu aprovação do dono');
     exigir((await api({ acao: 'publicado', id: tid })).st === 409, 'publicou sem o OK do dono');
     h = await (await ad.get('/admin/cerebro.php?aba=tarefas')).text();
-    exigir(/Correção pronta no branch eng\/radar|eng\/radar/.test(h) || /Esperando você/.test(h), 'tarefa do engenheiro não aparece para o dono');
+    exigir(/Correção pronta no branch engenheiro\/radar|engenheiro\/radar/.test(h) || /Esperando você/.test(h), 'tarefa do engenheiro não aparece para o dono');
     await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'tarefa', id: tid, op: 'aprovar', aba: 'tarefas' } });
     r = await api({ acao: 'listar' }); exigir(r.j.tarefas[0].publicar_autorizado === true, 'autorização do dono não chegou ao engenheiro');
     exigir((await api({ acao: 'pegar', id: tid })).j.publicar_autorizado === true, 'pegar para publicar falhou');
     r = await api({ acao: 'publicado', id: tid, evidencia: 'Publicado: 1 arquivo, conferido no ar.' });
     exigir(r.j.ok && sql(`SELECT estado FROM cerebro_tarefas WHERE id=${tid}`) === 'concluida', 'não concluiu depois de publicar');
-    exigir(sql(`SELECT resultado->>'branch' FROM cerebro_tarefas WHERE id=${tid}`) === 'eng/radar', 'relato perdido');
+    exigir(sql(`SELECT resultado->>'branch' FROM cerebro_tarefas WHERE id=${tid}`) === 'engenheiro/radar', 'relato perdido');
     // revogar: a chave para de funcionar na hora
     await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'eng_revogar', aba: 'controles' } });
     exigir((await api({ acao: 'listar' })).st === 403, 'chave revogada ainda funciona');

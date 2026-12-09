@@ -325,7 +325,7 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     // não se aprova sozinho: relatar e depois "publicado" sem o dono não publica
     const eng = sql("INSERT INTO cerebro_tarefas (chave, tipo, titulo, destino, estado) VALUES ('seg-eng2', 'corrigir', 'x', 'engenheiro', 'nova') RETURNING id").split('\n')[0];
     await api({ acao: 'pegar', id: eng });
-    await api({ acao: 'relatar', id: eng, branch: 'eng/x', testes: { seguranca: 'ok' } });
+    await api({ acao: 'relatar', id: eng, branch: 'engenheiro/x', testes: { seguranca: 'ok' } });
     sql(`UPDATE cerebro_tarefas SET estado='nova' WHERE id=${eng}`); // simula alguém forçando o estado sem o OK do dono
     await api({ acao: 'pegar', id: eng });
     const pub = await api({ acao: 'publicado', id: eng });
