@@ -276,11 +276,19 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     const ad = await sessao(FIX.admin.email);
     await ad.post('/admin/cerebro.php', { form: { acao: 'controle', o_que: 'cerebro', ligar: '1' }, maxRedirects: 0 });
     await ad.post('/admin/cerebro.php', { form: { acao: 'tarefa', id: tid, op: 'aprovar' }, maxRedirects: 0 });
+    // investigações: só o admin com CSRF dispara ou descarta
+    sql("DELETE FROM cerebro_perguntas"); const pid = sql("INSERT INTO cerebro_perguntas (chave, assunto, area, texto, investigador) VALUES ('seg-p','seg-p','interna','x','rls') RETURNING id").split('\n')[0];
+    for (const [s, tk] of [[ea, tA], [v1, tv], [ad, '']]) {
+      await s.post('/admin/cerebro.php', { form: { csrf_token: tk, acao: 'investigar' }, maxRedirects: 0 });
+      await s.post('/admin/cerebro.php', { form: { csrf_token: tk, acao: 'pergunta_descartar', id: pid }, maxRedirects: 0 });
+    }
+    exigir(sql("SELECT count(*) || ',' || min(estado) FROM cerebro_perguntas") === '1,aberta', 'investigação disparada ou descartada sem admin/CSRF');
+    sql("DELETE FROM cerebro_perguntas");
     exigir(cfg('cerebro_pausado') === '' && cfg('jarvis_auto_pausado') === '' && cfg('cerebro_emergencia') === '', 'controle mudou sem admin/CSRF');
     exigir(sql(`SELECT estado FROM cerebro_tarefas WHERE id=${tid}`) === 'aguardando_aprovacao', 'tarefa mudou sem admin/CSRF');
     exigir(+sql("SELECT count(*) FROM cerebro_conhecimento") === 0, 'memória gravada por quem não é admin');
     // a parte de dentro da tela não executa sozinha (nem pelo caminho direto)
-    for (const u of ['/includes/cerebro_central_ui.php', '/includes/cerebro_nucleo.php']) {
+    for (const u of ['/includes/cerebro_central_ui.php', '/includes/cerebro_nucleo.php', '/includes/cerebro_aprendizado.php']) {
       const r = await anon.get(u); exigir([403, 404].includes(r.status()), u + ' respondeu ' + r.status());
     }
     // conteúdo externo vira dado: título de tarefa com instrução não muda nada e sai escapado

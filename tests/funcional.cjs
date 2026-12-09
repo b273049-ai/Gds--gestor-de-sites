@@ -719,7 +719,7 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
   });
   await teste('nucleo', 'central do Cérebro: abas sem erro; pausar, autorizar, cancelar e ensinar pelo painel; o Jarvis informa o status e aciona a parada por voz', async () => {
     const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/cerebro.php');
-    for (const aba of ['tarefas', 'memoria', 'controles']) {
+    for (const aba of ['investigacoes', 'tarefas', 'memoria', 'controles']) {
       const h = await (await ad.get('/admin/cerebro.php?aba=' + aba)).text();
       exigir(!ERRO_PHP.test(h) && /Seções do Cérebro/.test(h), 'aba ' + aba + ' com erro');
     }
@@ -765,6 +765,54 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     const h = await (await ad.get('/admin/jarvis.php?aba=aprovacoes')).text();
     exigir(!ERRO_PHP.test(h) && /Expirou/.test(h), 'tela de aprovações não mostra as expiradas');
     sql("DELETE FROM jarvis_acoes WHERE chave LIKE 'teste_exp%'");
+  });
+  await teste('aprendizado', 'investigações: só com dado real, sem repetir, teto diário, resposta com evidência vira conhecimento versionado, problema vira tarefa, dado de cliente isolado', async () => {
+    const phpA = (c) => phpCerebro(`require "includes/cerebro_nucleo.php"; require "includes/cerebro_aprendizado.php"; ${c}`);
+    sql("DELETE FROM cerebro_perguntas"); sql("DELETE FROM cerebro_conhecimento"); sql("DELETE FROM cerebro_tarefas"); sql("DELETE FROM prospects WHERE nome LIKE 'Inv %'");
+    // sem envios: nenhuma pergunta de funil nasce (nada de pergunta inventada)
+    phpA(`cerebro_perguntas_gerar();`);
+    exigir(+sql("SELECT count(*) FROM cerebro_perguntas WHERE investigador IN ('funil_grupo','melhor_grupo','objecao')") === 0, 'gerou pergunta comercial sem dados');
+    exigir(+sql("SELECT count(*) FROM cerebro_perguntas WHERE investigador='rls'") === 1, 'a checagem de RLS não foi agendada');
+    sql(`INSERT INTO prospects (nome, categoria, cidade, fonte, status, contatado_em, respondeu_em, passo) SELECT 'Inv '||g, CASE WHEN g%2=0 THEN 'Barbearia Inv' ELSE 'Pet Inv' END, 'Cidade Inv', 'google',
+         CASE WHEN g%10=0 THEN 'fechado' ELSE 'contatado' END, NOW() - (g||' hours')::interval, CASE WHEN g%3=0 THEN NOW() - (g||' hours')::interval + INTERVAL '30 minutes' END, 1 FROM generate_series(1,80) g`);
+    const n1 = +phpA(`echo cerebro_perguntas_gerar();`); const n2 = +phpA(`echo cerebro_perguntas_gerar();`);
+    exigir(n1 > 0 && n2 === 0, `gerar de novo repetiu perguntas (${n1}, ${n2})`);
+    exigir(+sql("SELECT count(*) FROM cerebro_perguntas WHERE assunto='funil:segmento:pet inv'") === 1, 'pergunta do ramo com dados não nasceu');
+    const r = JSON.parse(phpA(`echo json_encode(cerebro_investigar(100, 30));`));
+    exigir(r.falhas === 0 && r.respondidas > 0, 'investigação falhou: ' + JSON.stringify(r));
+    exigir(+sql("SELECT count(*) FROM cerebro_perguntas WHERE estado='respondida' AND (evidencia IS NULL OR evidencia='')") === 0, 'resposta sem evidência');
+    exigir(sql("SELECT resposta FROM cerebro_perguntas WHERE assunto='funil:segmento:pet inv'").includes('de 40 leads'), 'resposta do ramo não bate com os dados');
+    exigir(sql("SELECT tipo || ',' || confianca FROM cerebro_conhecimento WHERE chave='inv:funil:segmento:pet inv'") === 'conclusao,75', 'conhecimento do ramo não foi salvo com confiança pela amostra');
+    exigir(+sql("SELECT count(*) FROM cerebro_tarefas WHERE chave='problema:funil:segmento:pet inv' AND destino='dono'") === 1, 'ramo que responde e não fecha não virou tarefa');
+    exigir(+sql("SELECT count(*) FROM cerebro_conhecimento c JOIN cerebro_perguntas p ON p.conhecimento_id=c.id WHERE p.estado='sem_dados'") === 0, 'pergunta sem dados virou conhecimento');
+    // cliente: conhecimento com empresa_id, fora do contexto geral da IA
+    exigir(+sql("SELECT count(*) FROM cerebro_conhecimento WHERE chave LIKE 'inv:cliente:%' AND empresa_id IS NOT NULL") >= 1, 'saúde do cliente não ficou ligada à empresa');
+    exigir(!/Saúde \d+\/100/.test(phpA(`echo implode("\\n", cerebro_conhecimento_contexto(30));`)), 'dado de cliente entrou no contexto geral da IA');
+    // nova semana com dado diferente: nova versão do mesmo conhecimento (não duplica)
+    sql("UPDATE cerebro_perguntas SET chave = chave || ':velha'"); sql("UPDATE prospects SET status='fechado' WHERE nome='Inv 1'");
+    phpA(`cerebro_perguntas_gerar(); cerebro_investigar(100, 30);`);
+    exigir(sql("SELECT count(*) || ',' || max(versao) FROM cerebro_conhecimento WHERE chave='inv:funil:segmento:pet inv'") === '1,2', 'nova resposta não virou versão do mesmo conhecimento');
+    exigir(+sql("SELECT count(*) FROM cerebro_tarefas WHERE chave='problema:funil:segmento:pet inv'") === 1, 'problema aberto foi duplicado');
+    // teto diário e limite de tentativas
+    sql("INSERT INTO cerebro_perguntas (chave, assunto, area, texto, investigador) SELECT 'teto'||g, 'teto', 'interna', 'x', 'rls' FROM generate_series(1,300) g");
+    exigir(+phpA(`echo cerebro_perguntas_gerar();`) === 0, 'passou do teto de 300 por dia');
+    sql("DELETE FROM cerebro_perguntas WHERE assunto='teto'");
+    sql("INSERT INTO cerebro_perguntas (chave, assunto, area, texto, investigador, prioridade) VALUES ('ruim','ruim','interna','x','nao_existe',100)");
+    for (let i = 0; i < 4; i++) phpA(`cerebro_investigar(1, 5);`);
+    exigir(sql("SELECT estado || ',' || tentativas FROM cerebro_perguntas WHERE chave='ruim'") === 'falhou,3', 'pergunta com erro não parou em 3 tentativas');
+    // painel: aba, botão e escape
+    sql("INSERT INTO cerebro_perguntas (chave, assunto, area, texto, investigador, estado, resposta, evidencia) VALUES ('xss','xss','geral','<img src=x onerror=window.__q=1>','tendencia','respondida','<b>r</b>','e')");
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/cerebro.php?aba=investigacoes');
+    let h = await (await ad.get('/admin/cerebro.php?aba=investigacoes')).text();
+    exigir(!ERRO_PHP.test(h) && /Investigações do Cérebro/.test(h) && h.includes('&lt;img src=x') && !h.includes('<img src=x'), 'aba de investigações com erro ou sem escape');
+    await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'pergunta_descartar', id: sql("SELECT id FROM cerebro_perguntas WHERE chave='ruim'"), aba: 'investigacoes' } });
+    exigir(sql("SELECT estado FROM cerebro_perguntas WHERE chave='ruim'") === 'descartada', 'descartar não funcionou');
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('cerebro_pausado','1') ON CONFLICT (chave) DO UPDATE SET valor='1'");
+    const antes = +sql("SELECT count(*) FROM cerebro_perguntas");
+    await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'investigar', aba: 'investigacoes' } });
+    exigir(+sql("SELECT count(*) FROM cerebro_perguntas") === antes, 'investigou com o Cérebro pausado');
+    sql("UPDATE configuracoes SET valor='0' WHERE chave='cerebro_pausado'");
+    sql("DELETE FROM prospects WHERE nome LIKE 'Inv %'"); sql("DELETE FROM cerebro_perguntas"); sql("DELETE FROM cerebro_tarefas"); sql("DELETE FROM cerebro_conhecimento");
   });
   console.log('== Prévia e Estúdio IA ==');
   const br = await L.chromium.launch();

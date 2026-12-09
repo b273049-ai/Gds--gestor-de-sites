@@ -152,6 +152,8 @@ function cerebro_funil($dim, $dias = 180) {
         'variante' => "COALESCE(UPPER(p.variante), '?')",
         'versao' => "COALESCE(p.msg_versao_id::text, '?')",
         'vendedor' => "COALESCE(u.nome, 'Dono')",
+        'cidade' => "COALESCE(NULLIF(p.cidade,''), '?')",
+        'fonte' => "COALESCE(NULLIF(p.fonte,''), '?')",
     ][$dim] ?? null;
     if (!$expr) return [];
     return cerebro_q("SELECT $expr grupo, COUNT(*)::int enviados,

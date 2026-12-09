@@ -258,6 +258,22 @@ A IA escreve o post (título, legenda, hashtags, roteiro) e já sugere a foto e 
 - (v18) **Calendário do mês**: 4 semanas com 3, 5 ou 7 posts por semana, pilares alternados (educativo, prova,
   dor/objeção, oferta) e progressão atrair → educar → provar → converter. "Criar" em cada linha gera o post.
 
+
+### Investigações do Cérebro (migração 62)
+Em **Admin → Cérebro → Investigações**, o Cérebro faz perguntas sobre o próprio negócio e responde com consultas ao banco.
+Isso não usa IA, então não tem custo e cada resposta pode ser conferida.
+- **Só com dado real:** uma pergunta só nasce quando há dado para respondê-la. Exemplos: ramo, vendedor ou cidade com 20 envios ou mais em 90 dias; objeção com 5 casos ou mais; 3 propostas ou mais.
+- **Sem repetir:** a mesma pergunta não volta no mesmo dia ou na mesma semana. O teto é de 300 perguntas por dia.
+- **Assuntos:**
+  - Comercial: funil por ramo, vendedor e cidade; melhor horário, dia e fonte; pedidos para parar; tempo de resposta; prévia aberta e fechamento; objeções; propostas.
+  - Interna: tabelas sem RLS, versão do banco, erros do cron, falhas e lentidão da IA, cobranças vencidas, sites em rascunho, tarefas que falham, aprovações paradas e risco de cancelamento de cada cliente.
+  - Geral: o que está em alta no radar do Jarvis e tem relação com o GDS.
+- **Fato, hipótese ou conclusão:** a confiança depende da amostra. Abaixo de 10 casos, a pergunta fica "sem dados" e não vira conhecimento.
+- **Vira conhecimento:** a resposta validada é guardada na memória do Cérebro, com fonte e validade. A resposta da semana seguinte cria uma nova versão do mesmo conhecimento.
+- **Dado de cliente fica separado:** a saúde de cada empresa fica ligada a ela e nunca entra no que a IA vê em geral.
+- **Problema vira tarefa:** cada problema encontrado vai para a aba Tarefas, para você ou para o engenheiro. Exemplos: ramo que responde mas não fecha, tabela sem RLS, cron com erro, cliente em risco.
+- **Rotina e limites:** o cron gera as perguntas uma vez por hora e responde até 25 a cada 5 minutos. "Investigar agora" faz o mesmo na hora. Com o Cérebro pausado, nada disso roda. Uma pergunta que dá erro 3 vezes sai da fila.
+- O cron agora registra cada execução (quando, quanto tempo levou e quais rotinas deram erro). Se ele parar por mais de 20 minutos, o Cérebro avisa você.
 ### Plano com os posts prontos (v19)
 - **⚡ Gerar meu plano pronto** (Admin → Marketing): escolha semana ou mês, posts por semana (3, 5 ou todo dia) e
   stories por dia. A IA monta o calendário no **melhor horário de cada formato** (Reels à noite, carrossel no almoço,

@@ -120,3 +120,12 @@ Tudo abaixo foi conferido no código, no banco de produção (só metadados e co
   com a principal fora do ar, latência, telas, CSRF e papéis, e conteúdo externo escapado. Atualização 60 → 61 testada.
 - **Pendências:** aprovação em lote (Etapa 5), campo de preço por lead definido pelo dono (Etapa 5), API e
   agendamento do engenheiro (Etapa 6), relatório diário e linha do tempo completa (Etapa 7).
+
+## 8. Etapa 4 — aprendizado (concluída em 2026-12-08)
+- Migração 62 (`cerebro_perguntas`, com RLS) e o módulo `includes/cerebro_aprendizado.php`, com 18 investigadores de uma lista fechada, todos feitos em SQL e sem IA.
+- O gerador olha os dados reais antes de criar uma pergunta. Ele usa chave por assunto e período, então nada se repete, e respeita o teto de 300 por dia. Com pouca amostra, a pergunta fica "sem dados".
+- A resposta guarda a evidência e vira conhecimento versionado (`inv:<assunto>`), separado em fato, hipótese ou conclusão. O conhecimento de um cliente tem `empresa_id` e fica fora do contexto da IA.
+- Cada problema encontrado vira tarefa, sem repetir enquanto ela estiver aberta.
+- O cron gera as perguntas de hora em hora e responde até 25 por execução, em até 10 s. Ele também grava `cron_ultimo`, usado para detectar se o cron parou.
+- Os testes do ambiente agora apontam o Pollinations para um endereço morto, porque antes chamavam o serviço real e o teste da rotina da manhã estourava o tempo.
+- Testes do zero: segurança 40/40 e funcional 50/50, incluindo o teste novo de aprendizado e as ações novas no teste de autorização.

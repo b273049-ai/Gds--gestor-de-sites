@@ -140,6 +140,59 @@ $botao = function ($acao, $campos, $rotulo, $classe = 'btn btn-ghost btn-sm') us
     <button class="btn" type="submit" style="margin-top:10px">Guardar</button>
 </form>
 
+<?php elseif ($aba === 'investigacoes'):
+    if (!aprendizado_pronto()): ?>
+<div class="form-box largo"><p class="dica">O banco ainda não recebeu a atualização das investigações (migração 62). Abra <a class="link" href="diagnostico.php">Diagnóstico</a> e clique em "Atualizar banco agora".</p></div>
+<?php else:
+    $res = cerebro_aprendizado_resumo();
+    $fAreas = ['todas' => 'Todas', 'comercial' => 'Comercial', 'interna' => 'Interna', 'geral' => 'Geral'];
+    $fEst = ['respondida' => 'Respondidas', 'aberta' => 'Na fila', 'sem_dados' => 'Sem dados', 'falhou' => 'Com erro'];
+    $area = array_key_exists($_GET['area'] ?? '', $fAreas) ? $_GET['area'] : 'todas';
+    $est = array_key_exists($_GET['estado'] ?? '', $fEst) ? $_GET['estado'] : 'respondida';
+    $args = [$est]; $sqlArea = '';
+    if ($area !== 'todas') { $sqlArea = ' AND area = ?'; $args[] = $area; }
+    $lista = cerebro_q("SELECT * FROM cerebro_perguntas WHERE estado = ?$sqlArea ORDER BY COALESCE(respondida_em, criada_em) DESC, id DESC LIMIT 80", $args);
+    $areaRot = ['comercial' => 'Comercial', 'interna' => 'Interna', 'geral' => 'Geral'];
+    $concRot = ['fato' => 'Fato', 'hipotese' => 'Hipótese', 'conclusao' => 'Conclusão'];
+    $qs = fn($k, $v) => 'cerebro.php?' . http_build_query(['aba' => 'investigacoes', 'area' => $k === 'area' ? $v : $area, 'estado' => $k === 'estado' ? $v : $est]);
+?>
+<div class="cards">
+    <div class="card"><div class="label">Perguntas hoje</div><div class="value"><?= (int)($res['hoje'] ?? 0) ?></div><div class="sub">teto de <?= CEREBRO_PERGUNTAS_DIA ?> por dia</div></div>
+    <div class="card"><div class="label">Respondidas hoje</div><div class="value"><?= (int)($res['respondidas_hoje'] ?? 0) ?></div><div class="sub"><?= (int)($res['sem_dados_hoje'] ?? 0) ?> sem dados suficientes</div></div>
+    <div class="card"><div class="label">Na fila</div><div class="value"><?= (int)($res['abertas'] ?? 0) ?></div></div>
+    <div class="card"><div class="label">Conhecimento validado</div><div class="value"><?= (int)($res['validados'] ?? 0) ?></div><div class="sub"><?= (int)($res['hipoteses'] ?? 0) ?> hipótese(s) ainda em teste</div></div>
+</div>
+<div class="form-box largo">
+    <div class="cb-controle" style="border-bottom:0;padding-top:0">
+        <div><h3 style="margin:0">Investigações do Cérebro</h3>
+        <p class="dica" style="margin:4px 0 0">Perguntas geradas só quando há dados reais para respondê-las. O cron responde até 25 a cada 5 minutos. Sem amostra suficiente, a pergunta fica "sem dados" e não vira conhecimento.</p></div>
+        <?= $botao('investigar', [], 'Investigar agora', 'btn btn-sm') ?>
+    </div>
+    <nav class="cb-filtros" aria-label="Filtrar por área">
+        <?php foreach ($fAreas as $k => $r): ?><a href="<?= e($qs('area', $k)) ?>"<?= $area === $k ? ' aria-current="page"' : '' ?>><?= e($r) ?></a><?php endforeach; ?>
+    </nav>
+    <nav class="cb-filtros" aria-label="Filtrar por situação">
+        <?php foreach ($fEst as $k => $r): ?><a href="<?= e($qs('estado', $k)) ?>"<?= $est === $k ? ' aria-current="page"' : '' ?>><?= e($r) ?></a><?php endforeach; ?>
+    </nav>
+    <?php if (!$lista): ?>
+    <p class="dica">Nenhuma pergunta nesta lista ainda.</p>
+    <?php else: ?>
+    <div class="tabela-wrap"><table><thead><tr><th>Pergunta</th><th>Área</th><th>Resposta</th><th>Base</th><th>Quando</th><?= $est !== 'respondida' ? '<th>Ações</th>' : '' ?></tr></thead><tbody>
+    <?php foreach ($lista as $q): ?>
+    <tr>
+        <td><?= e($q['texto']) ?></td>
+        <td><?= e($areaRot[$q['area']] ?? $q['area']) ?></td>
+        <td><?= e($q['resposta'] ?: ($q['evidencia'] ?: '—')) ?></td>
+        <td class="dica"><?php if ($q['conclusao']): ?><strong><?= e($concRot[$q['conclusao']] ?? $q['conclusao']) ?></strong> · confiança <?= (int)$q['confianca'] ?>% · <?php endif; ?><?= $q['amostra'] !== null ? 'amostra ' . (int)$q['amostra'] . ' · ' : '' ?><?= e(mb_strimwidth((string)$q['evidencia'], 0, 160, '…')) ?></td>
+        <td><?= e(date('d/m H:i', strtotime($q['respondida_em'] ?: $q['criada_em']))) ?></td>
+        <?php if ($est !== 'respondida'): ?><td><?= $botao('pergunta_descartar', ['id' => (int)$q['id']], 'Descartar') ?></td><?php endif; ?>
+    </tr>
+    <?php endforeach; ?>
+    </tbody></table></div>
+    <?php endif; ?>
+</div>
+<?php endif; ?>
+
 <?php elseif ($aba === 'controles'):
     $hist = cerebro_q("SELECT criado_em, detalhe FROM jarvis_historico WHERE acao='controle' ORDER BY id DESC LIMIT 15");
     $ctl = [
