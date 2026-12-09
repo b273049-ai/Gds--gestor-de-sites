@@ -228,6 +228,9 @@ function cerebro_conhecimento_salvar($texto, $o = []) {
                 cerebro_versao_guardar($atual, $o['motivo'] ?? 'Atualizado.', $origem);
                 $pdo->prepare("UPDATE cerebro_conhecimento SET texto=?, tipo=?, categoria=?, confianca=?, fonte=COALESCE(?, fonte), valido_ate=?, status='ativo', versao=versao+1, origem=?, atualizado_em=NOW() WHERE id=?")
                     ->execute([$texto, $tipo, $cat, $conf, $fonte, $validade, $origem, $id]);
+            } elseif ($validade !== null) {
+                // Confirmado de novo sem mudança: só renova a validade (sem criar versão)
+                $pdo->prepare("UPDATE cerebro_conhecimento SET valido_ate=GREATEST(COALESCE(valido_ate, ?::date), ?::date), fonte=COALESCE(?, fonte) WHERE id=?")->execute([$validade, $validade, $fonte, $id]);
             }
         }
         $pdo->commit();

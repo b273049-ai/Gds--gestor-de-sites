@@ -23,6 +23,7 @@ if ($chave === '' || !hash_equals($chave, $enviada)) {
     exit;
 }
 @set_time_limit(120);
+$cronInicio = microtime(true);
 gds_garantir_schema();
 $res = ['ok' => true] + wa_rotina(true);
 // Fotos exclusivas por IA para sites sem foto (uma por execução, para não estourar o tempo)
@@ -60,8 +61,22 @@ if (!$jarvisPausado) try { require_once __DIR__ . '/includes/jarvis_concorrentes
 // Jarvis: relatório semanal (domingo, no horário do radar)
 // Cérebro + Jarvis: fila única de tarefas (agenda, executa no orçamento de tempo, recupera tarefa interrompida)
 try { require_once __DIR__ . '/includes/cerebro_nucleo.php'; $res['cerebro_tarefas'] = cerebro_tarefas_rotina(20); } catch (Throwable $e) { $res['cerebro_tarefas'] = 'erro'; }
+// Cérebro: aprendizado contínuo (gera perguntas a partir de dados reais 1x por hora e responde até 25 por execução)
+try {
+    require_once __DIR__ . '/includes/cerebro.php'; require_once __DIR__ . '/includes/cerebro_aprendizado.php';
+    if (cerebro_pausado() || cerebro_emergencia()) $res['cerebro_aprendizado'] = 'pausado';
+    else {
+        $gerou = 0;
+        if (get_config('cerebro_perguntas_hora', '') !== date('Y-m-d H')) { set_config('cerebro_perguntas_hora', date('Y-m-d H')); $gerou = cerebro_perguntas_gerar(); }
+        $res['cerebro_aprendizado'] = ['novas' => $gerou] + cerebro_investigar(25, 10);
+    }
+} catch (Throwable $e) { $res['cerebro_aprendizado'] = 'erro'; }
 try { require_once __DIR__ . '/includes/cerebro.php'; $c = cerebro_pausado() ? ['pulou' => true] : cerebro_rotina(); $res['cerebro'] = !empty($c['pulou']) ? 'feito hoje' : (empty($c['ok']) ? 'sem banco' : (implode(', ', $c['feito'] ?? []) ?: 'ok')); } catch (Throwable $e) { $res['cerebro'] = 'erro'; }
 if (!$jarvisPausado) try { require_once __DIR__ . '/includes/jarvis_resultados.php'; $res += jarvis_relatorio_rotina(); } catch (Throwable $e) { $res['jarvis_relatorio'] = 'erro'; }
 // Lembretes que o dono pediu ao Jarvis ("me lembra amanhã às 9…"), enviados no WhatsApp de alertas
 try { require_once __DIR__ . '/includes/jarvis.php'; require_once __DIR__ . '/includes/jarvis_poderes.php'; $res += jarvis_lembretes_rotina(); } catch (Throwable $e) { $res['jarvis_lembretes'] = 'erro'; }
+// Registro da execução (o Cérebro confere se o cron parou ou se alguma rotina deu erro)
+$errosCron = [];
+foreach ($res as $k => $v) if (is_string($v) && str_starts_with($v, 'erro')) $errosCron[$k] = true;
+try { set_config('cron_ultimo', json_encode(['quando' => time(), 'segundos' => round(microtime(true) - $cronInicio, 1), 'erros' => $errosCron])); } catch (Throwable $e) {}
 echo json_encode($res);

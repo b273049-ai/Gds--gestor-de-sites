@@ -8,8 +8,9 @@ exigir_login('admin');
 require_once __DIR__ . '/../includes/inteligencia.php';
 require_once __DIR__ . '/../includes/cerebro.php';
 require_once __DIR__ . '/../includes/cerebro_nucleo.php';
+require_once __DIR__ . '/../includes/cerebro_aprendizado.php';
 
-const CEREBRO_ABAS = ['aprendizado' => '📈 Aprendizado', 'tarefas' => '📋 Tarefas', 'memoria' => '🧩 Memória', 'controles' => '🛡 Controles'];
+const CEREBRO_ABAS = ['aprendizado' => '📈 Aprendizado', 'investigacoes' => '🔎 Investigações', 'tarefas' => '📋 Tarefas', 'memoria' => '🧩 Memória', 'controles' => '🛡 Controles'];
 $aba = array_key_exists($_GET['aba'] ?? '', CEREBRO_ABAS) ? $_GET['aba'] : 'aprendizado';
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
@@ -52,6 +53,18 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     } elseif ($acao === 'conh_restaurar') {
         $ok = cerebro_conhecimento_restaurar((int)($_POST['id'] ?? 0), (int)($_POST['versao'] ?? 0));
         flash($ok ? 'sucesso' : 'erro', $ok ? 'Versão restaurada.' : 'Versão não encontrada.');
+    } elseif ($acao === 'investigar') {
+        if (!aprendizado_pronto()) flash('erro', 'O banco ainda não recebeu a atualização das investigações (migração 62).');
+        elseif (cerebro_pausado() || cerebro_emergencia()) flash('erro', 'O Cérebro está pausado. Retome na aba Controles.');
+        else {
+            @set_time_limit(60);
+            $novas = cerebro_perguntas_gerar();
+            $r = cerebro_investigar(50, 25);
+            flash('sucesso', "$novas pergunta(s) nova(s); {$r['respondidas']} respondida(s) com dados, {$r['sem_dados']} sem dados suficientes" . ($r['falhas'] ? ", {$r['falhas']} com erro" : '') . '.');
+        }
+    } elseif ($acao === 'pergunta_descartar') {
+        if (aprendizado_pronto()) $pdo->prepare("UPDATE cerebro_perguntas SET estado='descartada' WHERE id=? AND estado IN ('aberta','sem_dados','falhou')")->execute([(int)($_POST['id'] ?? 0)]);
+        flash('sucesso', 'Pergunta descartada.');
     } elseif ($acao === 'rodar') {
         $r = cerebro_rotina(true);
         flash('sucesso', 'Cérebro atualizado' . (!empty($r['feito']) ? ': ' . implode(', ', $r['feito']) . '.' : '.'));
