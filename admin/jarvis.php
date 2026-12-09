@@ -13,6 +13,7 @@ require_once __DIR__ . '/../includes/jarvis_concorrentes.php';
 require_once __DIR__ . '/../includes/jarvis_vendas.php';
 require_once __DIR__ . '/../includes/jarvis_dinheiro.php';
 exigir_login('admin');
+require_once __DIR__ . '/../includes/cron_vigia.php'; cron_vigia(); // segunda vigia do cron: a visita do dono
 gds_garantir_schema();
 $pronto = (bool)$pdo->query("SELECT to_regclass('public.jarvis_mensagens') IS NOT NULL")->fetchColumn();
 

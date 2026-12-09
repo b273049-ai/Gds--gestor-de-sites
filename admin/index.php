@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
 exigir_login('admin');
+require_once __DIR__ . '/../includes/cron_vigia.php'; cron_vigia(); // segunda vigia do cron: a visita do dono
 require_once __DIR__ . '/../includes/inteligencia.php';
 
 $um = fn($sql) => $pdo->query($sql)->fetch();

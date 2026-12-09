@@ -25,6 +25,30 @@ if ($chave === '' || !hash_equals($chave, $enviada)) {
 @set_time_limit(120);
 $cronInicio = microtime(true);
 gds_garantir_schema();
+// Trava: duas execuções ao mesmo tempo (cron atrasado + o seguinte) mandariam lembrete e cobrança em dobro.
+// Linha com validade em configuracoes (funciona com o pooler do Supabase, onde trava de sessão não é confiável);
+// vence sozinha em 150 s, acima do limite de 120 s, para não prender se uma execução morrer.
+$cronTrava = bin2hex(random_bytes(8));
+try {
+    $st = $pdo->prepare("INSERT INTO configuracoes (chave, valor) VALUES ('cron_trava', ?) ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor
+        WHERE configuracoes.valor !~ '^[0-9]+:' OR split_part(configuracoes.valor, ':', 1)::bigint < ? RETURNING chave");
+    $st->execute([time() . ':' . $cronTrava, time() - 150]);
+    if (!$st->fetchColumn()) { echo json_encode(['ok' => true, 'pulou' => 'outra execução do cron ainda está rodando']); exit; }
+} catch (Throwable $e) { $cronTrava = null; } // sem a trava (banco antigo), segue como antes
+$res = [];
+$cronFim = false;
+// Se a execução morrer no meio (tempo esgotado, erro fatal), registra onde parou e solta a trava
+register_shutdown_function(function () use (&$res, &$cronFim, $cronTrava) {
+    if ($cronFim) return;
+    global $pdo;
+    $err = error_get_last();
+    $chaves = array_keys($res);
+    try {
+        set_config('cron_interrompido', json_encode(['quando' => time(), 'depois_de' => (string)(end($chaves) ?: 'início'),
+            'erro' => $err ? mb_substr(preg_replace('#/[^\s:]+/#', '', (string)$err['message']), 0, 160) : ''], JSON_UNESCAPED_UNICODE));
+        if ($cronTrava) $pdo->prepare("UPDATE configuracoes SET valor='' WHERE chave='cron_trava' AND valor LIKE ?")->execute(['%:' . $cronTrava]);
+    } catch (Throwable $e) {}
+});
 $res = ['ok' => true] + wa_rotina(true);
 // Fotos exclusivas por IA para sites sem foto (uma por execução, para não estourar o tempo)
 try { $res += fotos_ia_rotina(); } catch (Throwable $e) { $res['fotos_ia'] = 'erro: ' . mb_substr($e->getMessage(), 0, 160); }
@@ -79,4 +103,7 @@ try { require_once __DIR__ . '/includes/jarvis.php'; require_once __DIR__ . '/in
 $errosCron = [];
 foreach ($res as $k => $v) if (is_string($v) && str_starts_with($v, 'erro')) $errosCron[$k] = true;
 try { set_config('cron_ultimo', json_encode(['quando' => time(), 'segundos' => round(microtime(true) - $cronInicio, 1), 'erros' => $errosCron])); } catch (Throwable $e) {}
+try { require_once __DIR__ . '/includes/cron_vigia.php'; if (cron_vigia_voltou()) $res['vigia'] = 'avisou que voltou'; } catch (Throwable $e) {}
+try { if ($cronTrava) $pdo->prepare("UPDATE configuracoes SET valor='' WHERE chave='cron_trava' AND valor LIKE ?")->execute(['%:' . $cronTrava]); } catch (Throwable $e) {}
+$cronFim = true;
 echo json_encode($res);

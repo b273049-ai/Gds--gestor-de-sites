@@ -32,6 +32,8 @@ try {
     header('Connection: close');
     echo $json;
     wa_ponte_liberar_resposta();
+    // O conector roda sozinho no aparelho: é ele quem percebe se o cron parou (o cron não avisa da própria parada)
+    try { require_once __DIR__ . '/../includes/cron_vigia.php'; cron_vigia(); } catch (Throwable $e) {}
 } catch (Throwable $e) {
     error_log('GDS ponte: ' . $e->getMessage());
     http_response_code(500);

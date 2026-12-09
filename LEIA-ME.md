@@ -301,6 +301,14 @@ Admin → Cérebro reúne os números da plataforma, sempre tirados do banco:
 - **Linha do tempo:** tudo o que o Cérebro e o Jarvis fizeram num dia, com o resultado e o porquê, e o relatório do
   dia. Use as setas para ver outros dias.
 
+### Vigia do cron (aviso quando a rotina automática para)
+- Se o cron (a rotina de 5 em 5 minutos) ficar 20 minutos sem rodar, o GDS avisa você no WhatsApp de alertas, no
+  máximo uma vez por hora, e abre uma tarefa no Cérebro. Quando ele volta, chega um aviso de "voltou".
+- Quem percebe a parada é o Conector do WhatsApp (ou a sua visita ao painel). Com o Conector desligado e sem
+  ninguém no painel, a parada só é vista quando alguém entrar.
+- Duas execuções do cron ao mesmo tempo não acontecem mais (a segunda pula), e uma execução que morre no meio fica
+  registrada (aba Jarvis do Cérebro).
+
 ### Engenheiro (Claude Code agendado)
 - **O que ele faz:** lê as tarefas de engenharia que o Cérebro abre (cron com erro, IA lenta, tarefa falhando, banco), corrige num branch, roda os testes e relata em Cérebro → Tarefas.
 - **Publicar só depois do seu "Autorizar".** Ele não aprova nada, não muda controles nem a própria chave e para com a pausa ou a parada de emergência.
