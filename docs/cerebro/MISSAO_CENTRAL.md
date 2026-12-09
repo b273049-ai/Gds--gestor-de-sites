@@ -155,3 +155,18 @@ Tudo abaixo foi conferido no código, no banco de produção (só metadados e co
 - **Controles:** gerar a chave (mostrada uma vez) e revogar.
 - **Manual:** `docs/cerebro/ENGENHEIRO.md`, com as instruções do agendamento.
 - **O agendamento em si (rotina na nuvem do Claude Code) ainda não foi criado:** depende do dono gerar a chave e escolher onde ela fica.
+
+## 11. Etapa 7 — painel (concluída em 2026-12-08)
+Admin → Cérebro tem as abas da missão, tudo por consulta ao banco (`includes/cerebro_painel.php`, tela em
+`includes/cerebro_painel_ui.php`):
+- **A Aprendizado / Investigações** (já existiam), **F Memória**, **G/I Tarefas e Controles** (já existiam).
+- **B Comercial**: leads encontrados e qualificados, conversas, respostas, propostas, vendas, perdidas, conversão,
+  motivos de recusa e receita recorrente; período de 7, 30 ou 90 dias.
+- **C Jarvis**: estado, comandos, tarefas executadas e com falha, mensagens aprovadas, integrações (ligada ou não),
+  última execução do cron e histórico.
+- **D Engenharia**: fila do engenheiro, corrigidos, melhorias, tabelas sem RLS, testes e branches relatados.
+- **E Objetivos**: vendas no mês contra a meta (a mesma do Jarvis), receita recorrente contra a meta nova
+  `cerebro_meta_mrr`, clientes em risco, evolução de 6 meses e tarefas pendentes por área.
+- **H Linha do tempo**: o que foi investigado, aprendido, executado e alterado no dia, com resultado e motivo, e o
+  relatório diário (aprendizados validados, atividades, problemas, próximas ações) para qualquer data.
+- Limite honesto: a data de cancelamento de cliente não é registrada; a tela mostra o total, não "cancelados no mês".

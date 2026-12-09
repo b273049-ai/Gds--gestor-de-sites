@@ -719,7 +719,7 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
   });
   await teste('nucleo', 'central do Cérebro: abas sem erro; pausar, autorizar, cancelar e ensinar pelo painel; o Jarvis informa o status e aciona a parada por voz', async () => {
     const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/cerebro.php');
-    for (const aba of ['investigacoes', 'tarefas', 'memoria', 'controles']) {
+    for (const aba of ['investigacoes', 'comercial', 'jarvis', 'engenharia', 'objetivos', 'tarefas', 'memoria', 'controles', 'linha', 'linha&dia=2026-01-01', 'comercial&dias=999']) {
       const h = await (await ad.get('/admin/cerebro.php?aba=' + aba)).text();
       exigir(!ERRO_PHP.test(h) && /Seções do Cérebro/.test(h), 'aba ' + aba + ' com erro');
     }
@@ -727,6 +727,10 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     exigir(sql("SELECT valor FROM configuracoes WHERE chave='cerebro_pausado'") === '1', 'pausar pelo painel não funcionou');
     exigir(/Cérebro pausado/.test(await (await ad.get('/admin/cerebro.php')).text()), 'aviso de pausa não aparece');
     await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'controle', o_que: 'cerebro', ligar: '0', aba: 'controles' } });
+    await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'metas', meta_vendas: '12', meta_mrr: '1.500,50', aba: 'objetivos' } });
+    exigir(sql("SELECT valor FROM configuracoes WHERE chave='jarvis_meta_vendas'") === '12' && sql("SELECT valor FROM configuracoes WHERE chave='cerebro_meta_mrr'") === '1500.50', 'metas não salvaram');
+    exigir(/meta R\$ 1\.500,50/.test(await (await ad.get('/admin/cerebro.php?aba=objetivos')).text()), 'meta de receita não aparece');
+    sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_meta_vendas','cerebro_meta_mrr')");
     const tid = phpNucleo(`echo cerebro_tarefa_criar('verificar', 'Conferir algo <script>window.__x=1</script>', ['destino' => 'dono', 'estado' => 'aguardando_aprovacao', 'chave' => 'painel1']);`);
     let h = await (await ad.get('/admin/cerebro.php?aba=tarefas')).text();
     exigir(h.includes('&lt;script&gt;') && !h.includes('<script>window.__x'), 'título da tarefa não foi escapado');

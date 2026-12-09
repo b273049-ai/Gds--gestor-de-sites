@@ -9,8 +9,11 @@ require_once __DIR__ . '/../includes/inteligencia.php';
 require_once __DIR__ . '/../includes/cerebro.php';
 require_once __DIR__ . '/../includes/cerebro_nucleo.php';
 require_once __DIR__ . '/../includes/cerebro_aprendizado.php';
+require_once __DIR__ . '/../includes/cerebro_painel.php';
 
-const CEREBRO_ABAS = ['aprendizado' => '📈 Aprendizado', 'investigacoes' => '🔎 Investigações', 'tarefas' => '📋 Tarefas', 'memoria' => '🧩 Memória', 'controles' => '🛡 Controles'];
+const CEREBRO_ABAS = ['aprendizado' => '📈 Aprendizado', 'investigacoes' => '🔎 Investigações', 'comercial' => '💼 Comercial', 'jarvis' => '🤖 Jarvis', 'engenharia' => '🛠 Engenharia',
+    'objetivos' => '🎯 Objetivos', 'memoria' => '🧩 Memória', 'tarefas' => '📋 Tarefas', 'controles' => '🛡 Controles', 'linha' => '🕒 Linha do tempo'];
+const CEREBRO_ABAS_PAINEL = ['comercial', 'jarvis', 'engenharia', 'objetivos', 'linha'];
 $aba = array_key_exists($_GET['aba'] ?? '', CEREBRO_ABAS) ? $_GET['aba'] : 'aprendizado';
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
@@ -62,6 +65,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             $r = cerebro_investigar(50, 25);
             flash('sucesso', "$novas pergunta(s) nova(s); {$r['respondidas']} respondida(s) com dados, {$r['sem_dados']} sem dados suficientes" . ($r['falhas'] ? ", {$r['falhas']} com erro" : '') . '.');
         }
+    } elseif ($acao === 'metas') {
+        set_config('jarvis_meta_vendas', (string)max(0, min(10000, (int)($_POST['meta_vendas'] ?? 0))));
+        $v = str_replace(',', '.', str_replace('.', '', preg_replace('/[^\d,.]/', '', (string)($_POST['meta_mrr'] ?? ''))));
+        set_config('cerebro_meta_mrr', is_numeric($v) && (float)$v > 0 ? number_format(min(10000000, (float)$v), 2, '.', '') : '0');
+        flash('sucesso', 'Metas salvas.');
     } elseif ($acao === 'eng_chave') {
         $chave = bin2hex(random_bytes(24));
         set_config('engenheiro_chave_hash', hash('sha256', $chave));
@@ -120,6 +128,15 @@ $intencoes = ['preco' => '💰 Quanto custa?', 'ja_tenho' => '🌐 Já tenho sit
 .cb-emergencia { border-bottom: 0; }
 .cb-lista { margin: 6px 0 0 18px; line-height: 1.6; }
 .cb-json { white-space: pre-wrap; word-break: break-word; max-height: 320px; overflow: auto; background: var(--surface); padding: 10px; border-radius: 8px; font-size: 13px; }
+.cb-linha { list-style: none; margin: 0; padding: 0; border-left: 2px solid var(--border); }
+.cb-linha li { display: grid; grid-template-columns: 52px 1fr; gap: 10px; padding: 8px 0 8px 12px; position: relative; }
+.cb-linha li::before { content: ''; position: absolute; left: -6px; top: 14px; width: 10px; height: 10px; border-radius: 50%; background: var(--primary, #5b7cff); }
+.cb-linha time { font-variant-numeric: tabular-nums; color: var(--muted, #8a94a6); font-size: 13px; padding-top: 2px; }
+.cb-linha small { display: block; color: var(--muted, #8a94a6); margin-top: 2px; overflow-wrap: anywhere; }
+.cb-linha div { min-width: 0; overflow-wrap: anywhere; }
+.cb-barras { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cb-barras li { display: grid; grid-template-columns: 70px 1fr 40px; gap: 10px; align-items: center; }
+.cb-barra { height: 14px; border-radius: 7px; background: linear-gradient(90deg, var(--primary, #5b7cff) var(--w), transparent var(--w)); border: 1px solid var(--border); }
 .cb-busca { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; margin-bottom: 10px; }
 .cb-busca input, .cb-busca select { min-height: 44px; }
 </style></head>
@@ -135,7 +152,8 @@ $intencoes = ['preco' => '💰 Quanto custa?', 'ja_tenho' => '🌐 Já tenho sit
     <nav class="cb-abas" aria-label="Seções do Cérebro">
         <?php foreach (CEREBRO_ABAS as $k => $r): ?><a href="cerebro.php<?= $k !== 'aprendizado' ? '?aba=' . $k : '' ?>"<?= $aba === $k ? ' aria-current="page"' : '' ?>><?= e($r) ?></a><?php endforeach; ?>
     </nav>
-    <?php if ($aba !== 'aprendizado'): define('GDS_CEREBRO_UI', 1); include __DIR__ . '/../includes/cerebro_central_ui.php'; ?>
+    <?php if (in_array($aba, CEREBRO_ABAS_PAINEL, true)): define('GDS_CEREBRO_UI', 1); include __DIR__ . '/../includes/cerebro_painel_ui.php'; ?>
+    <?php elseif ($aba !== 'aprendizado'): define('GDS_CEREBRO_UI', 1); include __DIR__ . '/../includes/cerebro_central_ui.php'; ?>
     <?php elseif (!$pronto): ?>
     <div class="form-box largo"><p class="dica">O banco ainda não recebeu a atualização do cérebro (migração 59). Abra <a class="link" href="diagnostico.php">Diagnóstico</a> e clique em "Atualizar banco agora".</p></div>
     <?php else: ?>

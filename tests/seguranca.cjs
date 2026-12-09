@@ -293,11 +293,13 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     for (const [s, tk] of [[ea, tA], [v1, tv], [ad, '']]) await s.post('/admin/jarvis.php', { form: { csrf_token: tk, acao: 'acoes_lote', op: 'recusar', 'ids[]': ja }, maxRedirects: 0 });
     exigir(sql(`SELECT status FROM jarvis_acoes WHERE id=${ja}`) === 'aguardando', 'lote do Jarvis decidido sem admin/CSRF');
     sql(`DELETE FROM jarvis_acoes WHERE id=${ja}`);
+    for (const [s, tk] of [[ea, tA], [v1, tv], [ad, '']]) await s.post('/admin/cerebro.php', { form: { csrf_token: tk, acao: 'metas', meta_vendas: '777', meta_mrr: '9' }, maxRedirects: 0 });
+    exigir(cfg('jarvis_meta_vendas') !== '777', 'meta mudou sem admin/CSRF');
     exigir(cfg('cerebro_pausado') === '' && cfg('jarvis_auto_pausado') === '' && cfg('cerebro_emergencia') === '', 'controle mudou sem admin/CSRF');
     exigir(sql(`SELECT estado FROM cerebro_tarefas WHERE id=${tid}`) === 'aguardando_aprovacao', 'tarefa mudou sem admin/CSRF');
     exigir(+sql("SELECT count(*) FROM cerebro_conhecimento") === 0, 'memória gravada por quem não é admin');
     // a parte de dentro da tela não executa sozinha (nem pelo caminho direto)
-    for (const u of ['/includes/cerebro_central_ui.php', '/includes/cerebro_nucleo.php', '/includes/cerebro_aprendizado.php']) {
+    for (const u of ['/includes/cerebro_central_ui.php', '/includes/cerebro_nucleo.php', '/includes/cerebro_aprendizado.php', '/includes/cerebro_painel.php', '/includes/cerebro_painel_ui.php']) {
       const r = await anon.get(u); exigir([403, 404].includes(r.status()), u + ' respondeu ' + r.status());
     }
     // conteúdo externo vira dado: título de tarefa com instrução não muda nada e sai escapado
