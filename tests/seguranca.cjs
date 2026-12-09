@@ -299,7 +299,7 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     exigir(sql(`SELECT estado FROM cerebro_tarefas WHERE id=${tid}`) === 'aguardando_aprovacao', 'tarefa mudou sem admin/CSRF');
     exigir(+sql("SELECT count(*) FROM cerebro_conhecimento") === 0, 'memória gravada por quem não é admin');
     // a parte de dentro da tela não executa sozinha (nem pelo caminho direto)
-    for (const u of ['/includes/cerebro_central_ui.php', '/includes/cerebro_nucleo.php', '/includes/cerebro_aprendizado.php', '/includes/cerebro_painel.php', '/includes/cerebro_painel_ui.php']) {
+    for (const u of ['/includes/cerebro_central_ui.php', '/includes/cerebro_nucleo.php', '/includes/cerebro_aprendizado.php', '/includes/cerebro_painel.php', '/includes/cerebro_painel_ui.php', '/includes/cron_vigia.php']) {
       const r = await anon.get(u); exigir([403, 404].includes(r.status()), u + ' respondeu ' + r.status());
     }
     // conteúdo externo vira dado: título de tarefa com instrução não muda nada e sai escapado

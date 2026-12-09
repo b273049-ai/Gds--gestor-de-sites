@@ -873,6 +873,37 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     sql("DELETE FROM jarvis_acoes WHERE chave LIKE 'lote%'"); sql(`DELETE FROM whatsapp_mensagens WHERE ref_id=${pid} AND ref_tipo='prospect'`); sql(`DELETE FROM prospect_conversa WHERE prospect_id=${pid}`); sql(`DELETE FROM prospects WHERE id=${pid}`); sql("DELETE FROM cerebro_tarefas");
     sql("DELETE FROM configuracoes WHERE chave IN ('wa_api_tipo','wa_api_chave','wa_plataforma_ativo','prosp_ia_responde','prosp_inclui','prosp_alerta_respostas')");
   });
+  await teste('vigia', 'vigia do cron: o conector percebe o cron parado e avisa o dono uma vez por hora; o cron avisa que voltou; trava contra execução dupla', async () => {
+    const cfgs = { wa_api_tipo: 'ponte', wa_api_chave: 'chave-ponte-teste', wa_plataforma_ativo: '1', prosp_whatsapp_alerta: '11988887777', cron_chave: 'chave-teste-cron', cron_alerta_em: '', cron_trava: '' };
+    for (const [k, v] of Object.entries(cfgs)) sql(`INSERT INTO configuracoes (chave, valor) VALUES ('${k}', '${v}') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor`);
+    const parado = Math.floor(Date.now() / 1000) - 30 * 60;
+    sql(`INSERT INTO configuracoes (chave, valor) VALUES ('cron_ultimo', '{"quando":${parado},"segundos":1,"erros":[]}') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor`);
+    const avisos = () => +sql("SELECT count(*) FROM whatsapp_mensagens WHERE evento='alerta_cron'");
+    const ctx = await L.request.newContext({ baseURL: BASE });
+    const ponte = () => ctx.post('/api/whatsapp_ponte.php', { headers: { 'X-GDS-Chave': 'chave-ponte-teste', 'Content-Type': 'application/json' }, data: JSON.stringify({ chave: 'chave-ponte-teste', estados: {}, resultados: [], recebidas: [] }) });
+    const antes = avisos();
+    await Promise.all([ponte(), ponte(), ponte()]);
+    await new Promise(r => setTimeout(r, 800));
+    exigir(avisos() === antes + 1, 'o conector não avisou exatamente uma vez: ' + (avisos() - antes));
+    exigir(/não roda há 30 minutos/.test(sql("SELECT texto FROM whatsapp_mensagens WHERE evento='alerta_cron' ORDER BY id DESC LIMIT 1")), 'texto do aviso');
+    exigir(sql("SELECT count(*) FROM cerebro_tarefas WHERE chave='cron_parado' AND estado='nova'") === '1', 'tarefa de cron parado não criada');
+    const ad = await sessao(FIX.admin.email); await ad.get('/admin/index.php');
+    exigir(avisos() === antes + 1, 'avisou de novo antes de 1 hora');
+    // trava: com outra execução em andamento, o cron não roda em dobro
+    sql(`UPDATE configuracoes SET valor='${Math.floor(Date.now() / 1000)}:outra' WHERE chave='cron_trava'`);
+    let r = JSON.parse(await (await ctx.get('/cron.php?chave=chave-teste-cron')).text());
+    exigir(/outra execução/.test(r.pulou || ''), 'cron rodou com a trava ativa: ' + JSON.stringify(r).slice(0, 200));
+    exigir(sql("SELECT (valor::json->>'quando')::bigint FROM configuracoes WHERE chave='cron_ultimo'") === String(parado), 'cron travado registrou execução');
+    // trava vencida (execução que morreu) não prende; o cron roda, avisa que voltou e fecha a tarefa
+    sql(`UPDATE configuracoes SET valor='${Math.floor(Date.now() / 1000) - 200}:morta' WHERE chave='cron_trava'`);
+    r = JSON.parse(await (await ctx.get('/cron.php?chave=chave-teste-cron')).text());
+    exigir(r.ok === true && r.vigia === 'avisou que voltou', 'cron não avisou que voltou: ' + JSON.stringify(r).slice(0, 300));
+    exigir(/voltou a rodar/.test(sql("SELECT texto FROM whatsapp_mensagens WHERE evento='alerta_cron' ORDER BY id DESC LIMIT 1")), 'aviso de volta');
+    exigir(sql("SELECT estado FROM cerebro_tarefas WHERE chave='cron_parado' ORDER BY id DESC LIMIT 1") === 'concluida', 'tarefa não fechou');
+    exigir(sql("SELECT valor FROM configuracoes WHERE chave='cron_trava'") === '', 'trava não foi solta');
+    exigir(sql("SELECT valor FROM configuracoes WHERE chave='cron_alerta_em'") === '', 'aviso não foi zerado');
+    sql("DELETE FROM configuracoes WHERE chave IN ('wa_api_tipo','wa_api_chave','wa_plataforma_ativo','prosp_whatsapp_alerta','cron_alerta_em','cron_trava')");
+  });
   await teste('engenheiro', 'ciclo do engenheiro: chave mostrada uma vez, pega, relata no branch com testes, só publica depois do OK do dono', async () => {
     sql("DELETE FROM cerebro_tarefas"); sql("DELETE FROM configuracoes WHERE chave IN ('engenheiro_chave_hash','cerebro_pausado','cerebro_emergencia')");
     const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/cerebro.php?aba=controles');

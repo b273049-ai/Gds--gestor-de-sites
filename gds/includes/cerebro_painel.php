@@ -52,6 +52,8 @@ function painel_jarvis() {
         'integracoes' => $integ,
         'historico' => cerebro_q("SELECT acao, detalhe, status, criado_em FROM jarvis_historico ORDER BY id DESC LIMIT 20"),
         'cron' => json_decode((string)get_config('cron_ultimo', ''), true) ?: null,
+        'interrompido' => (function () { require_once __DIR__ . '/cron_vigia.php'; return cron_vigia_estado()['interrompido'] ?? null; })(),
+        'vigia_min' => CRON_VIGIA_MIN,
     ];
 }
 

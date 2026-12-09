@@ -308,6 +308,11 @@ function inv_cron() {
     $min = (int)floor((time() - (int)$u['quando']) / 60);
     $erros = array_values(array_filter(array_map('strval', array_keys(array_filter((array)($u['erros'] ?? []))))));
     $txt = "Última execução do cron há $min min, em " . number_format((float)($u['segundos'] ?? 0), 1, ',', '.') . ' s' . ($erros ? '; com erro em: ' . implode(', ', $erros) . '.' : ', sem erro.');
+    $int = json_decode((string)get_config('cron_interrompido', ''), true);
+    if (is_array($int) && (int)($int['quando'] ?? 0) > time() - 86400) {
+        $txt .= ' Nas últimas 24 h, uma execução parou no meio depois de "' . mb_substr((string)$int['depois_de'], 0, 40) . '".';
+        if (!$erros && $min <= 20) $erros = ['interrompida depois de ' . mb_substr((string)$int['depois_de'], 0, 40)];
+    }
     $problema = $erros ? ['titulo' => 'Rotina(s) do cron com erro: ' . implode(', ', $erros) . '.', 'area' => 'operacao', 'destino' => 'engenheiro', 'tipo' => 'corrigir']
         : ($min > 20 ? ['titulo' => "O cron não roda há $min minutos (deveria a cada 5): conferir Avançado → Cron Jobs na Hostinger.", 'area' => 'operacao'] : null);
     return ['estado' => 'respondida', 'resposta' => $txt, 'evidencia' => 'configuracoes.cron_ultimo (gravado pelo cron.php)', 'amostra' => 1, 'confianca' => 99, 'conclusao' => 'fato', 'conhecimento' => false, 'problema' => $problema];

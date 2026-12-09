@@ -170,3 +170,15 @@ Admin → Cérebro tem as abas da missão, tudo por consulta ao banco (`includes
 - **H Linha do tempo**: o que foi investigado, aprendido, executado e alterado no dia, com resultado e motivo, e o
   relatório diário (aprendizados validados, atividades, problemas, próximas ações) para qualquer data.
 - Limite honesto: a data de cancelamento de cliente não é registrada; a tela mostra o total, não "cancelados no mês".
+
+## 12. Etapa 8 — operação contínua (concluída em 2026-12-08)
+- **Trava do cron** (`cron.php`): linha `cron_trava` com validade de 150 s em `configuracoes` (funciona com o pooler
+  do Supabase). Execução que começa com outra em andamento sai com `pulou`; trava de execução que morreu vence sozinha.
+- **Registro de interrupção:** se a execução morrer no meio (tempo esgotado, erro fatal), `cron_interrompido` guarda
+  depois de qual rotina parou; aparece na aba Jarvis e na investigação do cron.
+- **Vigia** (`includes/cron_vigia.php`): o cron não consegue avisar a própria parada. Quem confere é o Conector do
+  WhatsApp (consulta o site a cada poucos segundos) e as telas Painel, Jarvis e Cérebro do admin. Com 20 min sem cron:
+  aviso no WhatsApp do dono (no máximo 1 por hora, trava atômica), tarefa `cron_parado` e registro no histórico.
+  Quando o cron volta, ele mesmo avisa e fecha a tarefa.
+- **Limite honesto:** sem o Conector ligado e sem visita ao painel, ninguém percebe a parada. Não existe vigia
+  independente 24 h; para isso seria preciso um monitor externo (ex.: serviço de "uptime" chamando uma URL).
