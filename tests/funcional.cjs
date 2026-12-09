@@ -626,6 +626,146 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     exigir(+sql("SELECT coalesce(sum(chamadas),0) FROM ia_uso WHERE recurso <> 'teste/gasto'") === 1, 'chamada bloqueada foi contada como feita');
     sql("UPDATE configuracoes SET valor='0' WHERE chave='ia_teto_mensal'"); sql("DELETE FROM configuracoes WHERE chave='ia_api_key_gemini'");
   });
+  console.log('== Núcleo do Cérebro + Jarvis (fila, memória, controles, IA reserva) ==');
+  const phpNucleo = (codigo) => phpCerebro(`require "includes/cerebro_nucleo.php"; ${codigo}`);
+  await teste('nucleo', 'fila de tarefas: sem duplicata, prioridade, trava contra execução dupla, retentativa, recuperação e tipo desconhecido', async () => {
+    sql("DELETE FROM cerebro_tarefas"); sql("DELETE FROM configuracoes WHERE chave IN ('cerebro_pausado','jarvis_auto_pausado','cerebro_emergencia')");
+    let out = phpNucleo(`$a = cerebro_tarefa_criar('saude_plataforma', 'T1', ['chave' => 'k1', 'area' => 'produto']); $b = cerebro_tarefa_criar('saude_plataforma', 'T1 de novo', ['chave' => 'k1']);
+      $c = cerebro_tarefa_criar('saude_plataforma', 'Segurança', ['chave' => 'k2', 'area' => 'seguranca']); echo json_encode([$a, $b, $c]);`);
+    const [a, b, c] = JSON.parse(out);
+    exigir(a && a === b, 'a mesma tarefa aberta foi duplicada: ' + out);
+    exigir(+sql("SELECT count(*) FROM cerebro_tarefas WHERE chave='k1'") === 1, 'duplicou no banco');
+    // segurança passa na frente; duas "pegadas" nunca devolvem a mesma tarefa
+    out = phpNucleo(`$p1 = cerebro_tarefa_pegar('jarvis', 1); $p2 = cerebro_tarefa_pegar('jarvis', 1); $p3 = cerebro_tarefa_pegar('jarvis', 1); echo json_encode([$p1[0]['id'] ?? 0, $p2[0]['id'] ?? 0, count($p3)]);`);
+    const [p1, p2, n3] = JSON.parse(out);
+    exigir(p1 === c && p2 === a && n3 === 0, 'ordem ou trava errada: ' + out);
+    // falha → volta com espera; esgotou → falhou; travada além do prazo → recuperada
+    phpNucleo(`cerebro_tarefa_falhar(${a}, 'erro simulado');`);
+    exigir(sql(`SELECT estado || ',' || (tentar_apos > NOW())::text FROM cerebro_tarefas WHERE id=${a}`) === 'nova,true', 'falha não voltou para a fila com espera');
+    sql(`UPDATE cerebro_tarefas SET tentativas=3, estado='em_andamento', travada_ate=NOW() - interval '1 minute' WHERE id=${a}`);
+    phpNucleo(`cerebro_tarefas_recuperar();`);
+    exigir(sql(`SELECT estado FROM cerebro_tarefas WHERE id=${a}`) === 'falhou', 'tarefa interrompida e esgotada deveria falhar');
+    exigir(+sql(`SELECT count(*) FROM cerebro_tarefa_log WHERE tarefa_id=${a}`) >= 4, 'linha do tempo da tarefa incompleta');
+    // tipo sem executor não é "adivinhado"
+    sql("DELETE FROM cerebro_tarefas");
+    phpNucleo(`cerebro_tarefa_criar('apagar_tudo', 'Tipo malicioso', ['chave' => 'mal']);`);
+    out = phpNucleo(`echo json_encode(cerebro_tarefas_rotina(5));`);
+    exigir(sql("SELECT estado FROM cerebro_tarefas WHERE chave='mal'") === 'falhou', 'tipo desconhecido não falhou: ' + out);
+    exigir(+sql("SELECT count(*) FROM cerebro_tarefas WHERE tipo='saude_plataforma' AND estado='concluida'") === 1, 'a rotina não agendou e executou a saúde: ' + out);
+    const res = sql("SELECT resultado::text FROM cerebro_tarefas WHERE tipo='saude_plataforma'");
+    exigir(/Banco na versão/.test(res) && /aguardando aprova/.test(res), 'saúde sem evidência real: ' + res);
+    // concorrência real: dois processos pegando ao mesmo tempo nunca pegam a mesma tarefa
+    sql("DELETE FROM cerebro_tarefas");
+    phpNucleo(`for ($i = 0; $i < 6; $i++) cerebro_tarefa_criar('saude_plataforma', "C$i", ['chave' => "c$i"]);`);
+    const cp = require('child_process');
+    const rodar = () => new Promise(ok => { const pr = cp.execFile('php', ['-r', `require "config/db.php"; require "includes/migracoes.php"; require "includes/ia_helper.php"; require "includes/cerebro_nucleo.php"; $r = []; for ($i = 0; $i < 4; $i++) foreach (cerebro_tarefa_pegar('jarvis', 1) as $t) $r[] = $t['id']; echo json_encode($r);`],
+      { cwd: require('path').join(__dirname, '..', 'gds'), env: { ...process.env, GDS_DB_HOST: '/tmp', GDS_DB_PORT: process.env.GDS_DB_PORT || '5434', GDS_DB_NAME: 'gds_teste', GDS_DB_USER: 'postgres', GDS_DB_PASS: '', GDS_DB_SSLMODE: 'disable' } }, (e, so) => ok(JSON.parse(so || '[]'))); });
+    const [x1, x2] = await Promise.all([rodar(), rodar()]);
+    const todos = [...x1, ...x2];
+    exigir(todos.length === 6 && new Set(todos).size === 6, 'execução dupla entre processos: ' + JSON.stringify([x1, x2]));
+    sql("DELETE FROM cerebro_tarefas");
+  });
+  await teste('nucleo', 'memória compartilhada: sem duplicata, versões, expirar e restaurar; Jarvis lembra e esquece nela; conhecimento de cliente não vaza no contexto', async () => {
+    sql("DELETE FROM cerebro_conhecimento");
+    let out = phpNucleo(`$a = cerebro_conhecimento_salvar('Barbearias respondem mais à tarde', ['tipo' => 'hipotese', 'categoria' => 'comercial', 'confianca' => 70, 'fonte' => 'funil 90 dias']);
+      $b = cerebro_conhecimento_salvar('  barbearias   respondem mais à TARDE ', ['tipo' => 'hipotese', 'categoria' => 'comercial', 'confianca' => 70]);
+      $c = cerebro_conhecimento_salvar('Barbearias respondem mais à tarde', ['tipo' => 'fato', 'categoria' => 'comercial', 'confianca' => 90, 'chave' => cerebro_chave_texto('Barbearias respondem mais à tarde')]);
+      echo json_encode([$a, $b, $c]);`);
+    const [k1, k2, k3] = JSON.parse(out);
+    exigir(k1 && k1 === k2 && k2 === k3, 'texto igual duplicou: ' + out);
+    exigir(sql(`SELECT versao || ',' || tipo FROM cerebro_conhecimento WHERE id=${k1}`) === '2,fato', 'atualização não virou versão nova');
+    exigir(+sql(`SELECT count(*) FROM cerebro_conhecimento_versoes WHERE conhecimento_id=${k1}`) === 1, 'versão anterior não foi guardada');
+    phpNucleo(`cerebro_conhecimento_status(${k1}, 'expirado', 'teste'); cerebro_conhecimento_restaurar(${k1}, 1);`);
+    exigir(sql(`SELECT status || ',' || tipo FROM cerebro_conhecimento WHERE id=${k1}`) === 'ativo,hipotese', 'restaurar a versão 1 não funcionou');
+    // contexto da IA: só da plataforma, confiança >= 60, ativo e válido
+    phpNucleo(`cerebro_conhecimento_salvar('SEGREDO_EMPRESA_A prefere desconto', ['empresa_id' => ${A.empresa_id}, 'confianca' => 95, 'tipo' => 'fato']);
+      cerebro_conhecimento_salvar('Palpite fraco', ['confianca' => 20]); cerebro_conhecimento_salvar('Vencido', ['confianca' => 90, 'valido_ate' => '2020-01-01']);`);
+    out = phpNucleo(`echo json_encode(cerebro_conhecimento_contexto(30), JSON_UNESCAPED_UNICODE);`);
+    exigir(/Barbearias/.test(out) && !/SEGREDO_EMPRESA_A|Palpite fraco|Vencido/.test(out), 'contexto da IA com item que não deveria: ' + out);
+    phpNucleo(`cerebro_conhecimento_revisar_vencidos();`);
+    exigir(sql("SELECT status FROM cerebro_conhecimento WHERE texto='Vencido'") === 'revisar', 'vencido não foi para revisão');
+    // Jarvis: "lembre-se" vai para a memória compartilhada; "esquecer" expira lá
+    const ad = await sessao(FIX.admin.email); const tj = await csrfDe(ad, '/admin/jarvis.php');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: tj, acao: 'lembrar', texto: 'Prefiro relatórios curtos' } });
+    const jid = sql("SELECT id FROM jarvis_memoria WHERE texto='Prefiro relatórios curtos' ORDER BY id DESC LIMIT 1");
+    exigir(jid !== '', 'o Jarvis não guardou');
+    exigir(sql(`SELECT origem || ',' || confianca || ',' || status FROM cerebro_conhecimento WHERE chave='jarvis_memoria:${jid}'`) === 'dono,100,ativo', 'memória do Jarvis não chegou ao Cérebro');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: tj, acao: 'esquecer', id: jid } });
+    exigir(sql(`SELECT status FROM cerebro_conhecimento WHERE chave='jarvis_memoria:${jid}'`) === 'expirado', 'esquecer no Jarvis não expirou no Cérebro');
+    // nenhuma rotina consegue mexer nos controles do dono
+    out = phpNucleo(`echo json_encode([cerebro_aplicar_config('cerebro_pausado', '0'), cerebro_aplicar_config('ia_teto_mensal', '999'), cerebro_aplicar_config('mkt_preco', '1')]);`);
+    exigir(out === '[false,false,false]', 'o cérebro conseguiu mudar um limite do dono: ' + out);
+    sql("DELETE FROM cerebro_conhecimento");
+  });
+  await teste('nucleo', 'controles: pausa e parada de emergência param a execução; IA reserva responde quando a principal cai; latência registrada', async () => {
+    sql("DELETE FROM cerebro_tarefas");
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('jarvis_auto_pausado','1') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor");
+    let out = phpNucleo(`echo json_encode(cerebro_tarefas_rotina(5));`);
+    exigir(/"jarvis":"pausado"/.test(out) && +sql("SELECT count(*) FROM cerebro_tarefas WHERE estado='concluida'") === 0, 'Jarvis pausado executou tarefa: ' + out);
+    sql("UPDATE configuracoes SET valor='0' WHERE chave='jarvis_auto_pausado'");
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('cerebro_emergencia','1') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor");
+    out = phpNucleo(`echo json_encode(cerebro_tarefas_rotina(5));`);
+    exigir(/emerg/.test(out) && +sql("SELECT count(*) FROM cerebro_tarefas WHERE estado='concluida'") === 0, 'parada de emergência não parou: ' + out);
+    sql("UPDATE configuracoes SET valor='0' WHERE chave='cerebro_emergencia'"); sql("DELETE FROM cerebro_tarefas");
+    // IA: Gemini fora do ar (porta fechada) → Groq/compatível OpenAI responde; as duas chamadas ficam medidas
+    sql(`INSERT INTO configuracoes (chave, valor) VALUES ('ia_provider','gemini'),('ia_api_key_gemini','chave-falsa'),('ia_provider_reserva','openai'),('ia_api_key_openai','chave-falsa'),
+         ('ia_openai_url','http://127.0.0.1:8095/openai/v1'),('ia_modelo_openai','teste'),('ia_teto_mensal','0') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor`);
+    sql("DELETE FROM ia_uso");
+    out = phpCerebro(`$r = chamar_ia("Diga oi", 50, 3); echo json_encode(['ok' => $r['ok'], 'reserva' => !empty($r['usou_reserva']), 'texto' => $r['texto'] ?? '']);`);
+    exigir(/"ok":true/.test(out) && /"reserva":true/.test(out) && /IA reserva/.test(out), 'a IA reserva não assumiu: ' + out);
+    exigir(sql("SELECT string_agg(provedor || ':' || falhas, ',' ORDER BY provedor) FROM ia_uso") === 'gemini:1,openai:0', 'falha/sucesso por provedor não registrado');
+    exigir(+sql("SELECT ms_total FROM ia_uso WHERE provedor='openai'") > 0, 'latência não registrada');
+    sql("DELETE FROM configuracoes WHERE chave IN ('ia_api_key_gemini','ia_api_key_openai','ia_provider_reserva','ia_openai_url','ia_modelo_openai')");
+  });
+  await teste('nucleo', 'central do Cérebro: abas sem erro; pausar, autorizar, cancelar e ensinar pelo painel; o Jarvis informa o status e aciona a parada por voz', async () => {
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/cerebro.php');
+    for (const aba of ['tarefas', 'memoria', 'controles']) {
+      const h = await (await ad.get('/admin/cerebro.php?aba=' + aba)).text();
+      exigir(!ERRO_PHP.test(h) && /Seções do Cérebro/.test(h), 'aba ' + aba + ' com erro');
+    }
+    await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'controle', o_que: 'cerebro', ligar: '1', aba: 'controles' } });
+    exigir(sql("SELECT valor FROM configuracoes WHERE chave='cerebro_pausado'") === '1', 'pausar pelo painel não funcionou');
+    exigir(/Cérebro pausado/.test(await (await ad.get('/admin/cerebro.php')).text()), 'aviso de pausa não aparece');
+    await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'controle', o_que: 'cerebro', ligar: '0', aba: 'controles' } });
+    const tid = phpNucleo(`echo cerebro_tarefa_criar('verificar', 'Conferir algo <script>window.__x=1</script>', ['destino' => 'dono', 'estado' => 'aguardando_aprovacao', 'chave' => 'painel1']);`);
+    let h = await (await ad.get('/admin/cerebro.php?aba=tarefas')).text();
+    exigir(h.includes('&lt;script&gt;') && !h.includes('<script>window.__x'), 'título da tarefa não foi escapado');
+    await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'tarefa', id: tid, op: 'aprovar', aba: 'tarefas' } });
+    exigir(sql(`SELECT estado FROM cerebro_tarefas WHERE id=${tid}`) === 'nova', 'autorizar não liberou a tarefa');
+    await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'tarefa', id: tid, op: 'prioridade', valor: '99', aba: 'tarefas' } });
+    exigir(sql(`SELECT prioridade FROM cerebro_tarefas WHERE id=${tid}`) === '99', 'prioridade não mudou');
+    await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'tarefa', id: tid, op: 'cancelar', aba: 'tarefas' } });
+    exigir(sql(`SELECT estado FROM cerebro_tarefas WHERE id=${tid}`) === 'cancelada', 'cancelar não funcionou');
+    h = await (await ad.get(`/admin/cerebro.php?aba=tarefas&estado=cancelada&log=${tid}`)).text();
+    exigir(/Aprovada pelo dono/.test(h) && /Cancelada pelo dono/.test(h), 'histórico da tarefa não aparece');
+    await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'conh_salvar', texto: 'O plano mensal inclui suporte pelo WhatsApp', tipo: 'fato', categoria: 'produto', aba: 'memoria' } });
+    exigir(sql("SELECT origem || ',' || confianca FROM cerebro_conhecimento WHERE texto='O plano mensal inclui suporte pelo WhatsApp'") === 'dono,100', 'ensinar pelo painel não gravou');
+    const r = await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'controle', o_que: 'tudo', ligar: '1' } });
+    const st = typeof r.status === 'function' ? r.status() : r.status;
+    exigir(st === 400, 'controle desconhecido deveria dar 400, deu ' + st);
+    // Jarvis: status e parada de emergência por voz (retomar só pela tela)
+    const tj = await csrfDe(ad, '/admin/jarvis.php');
+    const fala = async (texto) => (await ad.post('/admin/jarvis.php', { form: { csrf_token: tj, acao: 'falar', texto }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+    let j = await fala('o que o cérebro está fazendo?');
+    exigir(/Cérebro ativo/.test(j.texto || ''), 'Jarvis não informou o status do cérebro: ' + JSON.stringify(j).slice(0, 200));
+    j = JSON.stringify(await fala('parada de emergência'));
+    exigir(sql("SELECT valor FROM configuracoes WHERE chave='cerebro_emergencia'") === '1', 'a parada por voz não foi acionada: ' + j.slice(0, 200));
+    exigir(sql("SELECT coalesce((SELECT valor FROM configuracoes WHERE chave='prosp_auto_pausa'),'')") !== '', 'a parada não pausou o piloto da prospecção');
+    await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'controle', o_que: 'emergencia', ligar: '0', aba: 'controles' } });
+    exigir(sql("SELECT valor FROM configuracoes WHERE chave='cerebro_emergencia'") === '0', 'desligar a parada pela tela não funcionou');
+    sql("DELETE FROM configuracoes WHERE chave='prosp_auto_pausa'"); sql("DELETE FROM cerebro_tarefas"); sql("DELETE FROM cerebro_conhecimento");
+  });
+  await teste('nucleo', 'sugestões do Jarvis: velhas (mais de 14 dias) e substituídas expiram sem apagar', async () => {
+    sql("DELETE FROM jarvis_acoes WHERE chave LIKE 'teste_exp%'");
+    sql(`INSERT INTO jarvis_acoes (chave, tipo, titulo, ref_id, criado_em) VALUES ('teste_exp1','lead','Velha',9001, NOW() - interval '20 days'),
+         ('teste_exp2','reativar','Antiga do mesmo cliente',9002, NOW() - interval '3 days'),('teste_exp3','reativar','Nova do mesmo cliente',9002, NOW()),('teste_exp4','lead','Recente',9003, NOW())`);
+    phpNucleo(`print_r(cerebro_exec_expirar_acoes([]));`);
+    exigir(sql("SELECT string_agg(chave || ':' || status, ',' ORDER BY chave) FROM jarvis_acoes WHERE chave LIKE 'teste_exp%'") === 'teste_exp1:expirada,teste_exp2:expirada,teste_exp3:aguardando,teste_exp4:aguardando', 'expiração errada');
+    const ad = await sessao(FIX.admin.email);
+    const h = await (await ad.get('/admin/jarvis.php?aba=aprovacoes')).text();
+    exigir(!ERRO_PHP.test(h) && /Expirou/.test(h), 'tela de aprovações não mostra as expiradas');
+    sql("DELETE FROM jarvis_acoes WHERE chave LIKE 'teste_exp%'");
+  });
   console.log('== Prévia e Estúdio IA ==');
   const br = await L.chromium.launch();
   const login = async (ctx, email) => { const pg = await ctx.newPage(); await pg.goto(BASE + '/login.php'); await pg.fill('input[name=email]', email); await pg.fill('input[name=senha]', FIX.senha); await Promise.all([pg.waitForNavigation(), pg.click('button[type=submit]')]); return pg; };

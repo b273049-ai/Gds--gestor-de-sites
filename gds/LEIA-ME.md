@@ -201,6 +201,34 @@ aprende com cada uso — medindo **quem fecha e quanto entra**, não só quem re
   e dado de cliente nunca mudam sem você.
 - Rotina diária no `cron.php`; o resumo "🧠 O que aprendi" entra no relatório semanal do Jarvis (domingo).
 
+### Central do Cérebro + Jarvis (migração 61)
+O Cérebro decide e aprende; o Jarvis executa. Os dois usam a mesma fila de tarefas e a mesma memória.
+- **Fila de tarefas (aba Tarefas):** cada tarefa tem destino (Jarvis, Cérebro, engenheiro ou você), área, prioridade
+  e estado (na fila, executando, esperando você, pausada, concluída, falhou, cancelada). Segurança e dados sempre
+  passam na frente de vendas. A mesma tarefa aberta nunca é criada duas vezes. Dois processos nunca executam a mesma
+  tarefa. Quando uma tarefa falha, ela volta para a fila com espera crescente, até 3 tentativas. Tarefa interrompida
+  (o cron caiu no meio) volta sozinha. Tipo de tarefa sem executor conhecido falha: nunca é "adivinhado". Cada passo
+  fica no histórico da tarefa, com o resultado e a evidência.
+- **O que roda hoje:** a cada hora o Cérebro agenda a **conferência de saúde** (banco, IA e IA reserva, falhas de
+  IA em 48 h, fila de aprovações, tarefas com falha, piloto da prospecção). Cada problema vira uma tarefa para você.
+  Uma vez por dia ele **expira as sugestões do Jarvis** com mais de 14 dias sem decisão, ou substituídas por uma
+  mais nova do mesmo cliente. Elas não são apagadas: aparecem como "Expirou" em Jarvis → Aprovações.
+- **Memória compartilhada (aba Memória):** fato, hipótese, conclusão, preferência, procedimento, limitação, decisão
+  ou erro, com fonte, confiança, validade e versões. Só entra o que alguém guardou de propósito: o que você pede ao
+  Jarvis ("lembre-se que…", confiança 100), o que você ensina pela tela e o que o Cérebro concluir com evidência.
+  Conversa não vira conhecimento sozinha. Toda mudança guarda a versão anterior, com "Restaurar". O que passa da
+  validade vai para "Para revisar". Esquecer no Jarvis expira o item aqui. Conhecimento de um cliente (empresa)
+  nunca entra no contexto da IA nem é misturado com o de outro.
+- **Controles (aba Controles):** pausar o Cérebro, pausar as rotinas automáticas do Jarvis (radar, sugestões,
+  concorrentes, relatório e execução da fila; o chat e os lembretes continuam) e **parada de emergência** (para os
+  dois e o piloto da prospecção). Pelo Jarvis: "parada de emergência", "pausa o cérebro" e "o que o cérebro está
+  fazendo?". Retomar é só pela tela. Nenhuma tarefa, rotina ou IA consegue mudar os controles nem os limites.
+- **IA:** cada chamada registra provedor, falha e tempo de resposta (coluna "Tempo médio" em Custo de IA). Se a IA
+  principal cair ou bater o limite, a reserva (Configurações → IA reserva) responde no lugar.
+- **Limite real da hospedagem:** não existe processo ligado o tempo todo. O cron roda a cada 5 minutos, com no máximo
+  cerca de 2 minutos por execução, e a fila usa até 20 s de cada execução. "24 horas" quer dizer blocos curtos a cada
+  5 minutos, mesmo com o navegador fechado.
+
 ## Central de inteligência (Admin)
 Funciona sem chave de IA. Com a IA ligada, o briefing fica mais detalhado.
 - **Dashboard**: *briefing do dia*, *próximas ações* em ordem do dinheiro em jogo (mensalidades atrasadas, quem

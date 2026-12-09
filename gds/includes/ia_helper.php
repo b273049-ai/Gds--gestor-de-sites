@@ -63,14 +63,16 @@ function chamar_ia($prompt, $maxTokens = 800, $timeoutSegundos = 30, $temperatur
     }
     $recurso = mb_substr((string)($opcoes['recurso'] ?? ia_recurso_chamador()), 0, 60);
     $principal = get_config('ia_provider', 'gemini');
+    $t0 = microtime(true);
     $r = chamar_ia_provedor($principal, $prompt, $maxTokens, $timeoutSegundos, $temperatura, $modelo, $opcoes);
-    ia_uso_registrar($principal, $recurso, ($opcoes['sistema'] ?? '') . $prompt, $r['texto'] ?? '', !empty($r['ok']));
+    ia_uso_registrar($principal, $recurso, ($opcoes['sistema'] ?? '') . $prompt, $r['texto'] ?? '', !empty($r['ok']), (int)round((microtime(true) - $t0) * 1000));
 
     // Deu limite/indisponibilidade? Tenta a IA reserva (se configurada) antes de mostrar erro
     $reserva = get_config('ia_provider_reserva', '');
     if (!$r['ok'] && !empty($r['temporario']) && $reserva !== '' && $reserva !== $principal && ia_chave($reserva) !== '') {
+        $t1 = microtime(true);
         $r2 = chamar_ia_provedor($reserva, $prompt, $maxTokens, $timeoutSegundos, $temperatura, null, $opcoes);
-        ia_uso_registrar($reserva, $recurso, ($opcoes['sistema'] ?? '') . $prompt, $r2['texto'] ?? '', !empty($r2['ok']));
+        ia_uso_registrar($reserva, $recurso, ($opcoes['sistema'] ?? '') . $prompt, $r2['texto'] ?? '', !empty($r2['ok']), (int)round((microtime(true) - $t1) * 1000));
         if ($r2['ok']) return $r2 + ['usou_reserva' => true];
         $r['erro'] .= ' A IA reserva (' . ia_nome_provedor($reserva) . ') também falhou: ' . $r2['erro'];
     }

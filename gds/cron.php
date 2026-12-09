@@ -48,14 +48,20 @@ try { require_once __DIR__ . '/includes/site_eventos.php'; $res['site_eventos'] 
 // Visitas das prévias que foram contadas em arquivo (página servida do cache) vão para o banco
 try { $res['previa_visitas'] = prosp_previa_descarregar_visitas(); } catch (Throwable $e) { $res['previa_visitas'] = 'erro'; }
 // Jarvis: radar de tendências e resumo da manhã (uma vez por dia, no horário escolhido em Jarvis → Ajustes)
-try { require_once __DIR__ . '/includes/jarvis_radar.php'; $res += jarvis_radar_rotina(); } catch (Throwable $e) { $res['jarvis_radar'] = 'erro'; }
+// Pausa do dono (Admin → Cérebro): as rotinas automáticas do Jarvis param; lembretes pedidos pelo dono continuam
+$jarvisPausado = false;
+try { require_once __DIR__ . '/includes/cerebro_nucleo.php'; $jarvisPausado = jarvis_auto_pausado(); } catch (Throwable $e) {}
+if ($jarvisPausado) $res['jarvis'] = 'pausado pelo dono';
+if (!$jarvisPausado) try { require_once __DIR__ . '/includes/jarvis_radar.php'; $res += jarvis_radar_rotina(); } catch (Throwable $e) { $res['jarvis_radar'] = 'erro'; }
 // Jarvis: sugestões de ações (a cada hora) e alertas ao dono
-try { require_once __DIR__ . '/includes/jarvis_acoes.php'; $res += jarvis_acoes_rotina(); } catch (Throwable $e) { $res['jarvis_acoes'] = 'erro'; }
+if (!$jarvisPausado) try { require_once __DIR__ . '/includes/jarvis_acoes.php'; $res += jarvis_acoes_rotina(); } catch (Throwable $e) { $res['jarvis_acoes'] = 'erro'; }
 // Jarvis: espião de concorrentes (uma vez por dia, depois do horário do radar)
-try { require_once __DIR__ . '/includes/jarvis_concorrentes.php'; $res += jarvis_concorrentes_rotina(); } catch (Throwable $e) { $res['jarvis_concorrentes'] = 'erro'; }
+if (!$jarvisPausado) try { require_once __DIR__ . '/includes/jarvis_concorrentes.php'; $res += jarvis_concorrentes_rotina(); } catch (Throwable $e) { $res['jarvis_concorrentes'] = 'erro'; }
 // Jarvis: relatório semanal (domingo, no horário do radar)
-try { require_once __DIR__ . '/includes/cerebro.php'; $c = cerebro_rotina(); $res['cerebro'] = !empty($c['pulou']) ? 'feito hoje' : (empty($c['ok']) ? 'sem banco' : (implode(', ', $c['feito'] ?? []) ?: 'ok')); } catch (Throwable $e) { $res['cerebro'] = 'erro'; }
-try { require_once __DIR__ . '/includes/jarvis_resultados.php'; $res += jarvis_relatorio_rotina(); } catch (Throwable $e) { $res['jarvis_relatorio'] = 'erro'; }
+// Cérebro + Jarvis: fila única de tarefas (agenda, executa no orçamento de tempo, recupera tarefa interrompida)
+try { require_once __DIR__ . '/includes/cerebro_nucleo.php'; $res['cerebro_tarefas'] = cerebro_tarefas_rotina(20); } catch (Throwable $e) { $res['cerebro_tarefas'] = 'erro'; }
+try { require_once __DIR__ . '/includes/cerebro.php'; $c = cerebro_pausado() ? ['pulou' => true] : cerebro_rotina(); $res['cerebro'] = !empty($c['pulou']) ? 'feito hoje' : (empty($c['ok']) ? 'sem banco' : (implode(', ', $c['feito'] ?? []) ?: 'ok')); } catch (Throwable $e) { $res['cerebro'] = 'erro'; }
+if (!$jarvisPausado) try { require_once __DIR__ . '/includes/jarvis_resultados.php'; $res += jarvis_relatorio_rotina(); } catch (Throwable $e) { $res['jarvis_relatorio'] = 'erro'; }
 // Lembretes que o dono pediu ao Jarvis ("me lembra amanhã às 9…"), enviados no WhatsApp de alertas
 try { require_once __DIR__ . '/includes/jarvis.php'; require_once __DIR__ . '/includes/jarvis_poderes.php'; $res += jarvis_lembretes_rotina(); } catch (Throwable $e) { $res['jarvis_lembretes'] = 'erro'; }
 echo json_encode($res);

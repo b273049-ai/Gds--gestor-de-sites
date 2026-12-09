@@ -62,20 +62,28 @@ function ia_preco($provedor) {
     return [(float)str_replace(',', '.', get_config("ia_preco_{$provedor}_entrada", '0')), (float)str_replace(',', '.', get_config("ia_preco_{$provedor}_saida", '0'))];
 }
 
-function ia_uso_registrar($provedor, $recurso, $prompt, $resposta, $ok) {
+function ia_uso_registrar($provedor, $recurso, $prompt, $resposta, $ok, $ms = 0) {
     if (!cerebro_pronto()) return;
     global $pdo;
     $te = is_int($prompt) ? max(0, $prompt) : ia_tokens_estimados($prompt);   // int = contagem já calculada (ex.: áudio)
     $ts = $ok ? ia_tokens_estimados($resposta) : 0;
     [$pe, $ps] = ia_preco($provedor);
     $custo = ($te * $pe + $ts * $ps) / 1000000;
-    try {
-        $pdo->prepare("INSERT INTO ia_uso (dia, recurso, provedor, chamadas, falhas, tokens_entrada, tokens_saida, custo_estimado) VALUES (CURRENT_DATE, ?, ?, 1, ?, ?, ?, ?)
-            ON CONFLICT (dia, recurso, provedor) DO UPDATE SET chamadas = ia_uso.chamadas + 1, falhas = ia_uso.falhas + EXCLUDED.falhas,
+    $args = [mb_substr($recurso, 0, 60), mb_substr($provedor, 0, 20), $ok ? 0 : 1, $te, $ts, $custo];
+    $soma = "chamadas = ia_uso.chamadas + 1, falhas = ia_uso.falhas + EXCLUDED.falhas,
               tokens_entrada = ia_uso.tokens_entrada + EXCLUDED.tokens_entrada, tokens_saida = ia_uso.tokens_saida + EXCLUDED.tokens_saida,
-              custo_estimado = ia_uso.custo_estimado + EXCLUDED.custo_estimado")
-            ->execute([mb_substr($recurso, 0, 60), mb_substr($provedor, 0, 20), $ok ? 0 : 1, $te, $ts, $custo]);
-    } catch (Throwable $e) {}
+              custo_estimado = ia_uso.custo_estimado + EXCLUDED.custo_estimado";
+    try {
+        // Com a latência (migração 61); sem a coluna ainda, grava o resto igual
+        $pdo->prepare("INSERT INTO ia_uso (dia, recurso, provedor, chamadas, falhas, tokens_entrada, tokens_saida, custo_estimado, ms_total) VALUES (CURRENT_DATE, ?, ?, 1, ?, ?, ?, ?, ?)
+            ON CONFLICT (dia, recurso, provedor) DO UPDATE SET $soma, ms_total = ia_uso.ms_total + EXCLUDED.ms_total")
+            ->execute(array_merge($args, [max(0, (int)$ms)]));
+    } catch (Throwable $e) {
+        try {
+            $pdo->prepare("INSERT INTO ia_uso (dia, recurso, provedor, chamadas, falhas, tokens_entrada, tokens_saida, custo_estimado) VALUES (CURRENT_DATE, ?, ?, 1, ?, ?, ?, ?)
+                ON CONFLICT (dia, recurso, provedor) DO UPDATE SET $soma")->execute($args);
+        } catch (Throwable $e2) {}
+    }
 }
 
 function ia_custo_mes() {
@@ -98,6 +106,9 @@ function ia_teto_estourado() {
 }
 
 function ia_uso_resumo($dias = 30) {
+    $r = cerebro_q("SELECT recurso, provedor, SUM(chamadas)::int chamadas, SUM(falhas)::int falhas, SUM(tokens_entrada + tokens_saida)::bigint tokens,
+            ROUND(SUM(custo_estimado), 2) custo, (SUM(ms_total) / GREATEST(SUM(chamadas), 1))::int ms_medio FROM ia_uso WHERE dia > CURRENT_DATE - ?::int GROUP BY 1, 2 ORDER BY 5 DESC, 3 DESC LIMIT 40", [(int)$dias]);
+    if ($r) return $r;
     return cerebro_q("SELECT recurso, provedor, SUM(chamadas)::int chamadas, SUM(falhas)::int falhas, SUM(tokens_entrada + tokens_saida)::bigint tokens,
             ROUND(SUM(custo_estimado), 2) custo FROM ia_uso WHERE dia > CURRENT_DATE - ?::int GROUP BY 1, 2 ORDER BY 5 DESC, 3 DESC LIMIT 40", [(int)$dias]);
 }

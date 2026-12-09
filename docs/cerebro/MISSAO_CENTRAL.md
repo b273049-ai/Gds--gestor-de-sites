@@ -1,6 +1,6 @@
 # Cérebro + Jarvis: centro de inteligência do GDS — diagnóstico, arquitetura e plano
 
-Status (2026-12-08): **Etapas 1 e 2 concluídas; decisões do dono na seção 6; Etapa 3 (fundação) em andamento.** Base: branch `claude/cerebro-topico1`, produção na versão de banco 60.
+Status (2026-12-08): **Etapas 1, 2 e 3 concluídas** (fundação na migração 61). Próxima: Etapa 4 (aprendizado). Base: branch `claude/cerebro-topico1`, produção na versão de banco 60.
 
 Tudo abaixo foi conferido no código, no banco de produção (só metadados e contagens) e na Hostinger, em 2026-12-08.
 
@@ -102,3 +102,21 @@ Tudo abaixo foi conferido no código, no banco de produção (só metadados e co
    pergunta volta para o dono. Hoje não existe esse campo por lead; ele será criado na Etapa 5.
 3. **Orçamento de IA: zero.** Gemini grátis como principal e Groq (chave já salva) como reserva.
 4. **Fila de 94 ações:** expirar (sem apagar) as que têm mais de 14 dias ou já perderam o sentido, e agrupar o resto em lotes.
+
+## 7. Etapa 3 — fundação (concluída em 2026-12-08)
+- **Arquivos novos:** `gds/sql/adicional_61_cerebro_fundacao.sql`, `gds/includes/cerebro_nucleo.php`,
+  `gds/includes/cerebro_central_ui.php`.
+- **Arquivos alterados:** `includes/migracoes.php` (61), `includes/cerebro.php` (latência da IA), `includes/ia_helper.php`
+  (tempo de cada chamada), `includes/jarvis.php` (memória compartilhada, comandos "o que o cérebro está fazendo?",
+  "pausa o cérebro" e "parada de emergência"), `includes/jarvis_qualquer.php`, `includes/jarvis_poderes.php`,
+  `admin/jarvis.php` (esquecer expira na memória compartilhada; status "Expirou"), `admin/cerebro.php` (abas Tarefas,
+  Memória e Controles), `cron.php` (fila a cada 5 min; pausa respeitada), `LEIA-ME.md`, testes.
+- **Fila de aprovações:** nenhuma das 94 ações tinha mais de 14 dias (o Jarvis começou em 02/12), então a regra de
+  expiração vale daqui para frente. O volume vem de 66 sugestões de reativação, uma por cliente diferente. A aprovação
+  em lote entra na Etapa 5.
+- **Testes (do zero, no notebook):** `seguranca.cjs` 40/40, `funcional.cjs` 49/49. Os testes novos cobrem: duplicata,
+  prioridade, execução dupla entre dois processos, retentativa, tarefa interrompida, tipo desconhecido, memória
+  (duplicata, versões, restaurar, validade, vazamento de cliente), pausa, parada de emergência (painel e voz), IA reserva
+  com a principal fora do ar, latência, telas, CSRF e papéis, e conteúdo externo escapado. Atualização 60 → 61 testada.
+- **Pendências:** aprovação em lote (Etapa 5), campo de preço por lead definido pelo dono (Etapa 5), API e
+  agendamento do engenheiro (Etapa 6), relatório diário e linha do tempo completa (Etapa 7).

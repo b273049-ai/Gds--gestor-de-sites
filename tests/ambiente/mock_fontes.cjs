@@ -25,5 +25,7 @@ http.createServer((req, res) => {
   if (u.pathname === '/w/api.php') { const q = u.searchParams.get('search') || ''; return js([q, /santos dumont/i.test(q) ? ['Santos Dumont'] : /xssteste/i.test(q) ? ['XssTeste'] : [], [], []]); }
   if (u.pathname === '/api/rest_v1/page/summary/Santos_Dumont') return js({ type: 'standard', title: 'Santos Dumont', extract: 'Alberto Santos-Dumont (Palmira, 20 de julho de 1873) foi um aeronauta brasileiro. Ele é considerado o pai da aviação no Brasil. Outras frases.' });
   if (u.pathname === '/api/rest_v1/page/summary/XssTeste') return js({ type: 'standard', title: '<img src=x onerror="window.__xss=\'wiki\'">', extract: '<img src=x onerror="window.__xss=\'wiki\'">Texto de teste.' });
+  // IA compatível com OpenAI (testes da IA reserva do cérebro)
+  if (u.pathname === '/openai/v1/chat/completions') return js({ choices: [{ message: { content: 'resposta da IA reserva' }, finish_reason: 'stop' }] });
   res.statusCode = 404; res.end('nao');
 }).listen(+(process.env.PORTA || 8095), '127.0.0.1');
