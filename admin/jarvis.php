@@ -325,6 +325,7 @@ $hud = $n ? [
                     <small style="display:block;color:#8fb3c4;font-weight:400"><?= e($statusRot[$r['status']] ?? $r['status']) ?> · <?= $r['fonte'] === 'ia' ? 'com IA' : 'por modelo' ?> · <?= e(date('d/m H:i', strtotime($r['criado_em']))) ?></small></summary>
                 <pre class="jv-rot-txt" style="white-space:pre-wrap;color:#e7fbff;font:14px/1.55 system-ui,sans-serif;margin:10px 0"><?= e($txt) ?></pre>
                 <div style="display:flex;gap:8px;flex-wrap:wrap">
+                    <?php if ($r['formato'] !== 'carrossel'): ?><a class="btn btn-sm" href="teleprompter.php?id=<?= (int)$r['id'] ?>">Abrir no teleprompter</a><?php endif; ?>
                     <button class="btn btn-sm btn-ghost js-copiar-rot" type="button">Copiar</button>
                     <?php if ($r['status'] === 'rascunho'): ?>
                     <form method="post"><?= csrf_campo() ?><input type="hidden" name="acao" value="roteiro_aprovar"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>"><button class="btn btn-sm" type="submit">Aprovar e pôr no plano</button></form>

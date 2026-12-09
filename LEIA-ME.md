@@ -1285,3 +1285,11 @@ a IA só decide onde eles ficam. No Estúdio IA, "Cor dos botões" troca a cor d
 - No admin, a barra mostra se o sistema está em dia (último ciclo do cron) e leva ao Cérebro; o botão do Jarvis abre a conversa.
 - **Cérebro → Agora:** o núcleo no centro mostra o que o Cérebro está fazendo de verdade: em espera, executando tarefa, aprendendo, aguardando você, com erro ou parado. Ele não se mexe à toa: parado fica parado.
 
+
+## Teleprompter dos roteiros (Jarvis → Roteiros)
+- Todo roteiro de Reels, Stories ou YouTube tem o botão **Abrir no teleprompter** (também aparece na conversa quando o Jarvis cria um roteiro).
+- A tela mostra só o que você fala, em letra grande, rolando sozinha. As marcações (tempo, o que mostrar, texto na tela) aparecem pequenas e podem ser escondidas em **Opções**. Trechos entre [colchetes] ficam em amarelo: é onde você completa com a sua opinião.
+- Controles: ▶ começa e pausa (ou toque no texto, ou espaço), − + muda a velocidade em palavras por minuto, A− A+ muda a letra, ↺ volta ao começo. Arraste o texto para ajustar. Mostra quanto tempo falta.
+- **Opções:** espelhar (para vidro de teleprompter), contagem 3-2-1, linha de leitura no alto (perto da câmera do celular) e largura do texto. As escolhas ficam guardadas no aparelho.
+- **Ajustar texto:** escreva do seu jeito; linhas que começam com `##` são marcações. "Voltar ao texto do roteiro" desfaz o ajuste.
+- **Câmera:** grava com a câmera frontal e o texto por cima, no próprio celular; no fim aparece **Baixar vídeo**. O vídeo não vai para o servidor. Enquanto a câmera estiver bloqueada na configuração de segurança do site, o botão avisa isso.
