@@ -1292,4 +1292,14 @@ a IA só decide onde eles ficam. No Estúdio IA, "Cor dos botões" troca a cor d
 - Controles: ▶ começa e pausa (ou toque no texto, ou espaço), − + muda a velocidade em palavras por minuto, A− A+ muda a letra, ↺ volta ao começo. Arraste o texto para ajustar. Mostra quanto tempo falta.
 - **Opções:** espelhar (para vidro de teleprompter), contagem 3-2-1, linha de leitura no alto (perto da câmera do celular) e largura do texto. As escolhas ficam guardadas no aparelho.
 - **Ajustar texto:** escreva do seu jeito; linhas que começam com `##` são marcações. "Voltar ao texto do roteiro" desfaz o ajuste.
-- **Câmera:** grava com a câmera frontal e o texto por cima, no próprio celular; no fim aparece **Baixar vídeo**. O vídeo não vai para o servidor. Enquanto a câmera estiver bloqueada na configuração de segurança do site, o botão avisa isso.
+- **Câmera:** grava com a câmera frontal e o texto por cima, no próprio celular; no fim aparece **Baixar vídeo**. O vídeo não vai para o servidor. A câmera só é liberada nesta página (no resto do site continua bloqueada por segurança).
+
+## Caçada automática do Cérebro (Prospecção → Piloto automático)
+- Ligue em **Caçada automática do Cérebro**. Todo dia às 5h o Cérebro vê quem mais **respondeu de verdade** por segmento, cidade e estado, e monta uma caçada com até 40 buscas (dá para escolher 20, 40, 60 ou 100): cerca de 75% no que mais responde e 25% explorando segmentos e cidades ainda não testados. A mesma busca não se repete por 14 dias.
+- Em seguida ele liga o piloto no perfil **🧠 Cérebro — caçada diária**: até 300 mensagens por dia, das 7h às 21h, todos os dias. Os leads dos segmentos e cidades que mais respondem vão primeiro.
+- **Intervalo personalizado:** o tempo entre uma mensagem e outra é calculado para chegar à meta até as 21h; fica mais curto com o número saudável e mais longo quando aparecem sinais de risco (sempre entre 1 e 15 minutos, aleatório).
+- O freio continua ligado: se muita gente pedir para parar, o piloto pausa e avisa. A caçada do dia seguinte **não** religa um piloto pausado pelo freio; quem decide é você.
+- A tela mostra o ranking (segmentos, cidades e estados que mais respondem). Amostra pequena não engana: a "estimativa" mistura a taxa real com a média geral. O resumo também fica na memória do Cérebro e chega no seu WhatsApp quando a caçada é criada.
+- "Montar a caçada de hoje agora" roda na hora, sem esperar as 5h.
+- Lembrete: o WhatsApp não tem um limite "seguro" para contato frio. Volume alto aumenta o risco de perder o número; use um número só para prospecção.
+

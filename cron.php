@@ -63,6 +63,7 @@ try { require_once __DIR__ . '/includes/marketing_ia.php'; $res += mkt_rotina();
 // Mercado Pago: confere as cobranças com link que ainda estão em aberto (reserva do webhook)
 try { require_once __DIR__ . '/includes/mp_assinaturas.php'; $res += mp_rotina(); } catch (Throwable $e) { $res['mp'] = 'erro'; }
 // Caçadas de prospecção continuam mesmo com a tela fechada
+try { require_once __DIR__ . '/includes/prospeccao_cacada_auto.php'; $res += pca_rotina(); } catch (Throwable $e) { $res['cacada_auto'] = 'erro'; error_log('GDS caçada automática: ' . $e->getMessage()); }
 try { $res += prosp_rotina(); } catch (Throwable $e) { $res['prospeccao'] = 'erro'; }
 // Ligações de prospecção: avisa no WhatsApp quando chega a hora de um retorno combinado
 try { require_once __DIR__ . '/includes/prospeccao_ligacoes.php'; $res['retornos_ligacao'] = lig_avisar_retornos(); require_once __DIR__ . '/includes/clientes_ligacoes.php'; $res['retornos_ligacao_clientes'] = cli_avisar_retornos(); } catch (Throwable $e) { $res['retornos_ligacao'] = 'erro'; }

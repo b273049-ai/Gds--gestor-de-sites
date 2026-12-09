@@ -8,6 +8,7 @@
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/prospeccao.php';
 require_once __DIR__ . '/../includes/prospeccao_piloto.php';
+require_once __DIR__ . '/../includes/prospeccao_cacada_auto.php';
 require_once __DIR__ . '/../includes/comercial_politica.php';
 exigir_login('admin');
 gds_garantir_schema();
@@ -30,6 +31,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao'])) {
     @set_time_limit(150);
     $id = (int)($_POST['id'] ?? 0);
     switch ($_POST['acao']) {
+        // ----- caçada automática do Cérebro (todo dia, de madrugada) -----
+        case 'cacada_auto_salvar':
+            set_config('prosp_cacada_auto', ($_POST['ligado'] ?? '0') === '1' ? '1' : '0');
+            if (isset($_POST['buscas'])) set_config('prosp_cacada_auto_buscas', (string)(in_array((int)$_POST['buscas'], [20, 40, 60, 100], true) ? (int)$_POST['buscas'] : 40));
+            flash('sucesso', get_config('prosp_cacada_auto') === '1' ? 'Caçada automática ligada: roda todo dia às 5h e liga o piloto no perfil Cérebro.' : 'Caçada automática desligada. O piloto continua como está.');
+            header('Location: prospeccao.php#piloto'); exit;
+        case 'cacada_auto_agora':
+            $r = pca_rotina(true);
+            $u = pca_cfg()['ultima'];
+            flash($u && $u['ok'] ? 'sucesso' : 'erro', $u && $u['ok'] ? "Caçada criada agora: {$u['buscas']} buscas ({$u['quentes']} no que mais responde, {$u['explorando']} explorando). As buscas rodam nos próximos minutos." : 'A caçada não rodou: ' . ($u['erro'] ?? 'erro desconhecido'));
+            header('Location: prospeccao.php#piloto'); exit;
         // ----- piloto automático -----
         case 'piloto_salvar':
             $perfil = array_key_exists($_POST['perfil'] ?? '', prosp_piloto_perfis()) ? $_POST['perfil'] : 'auto';
@@ -577,6 +589,35 @@ $webhookUrl = $aWa['tipo'] !== 'ponte' ? prosp_url_base() . '/api/whatsapp_receb
             <p class="dica" id="ptSaude"><?= ['pouco' => '📊 A saúde do número aparece depois de umas 15 mensagens.', 'bom' => '🟢 Número saudável: as pessoas respondem e quase ninguém pede para parar.', 'atencao' => '🟡 Atenção: pouca resposta ou alguns pedidos para parar. Reveja a 1ª mensagem e o público.', 'ruim' => '🔴 Risco alto: muita gente pedindo para parar. O piloto pausa sozinho se piorar.'][$piloto['saude']['nivel']] ?></p>
             <p class="dica">Perfil: <strong id="ptPerfil"><?= e($piloto['perfil_txt']) ?></strong></p>
             <div class="sprint-acoes"><button type="button" class="btn btn-ghost btn-sm" onclick="PR.pilotoAgora(this)">⏩ Mandar a próxima agora</button><span class="muted" id="ptUltimo"></span></div>
+        </div>
+
+        <?php $ca = pca_cfg(); $rkc = pca_ranking_cache(); $nomesSeg = array_column($pdo->query("SELECT slug, nome FROM segmentos")->fetchAll(), 'nome', 'slug'); ?>
+        <div class="form-box largo" id="cacadaAuto">
+            <h3>Caçada automática do Cérebro</h3>
+            <p class="dica">Todo dia às <?= (int)$ca['hora'] ?>h o Cérebro vê quem mais respondeu (segmento, cidade e estado), faz até <?= (int)$ca['buscas'] ?> buscas no que mais responde (<?= (int)round(PCA_EXPLORAR * 100) ?>% explorando o que ainda não foi testado) e liga o piloto no perfil <b>Cérebro</b>: até 300 mensagens por dia das 7h às 21h, com o freio de recusas ligado.</p>
+            <form method="post" class="linha-botoes"><?= csrf_campo() ?><input type="hidden" name="acao" value="cacada_auto_salvar">
+                <input type="hidden" name="ligado" value="<?= $ca['ligado'] ? '0' : '1' ?>">
+                <span class="muted">Buscas por dia:</span>
+                <?php foreach ([20, 40, 60, 100] as $nb): ?><label class="check"><input type="radio" name="buscas" value="<?= $nb ?>"<?= $ca['buscas'] === $nb ? ' checked' : '' ?>> <?= $nb ?></label><?php endforeach; ?>
+                <button class="btn btn-sm<?= $ca['ligado'] ? ' btn-ghost' : '' ?>" type="submit"><?= $ca['ligado'] ? 'Desligar a caçada automática' : 'Ligar a caçada automática' ?></button>
+            </form>
+            <form method="post" style="margin-top:8px"><?= csrf_campo() ?><input type="hidden" name="acao" value="cacada_auto_agora"><button class="btn btn-ghost btn-sm" type="submit">Montar a caçada de hoje agora</button></form>
+            <?php if ($ca['ultima']): $u = $ca['ultima']; ?>
+            <p class="dica" style="margin-top:10px">Última: <?= e(date('d/m H:i', (int)$u['quando'])) ?> — <?= $u['ok'] ? (int)$u['buscas'] . ' buscas (' . (int)$u['quentes'] . ' no que mais responde, ' . (int)$u['explorando'] . ' explorando)' : 'não rodou: ' . e($u['erro']) ?>.</p>
+            <?php endif; ?>
+            <?php if ($rkc['enviados'] < 30): ?>
+            <p class="dica">Ainda há pouco histórico (<?= (int)$rkc['enviados'] ?> leads contatados em <?= (int)$rkc['dias'] ?> dias): por enquanto o Cérebro explora segmentos e cidades novos. O ranking fica confiável a partir de umas 30 mensagens enviadas.</p>
+            <?php else: ?>
+            <div class="grid-2" style="margin-top:12px">
+            <?php foreach (['segmentos' => 'Segmentos', 'cidades' => 'Cidades', 'estados' => 'Estados'] as $dim => $rot): $lst = array_slice($rkc[$dim], 0, 6, true); if (!$lst) continue; ?>
+                <div class="tabela-wrap"><table><caption class="sr-only">Quem mais responde por <?= e(mb_strtolower($rot)) ?></caption>
+                    <thead><tr><th scope="col"><?= e($rot) ?></th><th scope="col">Responderam</th><th scope="col">Estimativa</th></tr></thead><tbody>
+                    <?php foreach ($lst as $k => $x): ?><tr><td><?= e($dim === 'segmentos' ? ($nomesSeg[$k] ?? $k) : ($dim === 'cidades' ? mb_convert_case($k, MB_CASE_TITLE) : $k)) ?></td><td><?= (int)$x['r'] ?> de <?= (int)$x['n'] ?></td><td><?= number_format($x['taxa'] * 100, 1, ',', '') ?>%</td></tr><?php endforeach; ?>
+                    </tbody></table></div>
+            <?php endforeach; ?>
+            </div>
+            <p class="dica">"Estimativa" junta a taxa real com a média geral (<?= number_format($rkc['global'] * 100, 1, ',', '') ?>%) para amostra pequena não enganar.</p>
+            <?php endif; ?>
         </div>
 
         <div class="form-box largo" id="ptConfig">
