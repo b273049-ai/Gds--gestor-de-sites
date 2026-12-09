@@ -236,6 +236,27 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     exigir(semCsrf.status() === 419, 'Jarvis do admin sem CSRF respondeu ' + semCsrf.status());
     sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_seguir','jarvis_desfazer')");
   });
+  await teste('autorizacao', 'caçada automática do Cérebro: só o admin liga, muda as buscas ou monta a caçada; sem CSRF não muda', async () => {
+    const cfg = (k) => sql(`SELECT coalesce((SELECT valor FROM configuracoes WHERE chave='${k}'),'')`);
+    sql("DELETE FROM configuracoes WHERE chave LIKE 'prosp_cacada_auto%'");
+    const antes = +sql("SELECT COUNT(*) FROM prospect_cacadas");
+    const anon = await L.request.newContext({ baseURL: BASE, maxRedirects: 0 });
+    await anon.post('/admin/prospeccao.php', { form: { acao: 'cacada_auto_salvar', ligado: '1', buscas: '100' } });
+    await anon.post('/admin/prospeccao.php', { form: { acao: 'cacada_auto_agora' } });
+    const ea = await sessao(A.email); const tA = await csrfDe(ea, '/empresa/index.php');
+    await ea.post('/admin/prospeccao.php', { form: { csrf_token: tA, acao: 'cacada_auto_salvar', ligado: '1', buscas: '100' }, maxRedirects: 0 });
+    await ea.post('/admin/prospeccao.php', { form: { csrf_token: tA, acao: 'cacada_auto_agora' }, maxRedirects: 0 });
+    const v1 = await sessao(FIX.V1.email); const tv = await csrfDe(v1, '/vendedor/jarvis.php');
+    await v1.post('/admin/prospeccao.php', { form: { csrf_token: tv, acao: 'cacada_auto_salvar', ligado: '1' }, maxRedirects: 0 });
+    const ad = await sessao(FIX.admin.email);
+    const r = await ad.post('/admin/prospeccao.php', { form: { acao: 'cacada_auto_salvar', ligado: '1' }, maxRedirects: 0 });
+    exigir(cfg('prosp_cacada_auto') === '' && cfg('prosp_cacada_auto_buscas') === '' && cfg('prosp_cacada_auto_ultima') === '', 'alguém sem permissão ou sem CSRF mexeu na caçada automática (admin sem CSRF: ' + r.status() + ')');
+    exigir(+sql("SELECT COUNT(*) FROM prospect_cacadas") === antes, 'alguém sem permissão criou caçada');
+    const t = await csrfDe(ad, '/admin/prospeccao.php');
+    await ad.post('/admin/prospeccao.php', { form: { csrf_token: t, acao: 'cacada_auto_salvar', ligado: '1', buscas: '999' }, maxRedirects: 0 });
+    exigir(cfg('prosp_cacada_auto') === '1' && cfg('prosp_cacada_auto_buscas') === '40', 'admin com CSRF não ligou ou aceitou um número de buscas fora da lista: ' + cfg('prosp_cacada_auto_buscas'));
+    sql("DELETE FROM configuracoes WHERE chave LIKE 'prosp_cacada_auto%'");
+  });
   await teste('autorizacao', 'teleprompter dos roteiros: só o admin abre e ajusta o texto; sem CSRF não grava; texto ajustado sai escapado', async () => {
     const rid = sql(`INSERT INTO jarvis_roteiros (tema, formato, conteudo) VALUES ('Tema seg', 'reels', '{"cenas":[{"tempo":"0-3s","fala":"Fala original"}]}') RETURNING id`).split('\n')[0];
     const texto = () => sql(`SELECT coalesce(conteudo::json->>'teleprompter','') FROM jarvis_roteiros WHERE id=${rid}`);

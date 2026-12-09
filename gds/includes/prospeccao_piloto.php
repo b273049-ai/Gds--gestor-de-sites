@@ -36,6 +36,8 @@ function prosp_piloto_perfis() {
             'desc' => 'Segunda a sábado das 8h às 19h, 4 a 10 min entre mensagens e até 70 por dia depois do aquecimento.'],
         'agressivo' => ['nome' => '🔥 Agressivo — 24 horas (risco por minha conta)', 'horario' => '24h', 'dias' => [1, 2, 3, 4, 5, 6, 7], 'ritmo' => 'maximo', 'max' => 300, 'rampa' => [1 => 40, 2 => 100], 'freio_recusa' => false,
             'desc' => 'Todos os dias, 24 horas, 1 a 2 min entre mensagens e até 300 por dia (40 na 1ª semana, 100 na 2ª). Não pausa por recusas; se os envios falharem seguidos, espera 30 min e tenta de novo. Mensagem de madrugada gera mais bloqueios e denúncias — é o perfil com mais chance de perder o número.'],
+        'cerebro' => ['nome' => '🧠 Cérebro — caçada diária', 'horario' => 'dia', 'dias' => [1, 2, 3, 4, 5, 6, 7], 'ritmo' => 'cerebro', 'max' => 300, 'rampa' => [], 'freio_recusa' => true,
+            'desc' => 'Ligado pela caçada automática das 5h: até 300 mensagens por dia das 7h às 21h, primeiro para os segmentos e cidades que mais respondem. O intervalo entre envios é calculado para chegar à meta, encurta com o número saudável e alonga com sinal de risco. Pausa sozinho se muita gente pedir para parar.'],
         'personalizado' => ['nome' => '✋ Personalizado', 'desc' => 'Você escolhe cada botão abaixo (horário, dias, ritmo, máximo e freios).'],
     ];
 }
@@ -75,6 +77,7 @@ function prosp_piloto_cfg() {
 function prosp_piloto_horarios() {
     return ['comercial' => ['nome' => 'Comercial (9h–12h e 14h–18h)', 'faixas' => [[9, 0, 12, 0], [14, 0, 18, 0]]],
             'estendido' => ['nome' => 'Estendido (8h–12h e 13h–19h)', 'faixas' => [[8, 0, 12, 0], [13, 0, 19, 0]]],
+            'dia' => ['nome' => 'Dia todo (7h–21h)', 'faixas' => [[7, 0, 21, 0]]],
             'manha' => ['nome' => 'Só de manhã (9h–12h)', 'faixas' => [[9, 0, 12, 0]]],
             'tarde' => ['nome' => 'Só à tarde (14h–18h)', 'faixas' => [[14, 0, 18, 0]]],
             '24h' => ['nome' => '24 horas (inclusive de madrugada)', 'faixas' => [[0, 0, 24, 0]]]];
@@ -84,7 +87,8 @@ function prosp_piloto_ritmos() {
     return ['devagar' => ['nome' => 'Bem devagar (8 a 15 min)', 'min' => 8, 'max' => 15],
             'normal' => ['nome' => 'Normal (4 a 10 min)', 'min' => 4, 'max' => 10],
             'rapido' => ['nome' => 'Rápido (2 a 5 min)', 'min' => 2, 'max' => 5],
-            'maximo' => ['nome' => 'Máximo (1 a 2 min — mais risco)', 'min' => 1, 'max' => 2]];
+            'maximo' => ['nome' => 'Máximo (1 a 2 min — mais risco)', 'min' => 1, 'max' => 2],
+            'cerebro' => ['nome' => 'O Cérebro decide (1 a 15 min, pela meta e pela saúde do número)', 'min' => 1, 'max' => 15]];
 }
 
 // Horas por dia em que o piloto pode mandar (para o limite por hora acompanhar o horário escolhido)
@@ -335,8 +339,10 @@ function prosp_piloto_proximo() {
     $base .= vend_filtro_livre();
     $ret = $pdo->query("SELECT * FROM prospects WHERE $base AND passo BETWEEN 1 AND 2 AND respondeu_em IS NULL AND proximo_contato <= CURRENT_DATE
         ORDER BY (previa_aberta_em IS NOT NULL) DESC, proximo_contato, pontuacao DESC LIMIT 5")->fetchAll();
+    $cerebro = prosp_piloto_cfg()['efetivo'] === 'cerebro';
     $novos = $pdo->query("SELECT * FROM prospects WHERE $base AND passo = 0 AND status='novo'" . ($conferir ? " AND verificado_em IS NOT NULL AND wa_existe IS TRUE" : '') . "
-        ORDER BY pontuacao DESC, avaliacoes DESC LIMIT 5")->fetchAll();
+        ORDER BY pontuacao DESC, avaliacoes DESC LIMIT " . ($cerebro ? 60 : 5))->fetchAll();
+    if ($cerebro) { require_once __DIR__ . '/prospeccao_cacada_auto.php'; $novos = array_slice(pca_ordenar_leads($novos), 0, 5); }
     foreach (array_merge($ret, $novos) as $p) {
         if (prosp_eh_cliente($p['whatsapp'])) { $pdo->prepare("UPDATE prospects SET status='descartado', observacoes=CONCAT(COALESCE(observacoes,''), ' [já é cliente]') WHERE id=?")->execute([$p['id']]); continue; }
         return $p;
@@ -370,8 +376,9 @@ function prosp_piloto_rotina() {
     $texto = $c['ia_escreve'] ? prosp_texto_ia($p, $passo) : '';
     if ($texto === '') $texto = prosp_mensagem($p, $passo);
     $r = prosp_enviar_plataforma($p, $texto, 'prosp_cadencia');
-    $rt = prosp_piloto_ritmos()[$c['ritmo']] ?? prosp_piloto_ritmos()['normal'];
-    set_config('prosp_auto_proximo', (string)(time() + random_int($rt['min'] * 60, $rt['max'] * 60)));
+    if ($c['ritmo'] === 'cerebro') { require_once __DIR__ . '/prospeccao_cacada_auto.php'; $espera = pca_intervalo($limite, $n['hoje'], prosp_piloto_saude()['nivel']); }
+    else { $rt = prosp_piloto_ritmos()[$c['ritmo']] ?? prosp_piloto_ritmos()['normal']; $espera = random_int($rt['min'] * 60, $rt['max'] * 60); }
+    set_config('prosp_auto_proximo', (string)(time() + $espera));
     set_config('prosp_auto_trava', '0');
     return ['piloto' => ($r['ok'] ? 'enviando para ' : 'falhou para ') . $p['nome'] . " (mensagem $passo)"];
 }

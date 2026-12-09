@@ -997,6 +997,53 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     sql(`DELETE FROM jarvis_roteiros WHERE id IN (${rid}, ${sem})`);
     return { detalhe: 'texto, ajuste, restaurar, sem cenas, inexistente' };
   });
+  await teste('prospeccao', 'caçada automática do Cérebro: ranking real por segmento/cidade/UF, plano no que mais responde + exploração, piloto no perfil Cérebro, 1 vez por dia, leads quentes primeiro e intervalo pela meta', async () => {
+    const limpar = () => { sql("DELETE FROM prospects WHERE origem_id LIKE 'pca-%'"); sql("DELETE FROM prospect_cacadas WHERE nome LIKE '🧠 Caçada automática%'"); sql("DELETE FROM configuracoes WHERE chave LIKE 'prosp_cacada%' OR chave IN ('prosp_auto','prosp_auto_perfil','prosp_auto_pausa','prosp_auto_inicio')"); };
+    limpar();
+    // 40 barbearias em Jundiaí (20 responderam) e 40 clínicas em Itu (2 responderam), contatadas nos últimos dias
+    sql(`INSERT INTO prospects (origem_id, nome, segmento_slug, cidade, endereco, status, passo, contatado_em, respondeu_em)
+         SELECT 'pca-j' || g, 'Barbearia PCA ' || g, 'barbearia', 'Jundiaí', 'Rua A, ' || g || ' - Centro, Jundiaí - SP, 13201-000', 'contatado', 1, NOW() - interval '3 days', CASE WHEN g <= 20 THEN NOW() - interval '2 days' END FROM generate_series(1, 40) g`);
+    sql(`INSERT INTO prospects (origem_id, nome, segmento_slug, cidade, endereco, status, passo, contatado_em, respondeu_em)
+         SELECT 'pca-i' || g, 'Clínica PCA ' || g, 'clinica', 'Itu', 'Rua B, ' || g || ' - Centro, Itu - MG', 'contatado', 1, NOW() - interval '3 days', CASE WHEN g <= 2 THEN NOW() - interval '2 days' END FROM generate_series(1, 40) g`);
+    for (const a of ['Jundiaí - SP', 'Itu - MG']) sql(`INSERT INTO configuracoes (chave, valor) VALUES ('prosp_geo_' || md5(lower('${a}')), '{"s":-23.3,"w":-47.1,"n":-23.1,"e":-46.8}') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor`);
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('prosp_cacada_auto','1'), ('prosp_cacada_auto_buscas','20'), ('prosp_cacada_auto_hora','0') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor");
+    const php = (c) => phpCerebro(`require "includes/prospeccao_cacada_auto.php"; ${c}`);
+    const rk = JSON.parse(php(`$r = pca_ranking(); echo json_encode(['seg' => array_key_first($r['segmentos']), 'cid' => array_key_first($r['cidades']), 'uf' => array_key_first($r['estados']), 'b' => $r['segmentos']['barbearia'] ?? null]);`));
+    exigir(rk.seg === 'barbearia' && rk.cid === 'jundiaí' && rk.uf === 'SP', 'ranking errado: ' + JSON.stringify(rk));
+    exigir(rk.b && rk.b.n >= 40 && rk.b.r >= 20, 'contagem de barbearia errada: ' + JSON.stringify(rk.b));
+    const r1 = php(`echo json_encode(pca_rotina());`);
+    exigir(/buscas criadas/.test(r1), 'a caçada das 5h não rodou: ' + r1);
+    const u = JSON.parse(sql("SELECT valor FROM configuracoes WHERE chave='prosp_cacada_auto_ultima'"));
+    exigir(u.ok && u.buscas > 0 && u.buscas <= 20, 'caçada fora do limite de buscas: ' + u.buscas);
+    exigir(u.plano[0].seg === 'Barbearia' && /Jundiaí/.test(u.plano[0].area) && u.plano[0].motivo === 'responde mais', 'a 1ª busca não foi no que mais responde: ' + JSON.stringify(u.plano[0]));
+    exigir(u.plano.some(p => p.motivo === 'explorando'), 'o plano não reservou buscas para explorar');
+    exigir(+sql(`SELECT COUNT(*) FROM prospect_tarefas WHERE cacada_id=${u.cacada_id}`) === u.buscas, 'as buscas não viraram tarefas da caçada');
+    exigir(sql("SELECT valor FROM configuracoes WHERE chave='prosp_auto'") === '1' && sql("SELECT valor FROM configuracoes WHERE chave='prosp_auto_perfil'") === 'cerebro', 'o piloto não foi ligado no perfil Cérebro');
+    exigir(/Barbearia/.test(sql("SELECT COALESCE((SELECT texto FROM cerebro_conhecimento WHERE chave='prospeccao_quem_responde'),'')")), 'o Cérebro não guardou quem mais responde');
+    const r2 = php(`echo json_encode(pca_rotina());`);
+    exigir(/nada a fazer/.test(r2) && +sql("SELECT COUNT(*) FROM prospect_cacadas WHERE nome LIKE '🧠 Caçada automática%'") === 1, 'rodou duas vezes no mesmo dia: ' + r2);
+    // perfil Cérebro: 300/dia das 7h às 21h, todos os dias, com freio de recusa
+    const cfg = JSON.parse(php(`require "includes/prospeccao_piloto.php"; $c = prosp_piloto_cfg(); echo json_encode(['max' => $c['max_dia'], 'h' => $c['horario'], 'freio' => $c['freio_recusa'], 'dias' => $c['dias'], 'lim' => prosp_piloto_limite_hoje($c), 'as3' => prosp_piloto_na_janela($c, strtotime('today 03:00')), 'as12' => prosp_piloto_na_janela($c, strtotime('today 12:00')), 'as2130' => prosp_piloto_na_janela($c, strtotime('today 21:30'))]);`));
+    exigir(cfg.max === 300 && cfg.lim === 300 && cfg.h === 'dia' && cfg.freio === true && cfg.dias.length === 7, 'perfil Cérebro errado: ' + JSON.stringify(cfg));
+    exigir(!cfg.as3 && cfg.as12 && !cfg.as2130, 'janela 7h–21h errada: ' + JSON.stringify(cfg));
+    // intervalo: chega à meta até as 21h, mais curto com número saudável, mais longo com risco, sempre de 1 a 15 min
+    const iv = JSON.parse(php(`$t = strtotime('today 13:00'); $b = []; $a = []; for ($i = 0; $i < 30; $i++) { $b[] = pca_intervalo(300, 100, 'bom', $t); $a[] = pca_intervalo(300, 100, 'atencao', $t); } echo json_encode(['bmin' => min($b), 'bmax' => max($b), 'bmed' => array_sum($b) / 30, 'amed' => array_sum($a) / 30, 'fim' => pca_intervalo(300, 299, 'bom', strtotime('today 20:59'))]);`));
+    exigir(iv.bmin >= 60 && iv.bmax <= 900 && iv.bmed > 80 && iv.bmed < 200 && iv.amed > iv.bmed * 1.3 && iv.fim >= 60, 'intervalo fora do esperado: ' + JSON.stringify(iv));
+    // leads novos: primeiro o da combinação que mais responde, mesmo com pontuação menor
+    sql(`INSERT INTO prospects (origem_id, nome, segmento_slug, cidade, whatsapp, status, passo, pontuacao, verificado_em, wa_existe, tem_site) VALUES
+         ('pca-n1', 'Clínica Nova PCA', 'clinica', 'Itu', '5531990000001', 'novo', 0, 99, NOW(), true, false),
+         ('pca-n2', 'Barbearia Nova PCA', 'barbearia', 'Jundiaí', '5511990000002', 'novo', 0, 10, NOW(), true, false)`);
+    // isola os outros leads da base (retornos vêm antes dos novos, de propósito) e devolve no fim
+    const outros = sql("SELECT COALESCE(string_agg(id || ':' || status || ':' || COALESCE(proximo_contato::text, ''), ',' ), '') FROM prospects WHERE origem_id IS DISTINCT FROM 'x' AND COALESCE(origem_id, '') NOT LIKE 'pca-%'");
+    sql("UPDATE prospects SET status='descartado' WHERE COALESCE(origem_id, '') NOT LIKE 'pca-%'");
+    const prox = php(`require "includes/prospeccao_piloto.php"; echo prosp_piloto_proximo()['nome'] ?? '';`);
+    for (const x of outros.split(',').filter(Boolean)) { const [id, st, pc] = x.split(':'); sql(`UPDATE prospects SET status='${st.replace(/'/g, "''")}', proximo_contato=${pc ? `'${pc}'` : 'NULL'} WHERE id=${+id}`); }
+    exigir(prox === 'Barbearia Nova PCA', 'o piloto não priorizou a combinação que mais responde: ' + prox);
+    const ad = await sessao(FIX.admin.email); const h = await (await ad.get('/admin/prospeccao.php')).text();
+    exigir(!ERRO_PHP.test(h) && h.includes('Caçada automática do Cérebro') && h.includes('Cérebro — caçada diária'), 'a tela da prospecção não mostrou a caçada automática');
+    limpar();
+    return { detalhe: `${u.buscas} buscas, piloto Cérebro, intervalo médio ${Math.round(iv.bmed)} s` };
+  });
   await teste('engenheiro', 'ciclo do engenheiro: chave mostrada uma vez, pega, relata no branch com testes, só publica depois do OK do dono', async () => {
     sql("DELETE FROM cerebro_tarefas"); sql("DELETE FROM configuracoes WHERE chave IN ('engenheiro_chave_hash','cerebro_pausado','cerebro_emergencia')");
     const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/cerebro.php?aba=controles');
