@@ -48,7 +48,7 @@ try {
                 'id' => (int)$t['id'], 'tipo' => $t['tipo'], 'titulo' => $t['titulo'], 'area' => $t['area'], 'prioridade' => (int)$t['prioridade'], 'estado' => $t['estado'],
                 'publicar_autorizado' => $autorizada($t), 'dados' => json_decode((string)$t['dados'], true), 'relato' => json_decode((string)$t['resultado'], true),
                 'tentativas' => (int)$t['tentativas'], 'criada_em' => $t['criado_em']], $l),
-                'regras' => 'Corrija num branch, rode tests/seguranca.cjs e tests/funcional.cjs e relate. Publique só tarefa com publicar_autorizado=true.']);
+                'regras' => 'Corrija num branch engenheiro/<algo> (nunca main, master ou branch de publicação), rode tests/seguranca.cjs e tests/funcional.cjs e relate. Publique só tarefa com publicar_autorizado=true.']);
         case 'pegar':
             $t = $tarefa($id);
             if (!$t || $t['estado'] !== 'nova') eng_resp(409, ['ok' => false, 'erro' => 'Tarefa não está livre.']);
@@ -59,7 +59,9 @@ try {
             $t = $tarefa($id);
             if (!$t || $t['estado'] !== 'em_andamento') eng_resp(409, ['ok' => false, 'erro' => 'Pegue a tarefa antes de relatar.']);
             $branch = $txt('branch', 120);
-            if (!preg_match('#^[A-Za-z0-9._/-]{3,120}$#', $branch) || in_array($branch, ['main', 'master', 'hostinger'], true)) eng_resp(400, ['ok' => false, 'erro' => 'Informe o branch de trabalho (nunca main, master ou hostinger).']);
+            // Só branch próprio do engenheiro: um push em main, master ou no branch de trabalho publica sozinho na Hostinger
+            // (.github/workflows/hostinger.yml), o que pularia o OK do dono
+            if (!preg_match('#^engenheiro/[A-Za-z0-9._-][A-Za-z0-9._/-]{0,100}$#', $branch) || str_contains($branch, '..')) eng_resp(400, ['ok' => false, 'erro' => 'Use um branch que comece com engenheiro/ (main, master e os branches de publicação são proibidos).']);
             $testes = is_array($dados['testes'] ?? null) ? array_slice(array_map(fn($v) => mb_substr((string)$v, 0, 80), $dados['testes']), 0, 6, true) : [];
             if (!$testes) eng_resp(400, ['ok' => false, 'erro' => 'Informe o resultado real dos testes (seguranca e funcional).']);
             $relato = ['branch' => $branch, 'commit' => preg_match('/^[0-9a-f]{7,40}$/', $c = $txt('commit', 40)) ? $c : '', 'resumo' => $txt('resumo', 2000),

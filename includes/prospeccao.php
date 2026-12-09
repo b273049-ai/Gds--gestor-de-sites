@@ -55,6 +55,25 @@ function prosp_bairro($endereco) {
     return '';
 }
 
+// Cidade de verdade do negócio. O campo antes guardava o termo da busca ("Sao paulo", "Brasil"), que não é a cidade
+// do negócio (Santo André aparecia como São Paulo e Brasília como "Brasil", inclusive na prévia do site).
+// Ordem: cidade do endereço do Google ("..., Bairro, Cidade - UF, CEP"); senão o termo da busca padronizado;
+// país ou estado no lugar de cidade fica vazio.
+function prosp_cidade_do_endereco($endereco) {
+    if (preg_match('/,\s*([^,]+?)\s+-\s+[A-Z]{2}(?:,\s*\d{5}-?\d{3})?\s*$/u', trim((string)$endereco), $m)) return trim($m[1]);
+    return '';
+}
+function prosp_cidade_padrao($cidade) {
+    $t = trim(preg_replace('/\s+/u', ' ', (string)$cidade));
+    if ($t === '' || preg_match('/^(brasil|brazil|br)$/iu', $t)) return '';
+    $t = mb_convert_case(mb_strtolower($t), MB_CASE_TITLE);
+    $t = preg_replace_callback('/(?<=\s)(Da|De|Do|Das|Dos|E)\b/u', fn($m) => mb_strtolower($m[1]), $t);
+    return strtr($t, ['Sao ' => 'São ', 'Joao ' => 'João ', 'Goncalo' => 'Gonçalo', 'Jose ' => 'José ', 'Brasilia' => 'Brasília']);
+}
+function prosp_cidade_real($endereco, $busca) {
+    return mb_substr(prosp_cidade_padrao(prosp_cidade_do_endereco($endereco) ?: $busca), 0, 120);
+}
+
 // Nichos que mais compram site (agenda, pedido, orçamento)
 function prosp_nicho_quente($texto) {
     return (bool)preg_match('/barbe|sal[aã]o|cabel|est[eé]tic|manicure|unha|sobrancel|c[ií]lio|tatu|pet|banho e tosa|veterin|dent|odonto|cl[ií]nica|fisio|psic|nutri|pilates|academia|personal|hamburg|pizz|a[cç]a[ií]|lanch|marmit|restaur|delivery|confeit|doce|bolo|padaria|mec[aâ]nic|oficina|lava|est[eé]tica automotiva|fot[oó]graf|dj|buffet|decora|eventos|advog|contab|pousada|escola|curso/iu', (string)$texto);
@@ -234,7 +253,7 @@ function prosp_salvar_lista($lista, $busca, $cidade, $segSlug = null, $cacadaId 
         [$pts, $motivos] = prosp_avaliar($p);
         $json = fn($v) => $v ? json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null;
         $sql->execute([$p['origem_id'], $p['fonte'], mb_substr($p['nome'], 0, 200), mb_substr((string)$p['categoria'], 0, 120), mb_substr((string)$p['endereco'], 0, 300),
-            mb_substr($cidade, 0, 120), mb_substr(($p['bairro'] ?? '') ?: prosp_bairro($p['endereco']), 0, 120), mb_substr((string)$p['telefone'], 0, 40), $p['whatsapp'] ?: null,
+            prosp_cidade_real($p['endereco'], $cidade), mb_substr(($p['bairro'] ?? '') ?: prosp_bairro($p['endereco']), 0, 120), mb_substr((string)$p['telefone'], 0, 40), $p['whatsapp'] ?: null,
             mb_substr((string)$p['site'], 0, 300), $temSite ? 'true' : 'false', $p['nota'], (int)$p['avaliacoes'], mb_substr((string)$p['maps_url'], 0, 400),
             $pts, json_encode($motivos, JSON_UNESCAPED_UNICODE), $busca, $segSlug, $p['lat'] ?? null, $p['lng'] ?? null,
             $json(array_values(array_filter($p['fotos'] ?? []))), $json($p['avaliacoes_texto'] ?? []), $json($p['horario'] ?? []), $cacadaId, $temSite ? 'tem_site' : 'novo']);
