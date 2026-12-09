@@ -242,6 +242,24 @@ $botao = function ($acao, $campos, $rotulo, $classe = 'btn btn-ghost btn-sm') us
         <?php if ($engHash !== ''): ?><?= $botao('eng_revogar', [], 'Revogar a chave', 'btn btn-perigo btn-sm') ?><?php endif; ?>
     </div>
 </div>
+<?php $engAuto = get_config('eng_auto_envio', '1') === '1';
+      $engHoje = cerebro_q("SELECT COUNT(*) FILTER (WHERE resultado LIKE 'Automática%' AND decidido_em::date = CURRENT_DATE)::int auto, COUNT(*) FILTER (WHERE status = 'aguardando')::int esperando FROM jarvis_acoes WHERE tipo IN ('eng_msg','eng_dica','eng_site')")[0] ?? ['auto' => 0, 'esperando' => 0];
+      $empresasSite = cerebro_q("SELECT id, nome FROM empresas WHERE status <> 'cancelado' ORDER BY nome LIMIT 500"); ?>
+<div class="form-box largo" id="conselheiro">
+    <h3>Engenheiro conselheiro</h3>
+    <p class="dica">De hora em hora (com o computador ligado) o engenheiro lê o retrato da plataforma (leads esperando, conversas da vendedora, clientes em risco, sites) e manda dicas. Quem responde os clientes na hora continua sendo a vendedora; as dicas aprovadas da vendedora viram orientação para ela.</p>
+    <div class="cb-controle">
+        <div><strong>Mensagens seguras sozinhas:</strong> <?= $engAuto ? '<span class="cb-estado" data-estado="on">ligado</span>' : '<span class="cb-estado" data-estado="off">desligado</span>' ?><br>
+            <small class="muted">Só para lead que conversou nos últimos 7 dias e está sem mensagem há 24 h, que não pediu para parar; das <?php require_once __DIR__ . '/engenheiro_conselheiro.php'; [$ehI, $ehF] = eng_auto_horario(); ?><?= (int)$ehI ?>h às <?= (int)$ehF ?>h, até 10 por dia, texto curto sem preço, desconto, prazo, promessa ou link. Mensagem para cliente, design e regras sempre esperam você. Hoje: <?= (int)$engHoje['auto'] ?> automática(s), <?= (int)$engHoje['esperando'] ?> esperando você.</small></div>
+        <?= $botao('eng_auto', ['ligar' => $engAuto ? '0' : '1'], $engAuto ? 'Desligar' : 'Ligar', $engAuto ? 'btn btn-ghost btn-sm' : 'btn btn-sm') ?>
+    </div>
+    <form method="post" class="form-grid" style="margin-top:14px"><?= csrf_campo() ?><input type="hidden" name="acao" value="eng_site"><input type="hidden" name="aba" value="controles">
+        <h4 style="margin:0">Pedir um site ao engenheiro</h4>
+        <label>Empresa<select name="empresa_id" required><option value="">Escolha…</option><?php foreach ($empresasSite as $es): ?><option value="<?= (int)$es['id'] ?>"><?= e($es['nome']) ?></option><?php endforeach; ?></select></label>
+        <label>O que você quer no site (opcional)<textarea name="briefing" rows="3" maxlength="2000" placeholder="Ex.: visual escuro e elegante, destaque para o corte degradê, fotos grandes"></textarea></label>
+        <div><button class="btn btn-sm" type="submit">Pedir o site</button> <small class="muted">Ele monta pelo Padrão GDS e entrega como prévia: nada vai para o ar sem a sua aprovação.</small></div>
+    </form>
+</div>
 <div class="form-box largo">
     <h3>Histórico dos controles</h3>
     <?php if (!$hist): ?><p class="dica">Nenhum controle foi usado ainda.</p><?php else: ?>

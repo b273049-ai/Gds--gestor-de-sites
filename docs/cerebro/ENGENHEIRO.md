@@ -40,6 +40,10 @@ guardada só como hash. O corpo é JSON.
 | `relatar` | `id`, `branch`, `commit`, `resumo`, `testes{}`, `arquivos[]` | Pede o OK do dono. |
 | `publicado` | `id`, `evidencia` | Só se o dono autorizou (o registro confirma). |
 | `falhar` | `id`, `erro` | Devolve com espera (backoff). |
+| `situacao` | — | Retrato da plataforma para aconselhar: leads em conversa (sem telefone), clientes em risco, sites, alertas do Cérebro, piloto e aprovações pendentes. |
+| `dicas` | `dicas[]` (`tipo` mensagem\|design\|vendedora\|regra\|geral, `titulo`, `texto`, `prospect_id` ou `empresa_id`) | O **servidor** decide: mensagem segura para lead sai sozinha; o resto vira aprovação do dono. |
+| `site_dados` | `id` (tarefa `site` pega) | Contexto da empresa, briefing do dono, marcadores obrigatórios, regras técnicas e HTML atual. |
+| `site_entregar` | `id`, `html_b64`, `resumo` | Guarda o site como **versão** (não vai para o ar) e cria o cartão de aprovação com a prévia. |
 
 ## Instruções para o agendamento (cole no prompt da rotina)
 
@@ -60,7 +64,16 @@ guardada só como hash. O corpo é JSON.
 >    - chame `relatar` com o resultado real dos testes.
 >
 >    Se não conseguir corrigir com segurança, chame `falhar` explicando o motivo.
-> 4. Nunca publique sem `publicar_autorizado=true`. Nunca mexa em dados de produção, em preço ou em permissões.
+> 4. Tarefa `site` (o dono pediu um site): `pegar` → `site_dados` → monte o HTML completo seguindo a skill
+>    `padrao-gds` (identidade do ramo, mobile primeiro, os `{{MARCADORES}}` obrigatórios, sem script externo fora da
+>    lista) → `site_entregar` com o HTML em base64 e um resumo. Não use `relatar` nem branch para site.
+> 5. Conselheiro (toda rodada, no fim): chame `situacao`, analise e mande até 10 `dicas` úteis e concretas:
+>    - `mensagem` para lead (`prospect_id`) ou cliente (`empresa_id`): texto curto, humano, que identifica a marca,
+>      **sem preço, desconto, prazo, promessa ou link**; nunca finja ser pessoa;
+>    - `vendedora`: como a IA da vendedora deveria responder melhor (vira orientação depois do OK do dono);
+>    - `design` (com `empresa_id`): o que melhorar no site; `regra`/`geral`: o resto.
+>    Não repita dica que já está esperando o dono (`aprovacoes_esperando_o_dono`).
+> 6. Nunca publique sem `publicar_autorizado=true`. Nunca mexa em dados de produção, em preço ou em permissões.
 
 ## O que o dono precisa fazer uma vez
 
@@ -85,3 +98,15 @@ guardada só como hash. O corpo é JSON.
   estão mascarados e o logind ignora a tampa. Se a bateria acabar ou o PC for desligado no botão, ele não liga sozinho.
 - Cada execução começa num worktree do `main` (protótipo antigo). O prompt manda partir de
   `origin/claude/cerebro-topico1`. **Se o branch de trabalho mudar, atualize o PASSO 0 do prompt da tarefa agendada.**
+
+## Engenheiro conselheiro (decisão do dono, 2026-12-09)
+- **Quem responde os clientes na hora continua sendo a vendedora atual** (Gemini/Groq). Motivo: os termos do plano
+  Claude (Pro/Max) não permitem usá-lo como robô que atende terceiros; para isso só a API paga. E o agendamento roda
+  de hora em hora, só com o computador ligado.
+- O engenheiro **orienta**: lê o retrato (`situacao`), manda dicas (`dicas`) e faz sites (`site_*`).
+- **Executa sozinho só o que é seguro** (trava no servidor, `eng_envio_seguro`): mensagem para lead que conversou nos
+  últimos 7 dias, sem mensagem há 24 h, sem pedido para parar, das 8h às 20h, até 10 por dia, uma a cada 3 dias por
+  lead, texto até 400 caracteres sem preço, desconto, prazo, promessa ou link. O dono desliga em Cérebro → Controles.
+- Sempre com o OK do dono: mensagem para cliente, dica de design (vira tarefa do engenheiro), orientação da vendedora
+  (vira regra que a IA dela segue, abaixo das regras fixas de preço) e site novo (aprovar coloca no ar; o anterior
+  fica no histórico de versões do Estúdio IA).

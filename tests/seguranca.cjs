@@ -236,6 +236,39 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     exigir(semCsrf.status() === 419, 'Jarvis do admin sem CSRF respondeu ' + semCsrf.status());
     sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_seguir','jarvis_desfazer')");
   });
+  await teste('autorizacao', 'engenheiro conselheiro: API só com a chave, empresa não vê site do engenheiro nem versão de outra empresa, controles só do admin com CSRF', async () => {
+    const anon = await L.request.newContext({ baseURL: BASE, maxRedirects: 0 });
+    for (const acao of ['situacao', 'dicas', 'site_dados', 'site_entregar']) {
+      const r = await anon.post('/api/engenheiro.php', { data: JSON.stringify({ acao, dicas: [{ tipo: 'mensagem', prospect_id: 1, titulo: 'x', texto: 'y' }] }), headers: { 'Content-Type': 'application/json', 'X-GDS-Chave': 'chave-errada' } });
+      exigir(r.status() === 403, `API do engenheiro (${acao}) respondeu ${r.status()} com chave errada`);
+    }
+    // versão de site da Empresa B
+    const vB = +sql(`INSERT INTO site_versoes (empresa_id, html, origem, descricao) VALUES (${B.empresa_id}, '<!DOCTYPE html><html><body>SEGREDO_B_VERSAO {{CONTATO}}</body></html>', 'engenheiro', 'teste') RETURNING id`).split('\n')[0];
+    const ea = await sessao(A.email);
+    const pv = await (await ea.get(`/site/preview.php?empresa_id=${A.empresa_id}&modo=ia&versao_id=${vB}`)).text();
+    exigir(!pv.includes('SEGREDO_B_VERSAO'), 'Empresa A viu a versão do site da Empresa B pela prévia');
+    const pv2 = await ea.get(`/site/preview.php?empresa_id=${B.empresa_id}&modo=ia&versao_id=${vB}`);
+    exigir(!(await pv2.text()).includes('SEGREDO_B_VERSAO'), 'Empresa A abriu a prévia da Empresa B');
+    const es = await ea.get('/admin/engenheiro_site.php?v=' + vB, { maxRedirects: 0 });
+    exigir(es.status() !== 200 || !(await es.text()).includes('SEGREDO_B'), 'empresa abriu a tela de site do engenheiro do admin');
+    // controles: empresa, vendedor e admin sem CSRF não mudam nada
+    sql("DELETE FROM configuracoes WHERE chave='eng_auto_envio'"); const tarefasAntes = +sql("SELECT COUNT(*) FROM cerebro_tarefas WHERE tipo='site'");
+    const tA = await csrfDe(ea, '/empresa/index.php');
+    await ea.post('/admin/cerebro.php', { form: { csrf_token: tA, acao: 'eng_auto', ligar: '0', aba: 'controles' }, maxRedirects: 0 });
+    await ea.post('/admin/cerebro.php', { form: { csrf_token: tA, acao: 'eng_site', empresa_id: B.empresa_id, aba: 'controles' }, maxRedirects: 0 });
+    const v1 = await sessao(FIX.V1.email); const tv = await csrfDe(v1, '/vendedor/jarvis.php');
+    await v1.post('/admin/cerebro.php', { form: { csrf_token: tv, acao: 'eng_auto', ligar: '0', aba: 'controles' }, maxRedirects: 0 });
+    const ad = await sessao(FIX.admin.email);
+    await ad.post('/admin/cerebro.php', { form: { acao: 'eng_auto', ligar: '0', aba: 'controles' }, maxRedirects: 0 });
+    await ad.post('/admin/cerebro.php', { form: { acao: 'eng_site', empresa_id: A.empresa_id, aba: 'controles' }, maxRedirects: 0 });
+    exigir(sql("SELECT COALESCE((SELECT valor FROM configuracoes WHERE chave='eng_auto_envio'),'')") === '' && +sql("SELECT COUNT(*) FROM cerebro_tarefas WHERE tipo='site'") === tarefasAntes, 'alguém sem permissão ou sem CSRF mexeu nos controles do engenheiro');
+    // aprovar o site da B pelo Jarvis só como admin: empresa não aprova ação
+    sql(`INSERT INTO jarvis_acoes (chave, tipo, titulo, alvo_nome, mensagem, link, ref_id, resultado) VALUES ('eng:site:${vB}', 'eng_site', 'site B', 'B', 'x', 'engenheiro_site.php?v=${vB}', ${vB}, 'site:${B.empresa_id}:${vB}') ON CONFLICT (chave) DO NOTHING`);
+    const aid = sql(`SELECT id FROM jarvis_acoes WHERE chave='eng:site:${vB}'`);
+    await ea.post('/admin/jarvis.php', { form: { csrf_token: tA, acao: 'acao_aprovar', id: aid }, maxRedirects: 0 });
+    exigir(sql(`SELECT status FROM jarvis_acoes WHERE id=${aid}`) === 'aguardando' && !/SEGREDO_B_VERSAO/.test(sql(`SELECT COALESCE(html_gerado,'') FROM sites WHERE empresa_id=${B.empresa_id}`)), 'empresa aprovou a troca de site');
+    sql(`DELETE FROM jarvis_acoes WHERE id=${aid}`); sql(`DELETE FROM site_versoes WHERE id=${vB}`);
+  });
   await teste('autorizacao', 'caçada automática do Cérebro: só o admin liga, muda as buscas ou monta a caçada; sem CSRF não muda', async () => {
     const cfg = (k) => sql(`SELECT coalesce((SELECT valor FROM configuracoes WHERE chave='${k}'),'')`);
     sql("DELETE FROM configuracoes WHERE chave LIKE 'prosp_cacada_auto%'");

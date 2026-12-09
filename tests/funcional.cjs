@@ -1096,6 +1096,87 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     exigir((await api({ acao: 'listar' })).st === 403, 'chave revogada ainda funciona');
     sql("DELETE FROM cerebro_tarefas");
   });
+  await teste('engenheiro', 'conselheiro: retrato sem telefone, dicas com trava de envio seguro (só lead que conversou, sem preço, sem opt-out), aprovações viram orientação/tarefa e site entregue fica como prévia até o OK', async () => {
+    sql("DELETE FROM cerebro_tarefas"); sql("DELETE FROM jarvis_acoes WHERE tipo LIKE 'eng_%'"); sql("DELETE FROM prospects WHERE origem_id LIKE 'eng-%'");
+    sql("DELETE FROM configuracoes WHERE chave IN ('cerebro_pausado','cerebro_emergencia','eng_auto_envio')");
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('wa_api_tipo','ponte'),('wa_api_chave','chave-ponte-teste'),('wa_plataforma_ativo','1'),('eng_auto_horario','0-24') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor");
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/cerebro.php?aba=controles');
+    await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'eng_chave', aba: 'controles' } });
+    const chave = (await (await ad.get('/admin/cerebro.php?aba=controles')).text()).match(/X-GDS-Chave<\/code>: <code[^>]*>([0-9a-f]{48})</)[1];
+    const api = async (corpo) => { const r = await ad.post('/api/engenheiro.php', { data: JSON.stringify(corpo), headers: { 'X-GDS-Chave': chave, 'Content-Type': 'application/json' } }); return { st: r.status(), j: await r.json() }; };
+    const lead = (o, nome, tel, extra = '') => +sql(`INSERT INTO prospects (origem_id, nome, whatsapp, status, passo${extra ? ', optout_em' : ''}) VALUES ('${o}', '${nome}', '${tel}', 'contatado', 1${extra ? ', NOW()' : ''}) RETURNING id`).split('\n')[0];
+    const L1 = lead('eng-1', 'Barbearia Conversa', '5511990001111'), L2 = lead('eng-2', 'Pet Parou', '5511990002222', 'optout'), L3 = lead('eng-3', 'Clínica Recente', '5511990003333');
+    for (const [id, dIn, dOut] of [[L1, '2 days', '30 hours'], [L2, '2 days', '30 hours'], [L3, '1 day', '2 hours']])
+      sql(`INSERT INTO prospect_conversa (prospect_id, direcao, autor, texto, criado_em) VALUES (${id}, 'in', 'lead', 'Quanto fica?', NOW() - interval '${dIn}'), (${id}, 'out', 'ia', 'Te mando já', NOW() - interval '${dOut}')`);
+    // 1) retrato: tem os leads em conversa e não leva telefone
+    let r = await api({ acao: 'situacao' });
+    const txt = JSON.stringify(r.j);
+    exigir(r.st === 200 && r.j.situacao.leads_em_conversa.some(l => l.id === L1) && !r.j.situacao.leads_em_conversa.some(l => l.id === L2), 'retrato sem os leads certos: ' + txt.slice(0, 200));
+    exigir(!/5511990001111|5511990003333/.test(txt), 'o retrato vazou telefone');
+    // 2) dicas: o servidor decide o que sai sozinho
+    const antesFila = +sql("SELECT COUNT(*) FROM whatsapp_mensagens WHERE ref_tipo='prospect'");
+    r = await api({ acao: 'dicas', dicas: [
+      { tipo: 'mensagem', prospect_id: L1, titulo: 'Retomar conversa', texto: 'Oi! Conseguiu ver a prévia do site? Se quiser, ajusto alguma coisa para você.', telefone: '5599999999999' },
+      { tipo: 'mensagem', prospect_id: L2, titulo: 'Insistir', texto: 'Oi, tudo bem? Posso te mostrar a prévia?' },
+      { tipo: 'mensagem', prospect_id: L3, titulo: 'Oferta', texto: 'Hoje sai por R$ 99 com 50% de desconto!' },
+      { tipo: 'mensagem', empresa_id: A.empresa_id, titulo: 'Ajudar cliente', texto: 'Oi! Vi que seu site teve poucas visitas, posso te ajudar?' },
+      { tipo: 'vendedora', titulo: 'Responder preço com pergunta', texto: 'Quando o lead perguntar preço, pergunte antes quantos clientes ele atende por semana.' },
+      { tipo: 'design', empresa_id: A.empresa_id, titulo: 'Topo sem foto', texto: 'O topo do site da Empresa A está sem foto: colocar uma foto real do salão.' },
+      { tipo: 'invalido', titulo: 'x', texto: 'y' } ] });
+    exigir(r.j.ok && r.j.automaticas === 1 && r.j.para_aprovar === 5 && r.j.ignoradas === 1, 'contagem das dicas errada: ' + JSON.stringify(r.j));
+    exigir(+sql("SELECT COUNT(*) FROM whatsapp_mensagens WHERE ref_tipo='prospect'") === antesFila + 1 && sql(`SELECT telefone FROM whatsapp_mensagens WHERE ref_tipo='prospect' ORDER BY id DESC LIMIT 1`) === '5511990001111', 'a mensagem segura não foi para a fila do lead certo (ou usou o telefone mandado pelo engenheiro)');
+    exigir(/pediu para parar/.test(sql(`SELECT resultado FROM jarvis_acoes WHERE ref_id=${L2} AND tipo='eng_msg'`)) && /24 h|preço/.test(sql(`SELECT resultado FROM jarvis_acoes WHERE ref_id=${L3} AND tipo='eng_msg'`)), 'motivo da trava não registrado');
+    // repetir a mesma dica para o L1 no dia não duplica; outra mensagem nos próximos 3 dias espera aprovação
+    r = await api({ acao: 'dicas', dicas: [{ tipo: 'mensagem', prospect_id: L1, titulo: 'De novo', texto: 'Oi! Passando para saber se ficou alguma dúvida.' }] });
+    exigir(r.j.automaticas === 0 && r.j.para_aprovar === 1, 'mandou duas automáticas para o mesmo lead: ' + JSON.stringify(r.j));
+    // 3) aprovações
+    let h = await (await ad.get('/admin/jarvis.php?aba=aprovacoes')).text();
+    exigir(!ERRO_PHP.test(h) && /Mensagem sugerida pelo engenheiro/.test(h) && /Não saiu sozinha: lead pediu para parar/.test(h) && /Dica do engenheiro/.test(h), 'aprovações do engenheiro não aparecem');
+    const tj = await csrfDe(ad, '/admin/jarvis.php?aba=aprovacoes');
+    const idDe = (w) => sql(`SELECT id FROM jarvis_acoes WHERE ${w} LIMIT 1`);
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: tj, acao: 'acao_aprovar', id: idDe("tipo='eng_dica' AND titulo LIKE '%Vendedora%'") } });
+    const orient = phpCerebro(`require "includes/prospeccao_vendedor.php"; echo prosp_orientacoes_aprovadas();`);
+    exigir(/quantos clientes ele atende/.test(orient) && /preço, desconto e prazo nunca mudam/.test(orient), 'dica da vendedora aprovada não virou orientação: ' + orient);
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: tj, acao: 'acao_aprovar', id: idDe("tipo='eng_dica' AND titulo LIKE '%Design%'") } });
+    exigir(+sql("SELECT COUNT(*) FROM cerebro_tarefas WHERE destino='engenheiro' AND tipo='design' AND titulo='Topo sem foto'") === 1, 'dica de design aprovada não virou tarefa do engenheiro');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: tj, acao: 'acao_aprovar', id: idDe(`tipo='eng_msg' AND ref_id=${L2}`) } });
+    exigir(sql(`SELECT status FROM jarvis_acoes WHERE tipo='eng_msg' AND ref_id=${L2}`) === 'erro' && +sql("SELECT COUNT(*) FROM whatsapp_mensagens WHERE telefone='5511990002222'") === 0, 'aprovou e mandou para quem pediu para parar');
+    // desligar o automático: até a mensagem segura passa a esperar
+    await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'eng_auto', ligar: '0', aba: 'controles' } });
+    sql(`UPDATE prospect_conversa SET criado_em = criado_em - interval '4 days' WHERE prospect_id=${L1}`); sql(`UPDATE jarvis_acoes SET decidido_em = NOW() - interval '4 days' WHERE ref_id=${L1}`);
+    sql(`INSERT INTO prospect_conversa (prospect_id, direcao, autor, texto, criado_em) VALUES (${L1}, 'in', 'lead', 'Oi', NOW() - interval '2 days')`);
+    r = await api({ acao: 'dicas', dicas: [{ tipo: 'mensagem', prospect_id: L1, titulo: 'Com automático desligado', texto: 'Oi! Ficou alguma dúvida sobre o site?' }] });
+    exigir(r.j.automaticas === 0 && r.j.para_aprovar === 1, 'com o automático desligado ainda mandou sozinho');
+    // 4) site pelo engenheiro
+    const htmlAntes = sql(`SELECT COALESCE(md5(html_gerado),'') FROM sites WHERE empresa_id=${A.empresa_id}`);
+    await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'eng_site', empresa_id: A.empresa_id, briefing: 'Visual escuro <b>elegante</b>', aba: 'controles' } });
+    const sid = +sql("SELECT id FROM cerebro_tarefas WHERE tipo='site' AND destino='engenheiro'");
+    exigir(sid > 0, 'pedido de site não virou tarefa');
+    r = await api({ acao: 'listar' }); exigir(r.j.tarefas.some(x => x.id === sid && x.tipo === 'site' && x.dados.briefing === 'Visual escuro elegante'), 'tarefa de site não chegou ao engenheiro');
+    exigir((await api({ acao: 'site_dados', id: sid })).st === 409, 'entregou dados sem pegar a tarefa');
+    await api({ acao: 'pegar', id: sid });
+    r = await api({ acao: 'site_dados', id: sid });
+    exigir(r.j.ok && r.j.site.marcadores_obrigatorios.includes('{{CONTATO}}') && r.j.site.marcadores_obrigatorios.includes('{{AGENDAMENTO}}') && /Empresa A/.test(r.j.site.contexto), 'dados do site incompletos: ' + JSON.stringify(r.j).slice(0, 300));
+    const b64 = (x) => Buffer.from(x).toString('base64');
+    exigir((await api({ acao: 'site_entregar', id: sid, html_b64: b64('<p>sem documento</p>') })).st === 400, 'aceitou HTML incompleto');
+    const html = '<!DOCTYPE html><html lang="pt-BR"><head><title>A</title></head><body><header><h1>SITE_DO_ENGENHEIRO_OK</h1></header><section>{{AGENDAMENTO}}</section><section>{{CONTATO}}</section><script src="https://malicioso.exemplo/x.js"></script></body></html>';
+    r = await api({ acao: 'site_entregar', id: sid, html_b64: b64(html), resumo: 'Topo escuro e agenda em destaque' });
+    exigir(r.j.ok && r.j.versao_id > 0, 'entrega do site falhou: ' + JSON.stringify(r.j));
+    exigir(sql(`SELECT COALESCE(md5(html_gerado),'') FROM sites WHERE empresa_id=${A.empresa_id}`) === htmlAntes, 'o site foi para o ar sem a aprovação do dono');
+    exigir(!/malicioso/.test(sql(`SELECT html FROM site_versoes WHERE id=${r.j.versao_id}`)), 'script externo passou');
+    exigir(sql(`SELECT estado FROM cerebro_tarefas WHERE id=${sid}`) === 'concluida', 'tarefa de site não concluiu');
+    h = await (await ad.get('/admin/engenheiro_site.php?v=' + r.j.versao_id)).text();
+    exigir(!ERRO_PHP.test(h) && /Site novo para Empresa A/.test(h) && /sandbox="allow-scripts allow-forms"/.test(h) && !/allow-same-origin/.test(h), 'tela de prévia do site do engenheiro');
+    const pv = await (await ad.get(`/site/preview.php?empresa_id=${A.empresa_id}&modo=ia&versao_id=${r.j.versao_id}`)).text();
+    exigir(/SITE_DO_ENGENHEIRO_OK/.test(pv) && !ERRO_PHP.test(pv), 'a prévia da versão não mostrou o site novo');
+    h = await (await ad.get('/admin/jarvis.php?aba=aprovacoes')).text();
+    exigir(/Aprovar e colocar no ar/.test(h) && /engenheiro_site\.php\?v=/.test(h), 'cartão do site sem botão ou link da prévia');
+    await ad.post('/admin/jarvis.php', { form: { csrf_token: tj, acao: 'acao_aprovar', id: idDe("tipo='eng_site'") } });
+    exigir(/SITE_DO_ENGENHEIRO_OK/.test(sql(`SELECT html_gerado FROM sites WHERE empresa_id=${A.empresa_id}`)), 'aprovar não colocou o site no ar');
+    h = await (await ad.get('/admin/cerebro.php?aba=controles')).text();
+    exigir(!ERRO_PHP.test(h) && /Engenheiro conselheiro/.test(h) && /Pedir o site/.test(h), 'controles do conselheiro não aparecem');
+    sql("DELETE FROM configuracoes WHERE chave IN ('wa_api_tipo','wa_api_chave','wa_plataforma_ativo','eng_auto_horario','eng_auto_envio','engenheiro_chave_hash')"); sql("DELETE FROM cerebro_conhecimento WHERE chave LIKE 'vendedora:%'"); sql("DELETE FROM cerebro_tarefas");
+  });
   console.log('== Prévia e Estúdio IA ==');
   const br = await L.chromium.launch();
   const login = async (ctx, email) => { const pg = await ctx.newPage(); await pg.goto(BASE + '/login.php'); await pg.fill('input[name=email]', email); await pg.fill('input[name=senha]', FIX.senha); await Promise.all([pg.waitForNavigation(), pg.click('button[type=submit]')]); return pg; };

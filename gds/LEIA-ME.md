@@ -1316,3 +1316,20 @@ a IA só decide onde eles ficam. No Estúdio IA, "Cor dos botões" troca a cor d
 - "Montar a caçada de hoje agora" roda na hora, sem esperar as 5h.
 - Lembrete: o WhatsApp não tem um limite "seguro" para contato frio. Volume alto aumenta o risco de perder o número; use um número só para prospecção.
 
+## Engenheiro conselheiro (Cérebro → Controles)
+- O Claude Code do seu computador (o "engenheiro", de hora em hora, com o PC ligado) agora também **aconselha**:
+  lê o retrato da plataforma (leads em conversa, clientes em risco, sites, alertas) e manda dicas.
+- **Mensagens seguras saem sozinhas** (dá para desligar): só para lead que já conversou nos últimos 7 dias, está sem
+  mensagem há 24 h e não pediu para parar; das 8h às 20h; até 10 por dia; uma a cada 3 dias por lead; texto curto
+  sem preço, desconto, prazo, promessa ou link. O resto aparece em **Jarvis → Aprovações** com o motivo.
+- **Dicas para aprovar:**
+  - mensagem para cliente;
+  - **design**: vira tarefa do engenheiro, que corrige e pede o seu OK para publicar;
+  - **vendedora**: vira orientação que a IA da vendedora segue nas próximas respostas, sem mudar preço nem desconto;
+  - dicas gerais: vão para a memória do Cérebro.
+- **Site feito pelo engenheiro:** em Cérebro → Controles → "Pedir um site ao engenheiro", escolha a empresa e diga o
+  que quer. Ele monta pelo Padrão GDS e entrega como prévia (celular e computador lado a lado). "Aprovar e colocar no
+  ar" troca o site; o anterior fica no histórico de versões do Estúdio IA.
+- Quem responde os clientes na hora continua sendo a vendedora (IA gratuita). Usar o Claude do seu plano como robô de
+  atendimento não é permitido pelos termos dele; para isso seria a API paga.
+
