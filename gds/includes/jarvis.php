@@ -440,7 +440,7 @@ function jarvis_cmd_roteiro($m, $orig) {
     if (!$r['ok']) return ['texto' => $r['erro']];
     $txt = jarvis_roteiro_texto(['tema' => $tema, 'formato' => $formato, 'duracao' => $formato === 'reels' ? '30-60' : null, 'conteudo' => $r['pacote']]);
     return ['texto' => jarvis_frase('ok') . ' Roteiro #' . $r['id'] . ' pronto (' . ($r['fonte'] === 'ia' ? 'com IA' : 'por modelo, sem IA') . "). Aprove na aba Roteiros para entrar no plano de marketing.\n\n" . $txt,
-        'fonte' => $r['fonte'], 'cartoes' => [['titulo' => 'Roteiro #' . $r['id'], 'itens' => [['texto' => 'Abrir para aprovar, recusar ou melhorar', 'link' => 'jarvis.php?aba=roteiros#r' . $r['id']]]]],
+        'fonte' => $r['fonte'], 'cartoes' => [['titulo' => 'Roteiro #' . $r['id'], 'itens' => array_merge($formato !== 'carrossel' ? [['texto' => 'Gravar com o teleprompter', 'link' => 'teleprompter.php?id=' . $r['id']]] : [], [['texto' => 'Abrir para aprovar, recusar ou melhorar', 'link' => 'jarvis.php?aba=roteiros#r' . $r['id']]])]],
         'falar' => jarvis_frase('ok') . ' O roteiro está pronto. O primeiro gancho é: ' . ($r['pacote']['ganchos'][0] ?? '')];
 }
 

@@ -236,6 +236,28 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     exigir(semCsrf.status() === 419, 'Jarvis do admin sem CSRF respondeu ' + semCsrf.status());
     sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_seguir','jarvis_desfazer')");
   });
+  await teste('autorizacao', 'teleprompter dos roteiros: só o admin abre e ajusta o texto; sem CSRF não grava; texto ajustado sai escapado', async () => {
+    const rid = sql(`INSERT INTO jarvis_roteiros (tema, formato, conteudo) VALUES ('Tema seg', 'reels', '{"cenas":[{"tempo":"0-3s","fala":"Fala original"}]}') RETURNING id`).split('\n')[0];
+    const texto = () => sql(`SELECT coalesce(conteudo::json->>'teleprompter','') FROM jarvis_roteiros WHERE id=${rid}`);
+    const anon = await L.request.newContext({ baseURL: BASE, maxRedirects: 0 });
+    let r = await anon.get('/admin/teleprompter.php?id=' + rid); exigir([302, 401].includes(r.status()), 'sem sessão abriu o teleprompter: ' + r.status());
+    await anon.post('/admin/teleprompter.php', { form: { acao: 'salvar_texto', id: rid, texto: 'invasor' } });
+    const ea = await sessao(A.email); const tA = await csrfDe(ea, '/empresa/index.php');
+    r = await ea.get('/admin/teleprompter.php?id=' + rid, { maxRedirects: 0 }); const te = await r.text();
+    exigir([302, 401, 403].includes(r.status()) && !te.includes('Fala original'), 'empresa abriu o teleprompter: ' + r.status());
+    await ea.post('/admin/teleprompter.php', { form: { csrf_token: tA, acao: 'salvar_texto', id: rid, texto: 'empresa' }, maxRedirects: 0 });
+    const v1 = await sessao(FIX.V1.email); const tv = await csrfDe(v1, '/vendedor/jarvis.php');
+    await v1.post('/admin/teleprompter.php', { form: { csrf_token: tv, acao: 'salvar_texto', id: rid, texto: 'vendedor' }, maxRedirects: 0 });
+    const ad = await sessao(FIX.admin.email);
+    r = await ad.post('/admin/teleprompter.php', { form: { acao: 'salvar_texto', id: rid, texto: 'sem csrf' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+    exigir(r.status() === 419, 'admin sem CSRF respondeu ' + r.status());
+    exigir(texto() === '', 'alguém sem permissão gravou o texto: ' + texto());
+    const t = await csrfDe(ad, '/admin/teleprompter.php?id=' + rid);
+    r = await ad.post('/admin/teleprompter.php', { form: { csrf_token: t, acao: 'salvar_texto', id: rid, texto: 'Oi </script><script>window.__xss=9</script> fim' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+    const h = await (await ad.get('/admin/teleprompter.php?id=' + rid)).text();
+    exigir(!/<\/script><script>window.__xss/.test(h), 'texto ajustado saiu sem escapar no HTML');
+    sql(`DELETE FROM jarvis_roteiros WHERE id=${rid}`);
+  });
   await teste('autorizacao', 'Cérebro: só o admin abre e muda; sem CSRF não muda; empresa e vendedor não desfazem nem mexem no teto de IA', async () => {
     const cfg = (k) => sql(`SELECT coalesce((SELECT valor FROM configuracoes WHERE chave='${k}'),'')`);
     sql("DELETE FROM configuracoes WHERE chave IN ('ia_teto_mensal','prosp_ab_vencedora')");

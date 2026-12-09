@@ -1,0 +1,98 @@
+/* ============================================================
+   TELEPROMPTER (admin/teleprompter.php) — tela de leitura para gravar.
+   Fundo preto puro (menos reflexo e bateria), texto grande e claro, linha de leitura perto da câmera.
+   ============================================================ */
+body.tp { --tp-fonte: 44px; --tp-guia: 30vh; --tp-largura: 100%; height: 100vh; height: 100dvh; overflow: hidden; background: #000; display: flex; flex-direction: column; }
+.tp-topo { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 14px; padding-top: max(8px, env(safe-area-inset-top)); border-bottom: 1px solid var(--linha); background: rgba(4, 7, 14, .9); z-index: 5; }
+.tp-voltar { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 10px 0 4px; border-radius: 10px; color: var(--text-dim); font-size: 14px; }
+.tp-voltar svg { transform: rotate(90deg); }
+.tp-voltar:hover { color: var(--text); background: rgba(120, 160, 255, .08); }
+.tp-titulo { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.25; }
+.tp-titulo h1 { font-size: 14px; font-weight: 650; margin: 0; letter-spacing: 0; }
+.tp-titulo span { font-size: 12.5px; color: var(--text-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tp-topo-acoes { display: flex; gap: 6px; }
+
+.tp-bt { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; padding: 0 12px; border-radius: 12px;
+    border: 1px solid var(--linha-forte); background: rgba(120, 160, 255, .05); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+    transition: background .15s, border-color .15s, transform .1s; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.tp-bt:hover { background: rgba(120, 160, 255, .12); border-color: rgba(110, 160, 255, .4); }
+.tp-bt:active { transform: scale(.96); }
+.tp-bt:disabled { opacity: .45; cursor: not-allowed; }
+
+/* ---------- palco ---------- */
+.tp-palco { position: relative; flex: 1; overflow: hidden; cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: none; }
+.tp-camera { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); z-index: 0; }
+.tp-palco.com-camera::after { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+    background: linear-gradient(180deg, rgba(0, 0, 0, .78) 0%, rgba(0, 0, 0, .55) 55%, rgba(0, 0, 0, .2) 100%); }
+.tp-guia { position: absolute; left: 0; right: 0; top: var(--tp-guia); z-index: 3; height: calc(var(--tp-fonte) * 1.4); transform: translateY(-15%); pointer-events: none;
+    border-top: 1px solid rgba(159, 208, 255, .28); border-bottom: 1px solid rgba(159, 208, 255, .28); background: rgba(61, 116, 255, .07); }
+.tp-guia::before { content: ''; position: absolute; left: 6px; top: 50%; border: 9px solid transparent; border-left: 12px solid var(--gelo); transform: translateY(-50%); }
+.tp-rolo { position: absolute; inset: 0; z-index: 2; overflow: hidden; }
+.tp-texto { width: min(var(--tp-largura), 1100px); margin: 0 auto; padding: var(--tp-guia) max(28px, 5vw) 80vh; will-change: transform;
+    font-size: var(--tp-fonte); line-height: 1.4; font-weight: 600; letter-spacing: -.005em; color: #f4f7fc; text-wrap: pretty; }
+.tp-palco.espelho .tp-rolo { transform: scaleX(-1); }
+.tp-texto p { margin: 0 0 .9em; }
+.tp-marca { margin: 1.3em 0 .45em; font-size: max(13px, calc(var(--tp-fonte) * .36)); font-weight: 500; line-height: 1.35; color: var(--gelo); opacity: .75; letter-spacing: 0; }
+.tp-marca:first-child { margin-top: 0; }
+.sem-marcas .tp-marca { display: none; }
+.tp-lacuna { color: #ffd98f; background: rgba(233, 180, 76, .14); border-radius: .2em; padding: 0 .15em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.tp-fim { margin-top: 1.4em; font-size: calc(var(--tp-fonte) * .5); color: var(--text-mute); font-weight: 500; }
+.tp-vazio { font-size: 18px; color: var(--text-dim); font-weight: 400; }
+.com-camera .tp-texto { text-shadow: 0 2px 10px rgba(0, 0, 0, .9); }
+
+.tp-contagem { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; font-size: min(38vw, 260px); font-weight: 700; color: #fff;
+    background: rgba(0, 0, 0, .45); text-shadow: 0 0 40px rgba(61, 116, 255, .8); pointer-events: none; }
+.tp-rec { position: absolute; top: 12px; right: 14px; z-index: 6; display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
+    background: rgba(0, 0, 0, .6); color: #fff; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tp-rec i { width: 10px; height: 10px; border-radius: 50%; background: #ff4d4d; animation: tp-pisca 1s steps(2, start) infinite; }
+@keyframes tp-pisca { to { visibility: hidden; } }
+
+/* ---------- barra de controles ---------- */
+.tp-barra { position: relative; z-index: 5; background: rgba(6, 10, 19, .94); border-top: 1px solid var(--linha); padding: 0 12px; padding-bottom: max(10px, env(safe-area-inset-bottom));
+    transition: transform .25s var(--ease), opacity .25s; }
+body.rodando.barra-oculta .tp-barra { transform: translateY(100%); opacity: 0; }
+body.rodando.barra-oculta .tp-topo { display: none; }
+.tp-progresso { height: 3px; margin: 0 -12px 10px; background: rgba(140, 170, 230, .12); }
+.tp-progresso > div { height: 100%; width: 0; background: linear-gradient(90deg, var(--azul), var(--gelo)); }
+.tp-controles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tp-play { min-width: 56px; min-height: 52px; border-radius: 16px; color: #fff; background: linear-gradient(180deg, #3a6cf0, #2a5be0); border-color: rgba(150, 190, 255, .3); box-shadow: 0 8px 24px -10px rgba(47, 98, 232, .9); }
+.tp-play:hover { background: linear-gradient(180deg, #4276f5, #2f62e8); }
+.tp-i-pausa, body.rodando .tp-i-play { display: none; }
+body.rodando .tp-i-pausa { display: block; }
+.tp-grupo { display: inline-flex; align-items: center; gap: 4px; padding: 0 4px; border-radius: 14px; border: 1px solid var(--linha); }
+.tp-grupo .tp-bt { border-color: transparent; background: none; font-size: 18px; min-width: 40px; }
+.tp-grupo small { font-size: 11.5px; color: var(--text-mute); margin-right: 2px; }
+.tp-valor { min-width: 34px; text-align: center; font-weight: 650; font-variant-numeric: tabular-nums; }
+.tp-tempo { font-size: 13px; color: var(--text-mute); font-variant-numeric: tabular-nums; margin-left: auto; }
+.tp-mais { position: relative; }
+.tp-mais > summary { list-style: none; }
+.tp-mais > summary::-webkit-details-marker { display: none; }
+.tp-mais-caixa { position: absolute; right: 0; bottom: calc(100% + 10px); width: min(340px, calc(100vw - 24px)); padding: 14px; border-radius: 16px; display: grid; gap: 10px;
+    background: rgba(9, 14, 25, .98); border: 1px solid var(--linha-forte); box-shadow: var(--shadow); }
+.tp-op { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--text); min-height: 32px; }
+.tp-op select { margin-left: auto; width: auto; max-width: 60%; }
+.tp-op input[type=checkbox] { width: 20px; height: 20px; }
+.tp-dica { font-size: 12.5px; color: var(--text-mute); line-height: 1.45; margin: 0; }
+.tp-dica code { color: var(--gelo); }
+.tp-cam svg { color: var(--gelo); }
+.tp-gravar { color: #fff; border-color: rgba(255, 90, 90, .5); background: rgba(255, 77, 77, .12); }
+.tp-gravar i { width: 14px; height: 14px; border-radius: 50%; background: #ff4d4d; }
+.tp-gravar.gravando i { border-radius: 3px; }
+.tp-aviso { margin: 8px 0 0; font-size: 13px; color: #ffd98f; }
+
+.tp-dialogo { width: min(680px, calc(100vw - 24px)); padding: 18px; }
+.tp-dialogo[open] { display: grid; gap: 12px; }
+.tp-dialogo textarea { width: 100%; min-height: 40vh; font-size: 15px; line-height: 1.55; resize: vertical; }
+.tp-dialogo video { width: 100%; max-height: 60vh; border-radius: 12px; background: #000; }
+.tp-dialogo .dialogo-rodape { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+@media (max-width: 700px) {
+    body.tp { --tp-fonte: 34px; }
+    .tp-topo-acoes .tp-bt span, .tp-mais > summary span { display: none; }
+    .tp-controles { gap: 6px; }
+    .tp-grupo small { display: none; }
+    .tp-tempo { order: 10; width: 100%; margin: 0; text-align: center; }
+    .tp-cam span { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .tp-barra { transition: none; } .tp-rec i { animation: none; } }
+.tp-cam.indisponivel { opacity: .55; }

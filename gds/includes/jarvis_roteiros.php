@@ -205,7 +205,7 @@ function jarvis_roteiro_texto($r) {
     $c = is_array($r['conteudo'] ?? null) ? $r['conteudo'] : (json_decode((string)($r['conteudo'] ?? ''), true) ?: []);
     $l = ['🎬 ' . (JARVIS_FORMATOS[$r['formato']] ?? '') . (!empty($r['duracao']) ? ' · ' . (JARVIS_DURACOES[$r['duracao']] ?? '') : '') . ' — ' . $r['tema'], '', 'GANCHOS:'];
     foreach ((array)($c['ganchos'] ?? []) as $i => $g) $l[] = ($i + 1) . '. ' . $g;
-    if (!empty($c['cenas'])) { $l[] = ''; $l[] = 'CENAS:'; foreach ($c['cenas'] as $x) $l[] = "[{$x['tempo']}] {$x['fala']}" . ($x['texto_tela'] ? " | tela: {$x['texto_tela']}" : '') . ($x['visual'] ? " | mostrar: {$x['visual']}" : ''); }
+    if (!empty($c['cenas'])) { $l[] = ''; $l[] = 'CENAS:'; foreach ($c['cenas'] as $x) $l[] = '[' . ($x['tempo'] ?? '') . '] ' . ($x['fala'] ?? '') . (!empty($x['texto_tela']) ? " | tela: {$x['texto_tela']}" : '') . (!empty($x['visual']) ? " | mostrar: {$x['visual']}" : ''); }
     if (!empty($c['slides'])) { $l[] = ''; $l[] = 'SLIDES:'; foreach ($c['slides'] as $i => $x) $l[] = ($i + 1) . '. ' . $x; }
     if (!empty($c['stories'])) { $l[] = ''; $l[] = 'STORIES:'; foreach ($c['stories'] as $i => $x) $l[] = ($i + 1) . '. ' . $x['texto'] . ($x['adesivo'] !== 'nenhum' ? ' [' . $x['adesivo'] . (!empty($x['opcoes']) ? ': ' . implode(' / ', $x['opcoes']) : '') . ']' : ''); }
     if (!empty($c['capitulos'])) { $l[] = ''; $l[] = 'CAPÍTULOS:'; foreach ($c['capitulos'] as $x) $l[] = "{$x['tempo']} {$x['titulo']} — {$x['roteiro']}"; }
@@ -214,4 +214,47 @@ function jarvis_roteiro_texto($r) {
     $l[] = ''; $l[] = 'LEGENDA:'; $l[] = $c['legenda'] ?? ''; $l[] = implode(' ', (array)($c['hashtags'] ?? []));
     if (!empty($c['observacao'])) { $l[] = ''; $l[] = 'ℹ️ ' . $c['observacao']; }
     return implode("\n", $l);
+}
+
+// ---------- Teleprompter ----------
+// Texto de leitura do roteiro: só o que se FALA, na ordem. Linhas que começam com "##" são marcações
+// (tempo, o que mostrar) que o teleprompter mostra pequenas e não fazem parte da fala.
+// O dono pode ajustar o texto; a versão ajustada fica em conteudo['teleprompter'].
+function jarvis_roteiro_teleprompter_padrao($r) {
+    $c = is_array($r['conteudo'] ?? null) ? $r['conteudo'] : (json_decode((string)($r['conteudo'] ?? ''), true) ?: []);
+    $b = [];
+    $limpa = fn($t) => trim(preg_replace('/\s+/u', ' ', (string)$t));
+    $marca = function (array $partes) use ($limpa) { $p = array_values(array_filter(array_map($limpa, $partes), 'strlen')); return $p ? '## ' . implode(' · ', $p) : ''; };
+    if (!empty($c['cenas'])) foreach ($c['cenas'] as $x) {
+        $b[] = $marca([$x['tempo'] ?? '', !empty($x['visual']) ? 'Mostrar: ' . $x['visual'] : '', !empty($x['texto_tela']) ? 'Na tela: ' . $x['texto_tela'] : '']);
+        $b[] = $limpa($x['fala'] ?? '');
+    }
+    elseif (!empty($c['capitulos'])) foreach ($c['capitulos'] as $x) { $b[] = $marca([$x['tempo'] ?? '', $x['titulo'] ?? '']); $b[] = $limpa($x['roteiro'] ?? ''); }
+    elseif (!empty($c['stories'])) foreach ($c['stories'] as $i => $x) {
+        $ad = ($x['adesivo'] ?? 'nenhum') !== 'nenhum' ? 'Adesivo: ' . $x['adesivo'] . (!empty($x['opcoes']) ? ' (' . implode(' / ', (array)$x['opcoes']) . ')' : '') : '';
+        $b[] = $marca(['Story ' . ($i + 1), $ad]); $b[] = $limpa($x['texto'] ?? '');
+    }
+    elseif (!empty($c['slides'])) foreach ($c['slides'] as $i => $x) { $b[] = $marca(['Slide ' . ($i + 1)]); $b[] = $limpa($x); }
+    if (!array_filter($b, fn($x) => $x !== '' && !str_starts_with($x, '##'))) { // sem cenas: lê os ganchos e a chamada final
+        $b = [];
+        foreach ((array)($c['ganchos'] ?? []) as $i => $g) { $b[] = $marca(['Gancho ' . ($i + 1)]); $b[] = $limpa($g); }
+        if (!empty($c['cta'])) { $b[] = $marca(['Chamada final']); $b[] = $limpa($c['cta']); }
+    }
+    return implode("\n\n", array_values(array_filter($b, 'strlen')));
+}
+function jarvis_roteiro_teleprompter($r) {
+    $c = json_decode((string)($r['conteudo'] ?? ''), true) ?: [];
+    $t = trim((string)($c['teleprompter'] ?? ''));
+    return ['texto' => $t !== '' ? $t : jarvis_roteiro_teleprompter_padrao($r), 'ajustado' => $t !== ''];
+}
+// $texto vazio = volta ao texto do roteiro
+function jarvis_roteiro_teleprompter_salvar($id, $texto) {
+    global $pdo;
+    $r = jarvis_roteiro($id);
+    if (!$r) return ['ok' => false, 'erro' => 'Roteiro não encontrado.'];
+    $texto = mb_substr(str_replace("\r", '', trim(strip_tags((string)$texto))), 0, 20000);
+    $c = json_decode((string)$r['conteudo'], true) ?: [];
+    if ($texto === '') unset($c['teleprompter']); else $c['teleprompter'] = $texto;
+    $pdo->prepare("UPDATE jarvis_roteiros SET conteudo=?, atualizado_em=NOW() WHERE id=?")->execute([json_encode($c, JSON_UNESCAPED_UNICODE), (int)$id]);
+    return ['ok' => true, 'texto' => $texto !== '' ? $texto : jarvis_roteiro_teleprompter_padrao($r), 'ajustado' => $texto !== ''];
 }
