@@ -75,3 +75,13 @@ guardada só como hash. O corpo é JSON.
   branch que não comece com `engenheiro/`, porque push em `main`, `master` ou no branch de trabalho publica sozinho.
 - Testes: `tests/ambiente/subir.sh` (sem root usa `~/.cache/gds-teste`) e
   `NODE_PATH=$HOME/.cache/gds-teste/pw/node_modules node tests/seguranca.cjs` / `tests/funcional.cjs`.
+
+## Computador sempre pronto (2026-12-09)
+- O Remote Control roda como serviço do usuário: `~/.config/systemd/user/gds-claude-rc.service`
+  (`claude rc --spawn worktree --permission-mode auto`, na pasta `gds-repo`). Ele sobe no boot sem login (linger
+  ligado) e volta 30 s depois de qualquer queda. Ambiente: `env_01MmtcPFtNmvrbzJ2RZ8e5Ta`, que não muda ao reiniciar.
+- Comandos: `systemctl --user status|restart|stop gds-claude-rc` · log: `journalctl --user -u gds-claude-rc`.
+- Energia: o XFCE nunca suspende por inatividade e com a tampa fechada só apaga a tela; `sleep/suspend/hibernate`
+  estão mascarados e o logind ignora a tampa. Se a bateria acabar ou o PC for desligado no botão, ele não liga sozinho.
+- Cada execução começa num worktree do `main` (protótipo antigo). O prompt manda partir de
+  `origin/claude/cerebro-topico1`. **Se o branch de trabalho mudar, atualize o PASSO 0 do prompt da tarefa agendada.**
