@@ -82,6 +82,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $_SESSION['eng_chave_nova'] = $chave; // mostrada uma única vez na aba Controles
         $pdo->prepare("INSERT INTO jarvis_historico (acao, detalhe, status) VALUES ('controle', ?, 'feito')")->execute(['Chave do engenheiro gerada pelo dono.']);
         flash('sucesso', 'Chave do engenheiro gerada. Copie agora.');
+    } elseif ($acao === 'eng_auto') {
+        require_once __DIR__ . '/../includes/engenheiro_conselheiro.php';
+        set_config('eng_auto_envio', ($_POST['ligar'] ?? '') === '1' ? '1' : '0');
+        $pdo->prepare("INSERT INTO jarvis_historico (acao, detalhe, status) VALUES ('controle', ?, 'feito')")->execute([get_config('eng_auto_envio') === '1' ? 'Mensagens seguras do engenheiro ligadas pelo dono.' : 'Mensagens seguras do engenheiro desligadas pelo dono (tudo passa a esperar aprovação).']);
+        flash('sucesso', get_config('eng_auto_envio') === '1' ? 'O engenheiro pode mandar sozinho as mensagens seguras.' : 'Desligado: toda mensagem do engenheiro espera a sua aprovação.');
+    } elseif ($acao === 'eng_site') {
+        require_once __DIR__ . '/../includes/engenheiro_conselheiro.php';
+        $r = eng_site_pedir((int)($_POST['empresa_id'] ?? 0), (string)($_POST['briefing'] ?? ''));
+        flash($r['ok'] ? 'sucesso' : 'erro', $r['ok'] ? 'Pedido enviado ao engenheiro (tarefa #' . $r['tarefa_id'] . '). Na próxima rodada (de hora em hora, com o computador ligado) ele monta o site e você aprova a prévia em Jarvis → Aprovações.' : $r['erro']);
     } elseif ($acao === 'eng_revogar') {
         set_config('engenheiro_chave_hash', '');
         $pdo->prepare("INSERT INTO jarvis_historico (acao, detalhe, status) VALUES ('controle', ?, 'feito')")->execute(['Chave do engenheiro revogada pelo dono.']);

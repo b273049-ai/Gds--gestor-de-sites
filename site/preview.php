@@ -19,6 +19,15 @@ gds_garantir_schema();
 $empresa = site_buscar_empresa('e.id = ?', $empresaIdSolicitada);
 if (!$empresa) { echo 'Empresa não encontrada.'; exit; }
 
+// Versão do histórico (ex.: site entregue pelo engenheiro esperando aprovação): mostra sem aplicar
+$versaoId = (int)($_GET['versao_id'] ?? 0);
+if ($versaoId > 0) {
+    $v = $pdo->prepare("SELECT html FROM site_versoes WHERE id = ? AND empresa_id = ?");
+    $v->execute([$versaoId, $empresaIdSolicitada]);
+    $vh = $v->fetchColumn();
+    if ($vh === false) { echo 'Versão não encontrada.'; exit; }
+    $empresa['html_gerado'] = $vh; $modo = 'ia';
+}
 $dados = site_carregar_dados($empresa);
 $estado = site_estado_vazio();
 

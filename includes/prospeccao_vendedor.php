@@ -66,6 +66,15 @@ function prosp_ficha_cerebro($p) {
     } catch (Throwable $e) { return ''; }
 }
 
+// Orientações que o dono aprovou (dicas do engenheiro). Valem abaixo das regras fixas: nunca mudam preço nem desconto.
+function prosp_orientacoes_aprovadas() {
+    try {
+        require_once __DIR__ . '/engenheiro_conselheiro.php';
+        $o = eng_orientacoes_vendedora();
+        return $o ? "ORIENTAÇÕES APROVADAS PELO DONO (seguem as regras acima; preço, desconto e prazo nunca mudam por aqui):\n- " . implode("\n- ", array_map(fn($x) => mb_substr($x, 0, 300), $o)) . "\n" : '';
+    } catch (Throwable $e) { return ''; }
+}
+
 function prosp_prompt_vendedor($p, $historico) {
     require_once __DIR__ . '/comercial_politica.php';
     $vend = trim(get_config('prosp_vendedor', ''));
@@ -81,7 +90,8 @@ function prosp_prompt_vendedor($p, $historico) {
         . "\"vou pensar\" → pergunte o que falta para decidir; \"já tenho site\" → elogie, ofereça comparar e não insista.\n"
         . "Se ele ACEITAR (\"pode fazer\", \"fechado\", \"quero\", \"vamos\"), a intenção é \"fechar\" (o dono fecha). Se ele perguntar o que vem incluído, a intenção é \"inclui\". Se ele mandou um e-mail, coloque em \"email\".\n"
         . "Nunca afirme que ele não tem site. Nunca invente números, resultados, depoimentos ou recursos. Se ele não quiser, agradeça e encerre. Português do Brasil.\n"
-        . PROSP_TONS[$tom][1] . " Cada resposta: até 3 linhas curtas e terminando com UMA pergunta.\n\n"
+        . PROSP_TONS[$tom][1] . " Cada resposta: até 3 linhas curtas e terminando com UMA pergunta.\n"
+        . prosp_orientacoes_aprovadas() . "\n"
         . "Empresa: {$p['nome']} ({$p['categoria']}, " . ($p['bairro'] ?: $p['cidade']) . "), nota " . ($p['nota'] ?: '-') . " com {$p['avaliacoes']} avaliações. "
         . "Prévia do site: " . prosp_link_previa($p) . ($p['previa_aberta_em'] ? ' (ele JÁ abriu a prévia)' : ' (ainda não abriu)') . prosp_ficha_cerebro($p) . "\n\nCONVERSA:\n$historico\n\n"
         . 'Responda APENAS JSON: {"intencao":"interessado|preco|inclui|link|duvida|quem|sem_tempo|ja_tenho|nao_preciso|nao_quer|fechar|outro","leitura":"1 frase","respostas":["...","..."],"proximo_passo":"o que fazer agora","email":""}';

@@ -13,6 +13,7 @@ require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../includes/migracoes.php';
 require_once __DIR__ . '/../includes/cerebro.php';
 require_once __DIR__ . '/../includes/cerebro_nucleo.php';
+require_once __DIR__ . '/../includes/engenheiro_conselheiro.php';
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Robots-Tag: noindex');
@@ -26,7 +27,8 @@ $enviada = (string)($_SERVER['HTTP_X_GDS_CHAVE'] ?? '');
 if ($hash === '' || $enviada === '' || !hash_equals($hash, hash('sha256', $enviada))) eng_resp(403, ['ok' => false, 'erro' => 'Chave inválida.']);
 if (!nucleo_pronto()) eng_resp(503, ['ok' => false, 'erro' => 'Banco sem a central do Cérebro (migração 61).']);
 if (cerebro_emergencia() || cerebro_pausado()) eng_resp(423, ['ok' => false, 'erro' => 'Cérebro pausado ou parada de emergência: nada a fazer agora.']);
-$dados = json_decode((string)file_get_contents('php://input', false, null, 0, 64 * 1024), true);
+// 1 MB: o site entregue pelo engenheiro (base64) é o maior corpo aceito
+$dados = json_decode((string)file_get_contents('php://input', false, null, 0, 1024 * 1024), true);
 if (!is_array($dados)) eng_resp(400, ['ok' => false, 'erro' => 'JSON inválido.']);
 set_config('engenheiro_ultimo', (string)time());
 
@@ -48,7 +50,20 @@ try {
                 'id' => (int)$t['id'], 'tipo' => $t['tipo'], 'titulo' => $t['titulo'], 'area' => $t['area'], 'prioridade' => (int)$t['prioridade'], 'estado' => $t['estado'],
                 'publicar_autorizado' => $autorizada($t), 'dados' => json_decode((string)$t['dados'], true), 'relato' => json_decode((string)$t['resultado'], true),
                 'tentativas' => (int)$t['tentativas'], 'criada_em' => $t['criado_em']], $l),
-                'regras' => 'Corrija num branch engenheiro/<algo> (nunca main, master ou branch de publicação), rode tests/seguranca.cjs e tests/funcional.cjs e relate. Publique só tarefa com publicar_autorizado=true.']);
+                'regras' => 'Corrija num branch engenheiro/<algo> (nunca main, master ou branch de publicação), rode tests/seguranca.cjs e tests/funcional.cjs e relate. Publique só tarefa com publicar_autorizado=true. Tarefa tipo "site": pegar → site_dados → monte o HTML pelo Padrão GDS → site_entregar (fica como prévia para o dono aprovar; não use relatar).']);
+        case 'situacao':
+            eng_resp(200, ['ok' => true, 'situacao' => eng_situacao()]);
+        case 'dicas':
+            eng_resp(200, ['ok' => true] + eng_receber_dicas($dados['dicas'] ?? []));
+        case 'site_dados':
+        case 'site_entregar':
+            $t = $tarefa($id);
+            if (!$t || $t['tipo'] !== 'site' || $t['estado'] !== 'em_andamento') eng_resp(409, ['ok' => false, 'erro' => 'Pegue uma tarefa de site antes.']);
+            if ($acao === 'site_dados') { $sd = eng_site_dados($t); eng_resp($sd ? 200 : 404, $sd ? ['ok' => true, 'site' => $sd] : ['ok' => false, 'erro' => 'Empresa do pedido não existe mais.']); }
+            $html = base64_decode((string)($dados['html_b64'] ?? ''), true);
+            if ($html === false || $html === '') eng_resp(400, ['ok' => false, 'erro' => 'Mande o HTML em html_b64 (base64).']);
+            $r = eng_site_entregar($t, $html, (string)($dados['resumo'] ?? ''));
+            eng_resp($r['ok'] ? 200 : 400, $r);
         case 'pegar':
             $t = $tarefa($id);
             if (!$t || $t['estado'] !== 'nova') eng_resp(409, ['ok' => false, 'erro' => 'Tarefa não está livre.']);

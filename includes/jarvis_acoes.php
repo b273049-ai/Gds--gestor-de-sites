@@ -15,7 +15,9 @@ require_once __DIR__ . '/inteligencia.php';
 
 const JARVIS_ACOES_TIPOS = ['cobranca' => '💸 Cobrança', 'lead' => '🔥 Lead quente', 'risco' => '🚨 Cliente em risco', 'rascunho' => '🧱 Site em rascunho',
     'contato' => '👋 Primeiro contato', 'followup' => '🔁 Follow-up', 'reativar' => '♻️ Reativar lead', 'fechar' => '💰 Fechar venda',
-    'lembrete' => '🔔 Lembrete de vencimento', 'negociar' => '🤝 Negociar atraso', 'segunda_via' => '🧾 Segunda via'];
+    'lembrete' => '🔔 Lembrete de vencimento', 'negociar' => '🤝 Negociar atraso', 'segunda_via' => '🧾 Segunda via',
+    'eng_msg' => '🧠 Mensagem sugerida pelo engenheiro', 'eng_dica' => '🧠 Dica do engenheiro', 'eng_site' => '🧱 Site feito pelo engenheiro'];
+const JARVIS_ACOES_SEM_ENVIO = ['eng_dica', 'eng_site'];   // aprovar não manda mensagem (não conta no limite de envios)
 const JARVIS_ENVIOS_DIA = 30;
 
 function ja_semana() { return date('o-\WW'); }   // uma sugestão do mesmo assunto por semana
@@ -78,7 +80,7 @@ function jarvis_acoes_feitas($limite = 30) {
 }
 function jarvis_envios_hoje() {
     global $pdo;
-    try { return (int)$pdo->query("SELECT COUNT(*) FROM jarvis_acoes WHERE status IN ('executada','manual') AND decidido_em::date = CURRENT_DATE")->fetchColumn(); } catch (PDOException $e) { return 0; }
+    try { return (int)$pdo->query("SELECT COUNT(*) FROM jarvis_acoes WHERE status IN ('executada','manual') AND decidido_em::date = CURRENT_DATE AND tipo NOT IN ('eng_dica','eng_site')")->fetchColumn(); } catch (PDOException $e) { return 0; }
 }
 
 // Aprovar: envia (ou devolve o link pronto). A mensagem pode ter sido editada pelo dono.
@@ -87,7 +89,7 @@ function jarvis_acao_aprovar($id, $mensagem = null) {
     $st = $pdo->prepare("SELECT * FROM jarvis_acoes WHERE id = ? AND status = 'aguardando'"); $st->execute([(int)$id]);
     $a = $st->fetch();
     if (!$a) return ['ok' => false, 'erro' => 'Ação não encontrada ou já decidida.'];
-    if (jarvis_envios_hoje() >= JARVIS_ENVIOS_DIA) return ['ok' => false, 'erro' => 'Limite de ' . JARVIS_ENVIOS_DIA . ' envios por dia atingido (segurança). Amanhã continuo.'];
+    if (!in_array($a['tipo'], JARVIS_ACOES_SEM_ENVIO, true) && jarvis_envios_hoje() >= JARVIS_ENVIOS_DIA) return ['ok' => false, 'erro' => 'Limite de ' . JARVIS_ENVIOS_DIA . ' envios por dia atingido (segurança). Amanhã continuo.'];
     $msg = $mensagem !== null ? mb_substr(trim(strip_tags($mensagem)), 0, 1500) : (string)$a['mensagem'];
     if ($msg === '') return ['ok' => false, 'erro' => 'A mensagem está vazia.'];
     // trava contra clique duplo: só um pedido muda o status de 'aguardando'
@@ -96,7 +98,20 @@ function jarvis_acao_aprovar($id, $mensagem = null) {
     if (!$trava->rowCount()) return ['ok' => false, 'erro' => 'Esta ação já está sendo processada.'];
     $rem = function_exists('wa_remetente') ? wa_remetente(['wa_modo' => 'plataforma']) : null;
     $tel = (string)$a['telefone'];
-    if ($a['tipo'] === 'fechar') {
+    if (in_array($a['tipo'], JARVIS_ACOES_SEM_ENVIO, true)) {
+        // dica ou site do engenheiro: aprovar aplica (memória, tarefa do engenheiro ou o site), não manda mensagem
+        require_once __DIR__ . '/engenheiro_conselheiro.php';
+        $x = $a['tipo'] === 'eng_site' ? eng_site_aprovar($a) : eng_dica_aprovar($a);
+        $status = $x['ok'] ? $x['status'] : 'erro'; $res = $x['res'];
+    } elseif ($a['tipo'] === 'eng_msg' && (int)$a['ref_id'] > 0) {
+        // mensagem para lead: pelo caminho da prospecção (fila do WhatsApp e conversa registrada)
+        require_once __DIR__ . '/prospeccao_piloto.php';
+        $p = $pdo->prepare("SELECT * FROM prospects WHERE id = ?"); $p->execute([(int)$a['ref_id']]); $p = $p->fetch();
+        if ($p && empty($p['optout_em']) && !empty($p['whatsapp'])) {
+            $r = prosp_enviar_plataforma($p, $msg, 'prosp_humano');
+            $status = $r['ok'] ? 'executada' : 'erro'; $res = $r['ok'] ? (!empty($r['fila']) ? 'Na fila do WhatsApp.' : 'Enviada no WhatsApp.') : 'Falhou: ' . mb_substr((string)($r['erro'] ?? ''), 0, 200);
+        } else { $status = 'erro'; $res = 'O lead pediu para parar ou não tem WhatsApp: não enviei.'; }
+    } elseif ($a['tipo'] === 'fechar') {
         // fechar não é só mensagem: cria a empresa e o site e manda acesso + pagamento (o mesmo fechamento da vendedora IA)
         require_once __DIR__ . '/jarvis_vendas.php';
         $f = jv_fechar((int)$a['ref_id']);
@@ -140,7 +155,7 @@ function jarvis_acoes_lote(array $ids, $op) {
     foreach ($ids as $id) {
         if (!isset($tipos[$id])) { $r['pulados']++; continue; }
         if ($op === 'recusar') { jarvis_acao_recusar($id); $r['ok']++; continue; }
-        if ($tipos[$id] === 'fechar') { $r['pulados']++; continue; }
+        if (in_array($tipos[$id], ['fechar', 'eng_site'], true)) { $r['pulados']++; continue; }   // fechar e trocar site: só um por um
         if (jarvis_envios_hoje() >= JARVIS_ENVIOS_DIA) { $r['parou'] = 'Limite de ' . JARVIS_ENVIOS_DIA . ' envios por dia atingido; o resto continua esperando.'; break; }
         $x = jarvis_acao_aprovar($id);
         $x['ok'] ? $r['ok']++ : $r['erros']++;

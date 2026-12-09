@@ -68,7 +68,8 @@ if ($pronto && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ac
                 header('Location: jarvis.php?aba=aprovacoes'); exit;
             case 'acao_aprovar':
                 $r = jarvis_acao_aprovar((int)($_POST['id'] ?? 0), isset($_POST['mensagem']) ? (string)$_POST['mensagem'] : null);
-                flash($r['ok'] ? 'sucesso' : 'erro', $r['ok'] ? ($r['status'] === 'executada' ? 'Enviado no WhatsApp.' : 'Pronto! O WhatsApp da plataforma não está configurado: toque em "Abrir no WhatsApp" na lista de feitas.') : $r['erro']);
+                $tipoAp = (string)($pdo->query('SELECT tipo FROM jarvis_acoes WHERE id = ' . (int)($_POST['id'] ?? 0))->fetchColumn() ?: '');
+                flash($r['ok'] ? 'sucesso' : 'erro', $r['ok'] ? (in_array($tipoAp, JARVIS_ACOES_SEM_ENVIO, true) ? 'Aprovado: ' . (string)$pdo->query('SELECT resultado FROM jarvis_acoes WHERE id = ' . (int)($_POST['id'] ?? 0))->fetchColumn() : ($r['status'] === 'executada' ? 'Enviado no WhatsApp.' : 'Pronto! O WhatsApp da plataforma não está configurado: toque em "Abrir no WhatsApp" na lista de feitas.')) : $r['erro']);
                 header('Location: jarvis.php?aba=aprovacoes'); exit;
             case 'acoes_lote':
                 $op = (string)($_POST['op'] ?? '');
@@ -262,13 +263,14 @@ $hud = $n ? [
         <div style="display:grid;gap:10px">
         <?php foreach ($pend as $a): ?>
             <article id="a<?= (int)$a['id'] ?>" style="border:1px solid var(--jv-linha);border-radius:12px;padding:12px;display:grid;gap:8px">
-                <label style="display:flex;gap:8px;align-items:center;min-height:44px;color:#bcd3e0;font-size:14px;cursor:pointer"><input type="checkbox" name="ids[]" value="<?= (int)$a['id'] ?>" form="jvLote" data-tipo="<?= e($a['tipo']) ?>" style="width:22px;height:22px"<?= $a['tipo'] === 'fechar' ? ' disabled' : '' ?>> <?= $a['tipo'] === 'fechar' ? 'Decida esta sozinha (fechar)' : 'Marcar para o lote' ?></label>
+                <label style="display:flex;gap:8px;align-items:center;min-height:44px;color:#bcd3e0;font-size:14px;cursor:pointer"><input type="checkbox" name="ids[]" value="<?= (int)$a['id'] ?>" form="jvLote" data-tipo="<?= e($a['tipo']) ?>" style="width:22px;height:22px"<?= in_array($a['tipo'], ['fechar', 'eng_site'], true) ? ' disabled' : '' ?>> <?= $a['tipo'] === 'fechar' ? 'Decida esta sozinha (fechar)' : ($a['tipo'] === 'eng_site' ? 'Decida esta sozinha (troca o site)' : 'Marcar para o lote') ?></label>
                 <div style="color:#e7fbff;font-weight:600"><?= e(JARVIS_ACOES_TIPOS[$a['tipo']] ?? $a['tipo']) ?> · <?= e($a['titulo']) ?>
-                    <small style="display:block;color:#8fb3c4;font-weight:400">Para: <?= e($a['alvo_nome']) ?><?= $a['telefone'] ? ' · WhatsApp ' . e(substr($a['telefone'], 0, 4) . '…' . substr($a['telefone'], -4)) : '' ?><?= $a['link'] ? ' · <a style="color:#bfeeff" href="' . e(jarvis_link_seguro($a['link'])) . '">ver no painel</a>' : '' ?></small></div>
+                    <small style="display:block;color:#8fb3c4;font-weight:400">Para: <?= e($a['alvo_nome']) ?><?= $a['telefone'] ? ' · WhatsApp ' . e(substr($a['telefone'], 0, 4) . '…' . substr($a['telefone'], -4)) : '' ?><?= $a['link'] ? ' · <a style="color:#bfeeff" href="' . e(jarvis_link_seguro($a['link'])) . '">' . ($a['tipo'] === 'eng_site' ? 'ver a prévia (celular e computador)' : 'ver no painel') . '</a>' : '' ?></small>
+                    <?php if ($a['tipo'] === 'eng_msg' && str_starts_with((string)$a['resultado'], 'Esperando você:')): ?><small style="display:block;color:#ffd58a;font-weight:400">Não saiu sozinha: <?= e(mb_substr((string)$a['resultado'], 16)) ?></small><?php endif; ?></div>
                 <form method="post" style="display:grid;gap:8px"><?= csrf_campo() ?><input type="hidden" name="acao" value="acao_aprovar"><input type="hidden" name="id" value="<?= (int)$a['id'] ?>">
                     <label class="sr-only" for="msg<?= (int)$a['id'] ?>">Mensagem</label>
                     <textarea id="msg<?= (int)$a['id'] ?>" name="mensagem" rows="4" maxlength="1500" style="background:#0b1226;color:#eef4ff;border:1px solid var(--jv-linha);border-radius:10px;padding:10px;font:inherit;font-size:14px"><?= e($a['mensagem']) ?></textarea>
-                    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-sm" type="submit">Aprovar e enviar</button>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-sm" type="submit"><?= $a['tipo'] === 'eng_site' ? 'Aprovar e colocar no ar' : ($a['tipo'] === 'eng_dica' ? 'Aprovar' : 'Aprovar e enviar') ?></button>
                         <button class="btn btn-sm btn-perigo" type="submit" formaction="jarvis.php" name="acao" value="acao_recusar" formnovalidate>Recusar</button></div>
                 </form>
             </article>
