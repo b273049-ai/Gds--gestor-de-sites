@@ -291,6 +291,16 @@ Isso não usa IA, então não tem custo e cada resposta pode ser conferida.
 - Os envios saem com a mensagem sugerida, até 50 por vez e dentro do limite de 30 por dia.
 - "Fechar" nunca vai em lote: é sempre uma por uma.
 
+### Painel do Cérebro (abas Comercial, Jarvis, Engenharia, Objetivos, Linha do tempo)
+Admin → Cérebro reúne os números da plataforma, sempre tirados do banco:
+- **Comercial:** leads, conversas, respostas, propostas, vendas, perdidas, conversão, motivos de recusa e receita
+  recorrente (escolha 7, 30 ou 90 dias).
+- **Jarvis:** se está ativo, pausado ou parado; comandos, tarefas, mensagens aprovadas, integrações e histórico.
+- **Engenharia:** problemas na fila do engenheiro, o que foi corrigido, os testes relatados e tabelas sem RLS.
+- **Objetivos:** meta de vendas do mês e meta de receita recorrente (salve as duas ali), clientes em risco e evolução.
+- **Linha do tempo:** tudo o que o Cérebro e o Jarvis fizeram num dia, com o resultado e o porquê, e o relatório do
+  dia. Use as setas para ver outros dias.
+
 ### Engenheiro (Claude Code agendado)
 - **O que ele faz:** lê as tarefas de engenharia que o Cérebro abre (cron com erro, IA lenta, tarefa falhando, banco), corrige num branch, roda os testes e relata em Cérebro → Tarefas.
 - **Publicar só depois do seu "Autorizar".** Ele não aprova nada, não muda controles nem a própria chave e para com a pausa ou a parada de emergência.
