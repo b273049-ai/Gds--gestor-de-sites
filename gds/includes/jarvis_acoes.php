@@ -126,6 +126,28 @@ function jarvis_acao_recusar($id) {
     if ($t = $st->fetchColumn()) jarvis_registrar('acao', 'Recusou: ' . $t, 'recusado');
 }
 
+// Lote (decisão do dono, 2026-12-08): aprovar ou recusar várias de uma vez. Cada item passa pelo mesmo
+// jarvis_acao_aprovar (trava contra clique duplo, limite diário de envios). "Fechar" cria empresa e cobrança:
+// nunca vai em lote, só um por um.
+function jarvis_acoes_lote(array $ids, $op) {
+    $ids = array_slice(array_values(array_unique(array_filter(array_map('intval', $ids), fn($i) => $i > 0))), 0, 50);
+    $r = ['ok' => 0, 'pulados' => 0, 'erros' => 0, 'parou' => ''];
+    if (!$ids || !in_array($op, ['aprovar', 'recusar'], true)) return $r;
+    global $pdo;
+    $in = implode(',', $ids); // só inteiros
+    $tipos = [];
+    foreach ($pdo->query("SELECT id, tipo FROM jarvis_acoes WHERE id IN ($in) AND status = 'aguardando'")->fetchAll() as $l) $tipos[(int)$l['id']] = $l['tipo'];
+    foreach ($ids as $id) {
+        if (!isset($tipos[$id])) { $r['pulados']++; continue; }
+        if ($op === 'recusar') { jarvis_acao_recusar($id); $r['ok']++; continue; }
+        if ($tipos[$id] === 'fechar') { $r['pulados']++; continue; }
+        if (jarvis_envios_hoje() >= JARVIS_ENVIOS_DIA) { $r['parou'] = 'Limite de ' . JARVIS_ENVIOS_DIA . ' envios por dia atingido; o resto continua esperando.'; break; }
+        $x = jarvis_acao_aprovar($id);
+        $x['ok'] ? $r['ok']++ : $r['erros']++;
+    }
+    return $r;
+}
+
 // ---------- rotina (cron.php): sugestões a cada hora + alertas ao dono ----------
 function jarvis_acoes_rotina() {
     $out = [];

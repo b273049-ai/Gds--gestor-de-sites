@@ -284,6 +284,15 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     }
     exigir(sql("SELECT count(*) || ',' || min(estado) FROM cerebro_perguntas") === '1,aberta', 'investigação disparada ou descartada sem admin/CSRF');
     sql("DELETE FROM cerebro_perguntas");
+    // preço do lead e aprovação em lote: só o admin com CSRF
+    const lp = sql("INSERT INTO prospects (nome, status) VALUES ('Seg Preco', 'novo') RETURNING id").split('\n')[0];
+    for (const [s, tk] of [[ea, tA], [v1, tv], [ad, '']]) await s.post('/admin/prospeccao.php', { form: { csrf_token: tk, acao: 'preco_salvar', id: lp, criacao: '1', mensal: '1' }, maxRedirects: 0 });
+    exigir(sql(`SELECT coalesce(preco_criacao::text, 'nulo') FROM prospects WHERE id=${lp}`) === 'nulo', 'preço do lead mudou sem admin/CSRF');
+    sql(`DELETE FROM prospects WHERE id=${lp}`);
+    const ja = sql("INSERT INTO jarvis_acoes (chave, tipo, titulo, mensagem) VALUES ('seg-lote', 'reativar', 'x', 'y') RETURNING id").split('\n')[0];
+    for (const [s, tk] of [[ea, tA], [v1, tv], [ad, '']]) await s.post('/admin/jarvis.php', { form: { csrf_token: tk, acao: 'acoes_lote', op: 'recusar', 'ids[]': ja }, maxRedirects: 0 });
+    exigir(sql(`SELECT status FROM jarvis_acoes WHERE id=${ja}`) === 'aguardando', 'lote do Jarvis decidido sem admin/CSRF');
+    sql(`DELETE FROM jarvis_acoes WHERE id=${ja}`);
     exigir(cfg('cerebro_pausado') === '' && cfg('jarvis_auto_pausado') === '' && cfg('cerebro_emergencia') === '', 'controle mudou sem admin/CSRF');
     exigir(sql(`SELECT estado FROM cerebro_tarefas WHERE id=${tid}`) === 'aguardando_aprovacao', 'tarefa mudou sem admin/CSRF');
     exigir(+sql("SELECT count(*) FROM cerebro_conhecimento") === 0, 'memória gravada por quem não é admin');
@@ -296,6 +305,38 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     const h = await (await ad.get('/admin/cerebro.php?aba=tarefas')).text();
     exigir(!h.includes('<img src=x onerror') && h.includes('&lt;img src=x'), 'título de tarefa não escapado');
     sql("DELETE FROM cerebro_tarefas");
+  });
+  await teste('api', 'API do engenheiro: sem chave/chave errada 403, GET 405, pausa e emergência 423, não toca tarefa de outro destino nem se aprova sozinho', async () => {
+    const chave = 'f'.repeat(48);
+    sql(`INSERT INTO configuracoes (chave, valor) VALUES ('engenheiro_chave_hash', encode(sha256('${chave}'::bytea), 'hex')) ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor`);
+    sql("DELETE FROM configuracoes WHERE chave IN ('cerebro_pausado','cerebro_emergencia')"); sql("DELETE FROM cerebro_tarefas");
+    const anon = await L.request.newContext({ baseURL: BASE });
+    const api = async (corpo, k = chave, metodo = 'post') => { const r = await anon[metodo]('/api/engenheiro.php', metodo === 'post' ? { data: JSON.stringify(corpo), headers: { 'X-GDS-Chave': k } } : { headers: { 'X-GDS-Chave': k } }); return { st: r.status(), j: await r.json().catch(() => ({})) }; };
+    exigir((await api({ acao: 'listar' }, '')).st === 403, 'sem chave não deu 403');
+    exigir((await api({ acao: 'listar' }, 'e'.repeat(48))).st === 403, 'chave errada não deu 403');
+    exigir((await api({}, chave, 'get')).st === 405, 'GET não deu 405');
+    exigir((await api({ acao: 'apagar_tudo' })).st === 400, 'ação desconhecida não deu 400');
+    // tarefa de outro destino (Jarvis/dono) é invisível e intocável
+    const outra = sql("INSERT INTO cerebro_tarefas (chave, tipo, titulo, destino, estado) VALUES ('seg-eng1', 'verificar', 'do dono', 'dono', 'nova') RETURNING id").split('\n')[0];
+    exigir(!(await api({ acao: 'listar' })).j.tarefas.some(t => t.id === +outra), 'engenheiro viu tarefa do dono');
+    exigir((await api({ acao: 'pegar', id: outra })).st === 409 && sql(`SELECT estado FROM cerebro_tarefas WHERE id=${outra}`) === 'nova', 'engenheiro pegou tarefa do dono');
+    // não se aprova sozinho: relatar e depois "publicado" sem o dono não publica
+    const eng = sql("INSERT INTO cerebro_tarefas (chave, tipo, titulo, destino, estado) VALUES ('seg-eng2', 'corrigir', 'x', 'engenheiro', 'nova') RETURNING id").split('\n')[0];
+    await api({ acao: 'pegar', id: eng });
+    await api({ acao: 'relatar', id: eng, branch: 'eng/x', testes: { seguranca: 'ok' } });
+    sql(`UPDATE cerebro_tarefas SET estado='nova' WHERE id=${eng}`); // simula alguém forçando o estado sem o OK do dono
+    await api({ acao: 'pegar', id: eng });
+    const pub = await api({ acao: 'publicado', id: eng });
+    exigir(pub.st === 403 && sql(`SELECT estado FROM cerebro_tarefas WHERE id=${eng}`) !== 'concluida', 'publicou sem registro do OK do dono: ' + pub.st);
+    // pausa e emergência: 423 e nada é entregue
+    for (const k of ['cerebro_pausado', 'cerebro_emergencia']) {
+      sql(`INSERT INTO configuracoes (chave, valor) VALUES ('${k}', '1') ON CONFLICT (chave) DO UPDATE SET valor='1'`);
+      exigir((await api({ acao: 'listar' })).st === 423, k + ' não bloqueou o engenheiro');
+      sql(`DELETE FROM configuracoes WHERE chave='${k}'`);
+    }
+    // o engenheiro não consegue mudar controles nem a própria chave (a API não tem essas ações)
+    for (const acao of ['controle', 'aprovar', 'eng_chave']) exigir((await api({ acao, id: eng })).st === 400, 'API aceitou ' + acao);
+    sql("DELETE FROM cerebro_tarefas"); sql("DELETE FROM configuracoes WHERE chave IN ('engenheiro_chave_hash','engenheiro_ultimo')");
   });
   await teste('autorizacao', 'GDSOS: painéis do Jarvis só para o admin; POST sem CSRF não muda; vendedor não mexe na agenda nem no notebook', async () => {
     const cfg = (k) => sql(`SELECT coalesce((SELECT valor FROM configuracoes WHERE chave='${k}'),'')`);

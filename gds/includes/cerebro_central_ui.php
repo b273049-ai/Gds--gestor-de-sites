@@ -225,6 +225,24 @@ $botao = function ($acao, $campos, $rotulo, $classe = 'btn btn-ghost btn-sm') us
     </ul>
 </div>
 <div class="form-box largo">
+    <h3>Engenheiro (Claude Code agendado)</h3>
+    <?php $engHash = get_config('engenheiro_chave_hash', ''); $engUlt = (int)get_config('engenheiro_ultimo', '0');
+          $engNova = $_SESSION['eng_chave_nova'] ?? ''; unset($_SESSION['eng_chave_nova']);
+          $engCont = cerebro_q("SELECT estado, COUNT(*)::int n FROM cerebro_tarefas WHERE destino='engenheiro' AND estado IN ('nova','em_andamento','aguardando_aprovacao') GROUP BY 1"); $engN = array_column($engCont, 'n', 'estado'); ?>
+    <p class="dica">O engenheiro lê as tarefas de engenharia que o Cérebro abriu, corrige num branch, roda os testes e relata aqui (aba Tarefas). <strong>Ele só publica depois que você clicar em "Autorizar"</strong>. Ele não aprova nada, não muda estes controles nem a própria chave, e para na hora com a pausa ou a parada de emergência.</p>
+    <p>Chave: <strong><?= $engHash !== '' ? 'configurada' : 'nenhuma' ?></strong> · Último contato: <?= $engUlt ? e(date('d/m H:i', $engUlt)) : 'nunca' ?> · Tarefas: <?= (int)($engN['nova'] ?? 0) ?> na fila, <?= (int)($engN['em_andamento'] ?? 0) ?> em andamento, <?= (int)($engN['aguardando_aprovacao'] ?? 0) ?> esperando você</p>
+    <?php if ($engNova !== ''): ?>
+    <div class="alert alert-aviso" role="status"><strong>Copie agora: esta chave não aparece de novo.</strong><br>
+        Endereço: <code><?php $engHost = preg_replace('/[^a-z0-9.\-:]/i', '', $_SERVER['HTTP_HOST'] ?? ''); ?><?= e(rtrim(get_config('plataforma_url', ''), '/') ?: ('https://' . $engHost)) ?>/api/engenheiro.php</code><br>
+        Cabeçalho <code>X-GDS-Chave</code>: <code style="word-break:break-all"><?= e($engNova) ?></code><br>
+        <small>Cole a chave só na configuração do agendamento (variável de ambiente), nunca em conversa, Git ou mensagem.</small></div>
+    <?php endif; ?>
+    <div class="cb-acoes">
+        <?= $botao('eng_chave', [], $engHash !== '' ? 'Gerar chave nova (a antiga para de funcionar)' : 'Gerar chave do engenheiro', 'btn btn-sm') ?>
+        <?php if ($engHash !== ''): ?><?= $botao('eng_revogar', [], 'Revogar a chave', 'btn btn-perigo btn-sm') ?><?php endif; ?>
+    </div>
+</div>
+<div class="form-box largo">
     <h3>Histórico dos controles</h3>
     <?php if (!$hist): ?><p class="dica">Nenhum controle foi usado ainda.</p><?php else: ?>
     <ul class="cb-lista"><?php foreach ($hist as $h): ?><li><small><?= e(date('d/m H:i', strtotime((string)$h['criado_em']))) ?></small> — <?= e($h['detalhe']) ?></li><?php endforeach; ?></ul>

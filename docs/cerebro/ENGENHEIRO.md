@@ -1,0 +1,69 @@
+# Engenheiro do GDS (Claude Code agendado) — manual de operação
+
+Etapa 6 da missão central. O engenheiro é uma sessão do Claude Code agendada pelo dono. Ele trabalha **só** pela
+API `POST /api/engenheiro.php`. Não há crédito de API pago nem acesso fora dos termos de uso: é o próprio Claude
+Code do plano do dono, rodando no agendamento oficial.
+
+## Regras fixas (decisão do dono, 2026-12-08)
+
+- **Ele corrige num branch e roda os testes, mas só publica depois que o dono clicar em "Autorizar"** (Admin → Cérebro → Tarefas).
+- **O que ele nunca faz:**
+  - aprovar a própria tarefa;
+  - mexer em tarefa de outro destino;
+  - mudar controles, limites ou a chave;
+  - trabalhar no `main`, no `master` ou no `hostinger`.
+- **Pausa e emergência:** com o Cérebro pausado ou a parada de emergência acionada, a API responde 423, e ele para.
+- **Sem teste rodado, não há relato.** O relato exige o resultado real de `tests/seguranca.cjs` e `tests/funcional.cjs`.
+- **Valem todas as regras do `CLAUDE.md`:** RLS em tabela nova, migração só aditiva, sem segredo no Git e commits em português.
+- Mudança de **dados** de produção, financeiro ou segurança sempre volta para o dono como pergunta, nunca como correção.
+
+## Ciclo de uma tarefa
+
+```
+nova ──pegar──▶ em_andamento ──relatar(branch, commit, testes)──▶ aguardando_aprovacao
+     (o dono clica "Autorizar")                                      │
+nova [publicar_autorizado=true] ◀─────────────────────────────────────┘
+     ──pegar──▶ em_andamento ──(publica pela regra 11)──▶ publicado ──▶ concluida
+```
+
+`falhar` devolve a tarefa à fila, com nova tentativa em 2, 4, 8… minutos. Depois de 3 tentativas, ela fica como "falhou".
+
+## API
+
+O cabeçalho `X-GDS-Chave` leva a chave gerada em Admin → Cérebro → Controles. Ela aparece uma única vez e fica
+guardada só como hash. O corpo é JSON.
+
+| ação | corpo | o que faz |
+|---|---|---|
+| `listar` | — | Tarefas de engenharia abertas, com `publicar_autorizado`. |
+| `pegar` | `id` | `nova` → `em_andamento`. Responde 409 se a tarefa não estiver livre. |
+| `relatar` | `id`, `branch`, `commit`, `resumo`, `testes{}`, `arquivos[]` | Pede o OK do dono. |
+| `publicado` | `id`, `evidencia` | Só se o dono autorizou (o registro confirma). |
+| `falhar` | `id`, `erro` | Devolve com espera (backoff). |
+
+## Instruções para o agendamento (cole no prompt da rotina)
+
+> Você é o engenheiro do GDS. Leia `CLAUDE.md` e `docs/cerebro/ENGENHEIRO.md`.
+>
+> 1. Chame `POST $GDS_URL/api/engenheiro.php` com `{"acao":"listar"}` e o cabeçalho `X-GDS-Chave: $GDS_ENG_CHAVE`. Se a resposta for 423, pare.
+> 2. Tarefa com `publicar_autorizado=true`:
+>    - chame `pegar`;
+>    - publique o branch do relato pela regra 11 do `CLAUDE.md`;
+>    - confira no ar;
+>    - chame `publicado` com a evidência.
+> 3. Tarefa `nova` sem autorização (a de maior prioridade, uma por vez):
+>    - chame `pegar`;
+>    - investigue a causa raiz;
+>    - corrija num branch `eng/<id>-<assunto>`;
+>    - suba o ambiente de teste e rode as duas suítes;
+>    - faça o commit e o push do branch;
+>    - chame `relatar` com o resultado real dos testes.
+>
+>    Se não conseguir corrigir com segurança, chame `falhar` explicando o motivo.
+> 4. Nunca publique sem `publicar_autorizado=true`. Nunca mexa em dados de produção, em preço ou em permissões.
+
+## O que o dono precisa fazer uma vez
+
+1. Em Admin → Cérebro → Controles, clique em "Gerar chave do engenheiro" e copie a chave.
+2. Crie o agendamento do Claude Code com o prompt acima. Ponha a chave numa variável de ambiente (`GDS_ENG_CHAVE`), nunca no prompt nem no Git.
+3. Para cortar o acesso na hora, use "Revogar a chave" (ou a parada de emergência).

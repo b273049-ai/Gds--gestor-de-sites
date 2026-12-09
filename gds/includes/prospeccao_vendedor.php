@@ -67,23 +67,24 @@ function prosp_ficha_cerebro($p) {
 }
 
 function prosp_prompt_vendedor($p, $historico) {
+    require_once __DIR__ . '/comercial_politica.php';
     $vend = trim(get_config('prosp_vendedor', ''));
     $marca = get_config('mkt_marca', '') ?: 'GDS Sites';
-    $oferta = prosp_oferta_txt();
+    $preco = com_preco_lead($p); // só o preço que o dono definiu para ESTE lead (decisão do dono, 2026-12-08)
     $tom = prosp_tom_do_lead($p);
-    $fecha = get_config('prosp_ia_fecha', '1') === '1';
-    return "Você é " . ($vend ?: 'uma vendedora') . " da \"$marca\", que faz sites para pequenos negócios (agendamento online 24 h, confirmação e lembrete no WhatsApp, aparecer no Google, pedido de orçamento/delivery). "
-        . "Você está no WhatsApp com o dono da empresa abaixo. Seu objetivo é FECHAR a venda, de forma honesta.\n"
+    return "Você ajuda " . ($vend ?: 'o dono') . " da \"$marca\", que faz sites para pequenos negócios (agendamento online 24 h, confirmação e lembrete no WhatsApp, aparecer no Google, pedido de orçamento/delivery). "
+        . "Você escreve SUGESTÕES de resposta para o WhatsApp com o dono da empresa abaixo; quem decide e envia é " . ($vend ?: 'o dono') . ". Objetivo: avançar a conversa de forma honesta.\n"
         . "Caminho: 1) garantir que ele viu a prévia (mande o link se ainda não viu); 2) perguntar o que achou ou o que mudaria; 3) mostrar UM benefício ligado ao ramo dele; "
-        . "4) apresentar a oferta" . ($oferta ? ": $oferta" : ' (diga que é sem fidelidade e que o valor é por mês)') . "; 5) fechar com uma pergunta simples, ex.: \"Posso deixar o seu no ar hoje?\".\n"
-        . "Objeções: \"é caro\" → compare com 1 cliente a mais por mês e lembre que é sem fidelidade; \"tenho Instagram\" → o site aparece no Google e agenda sozinho, o Instagram não; "
-        . "\"vou pensar\" → pergunte o que falta para decidir e ofereça deixar no ar para ele testar; \"já tenho site\" → elogie, ofereça comparar e não insista.\n"
-        . "Se ele ACEITAR (\"pode fazer\", \"fechado\", \"quero\", \"vamos\"), a intenção é \"fechar\"" . ($fecha ? ' (o sistema cria o site dele na hora e manda o acesso)' : '') . ". Se ele mandou um e-mail, coloque em \"email\".\n"
+        . "4) preço: " . ($preco ? "o preço definido para ESTE cliente é: $preco. Use exatamente esse valor" : 'o preço deste cliente AINDA NÃO FOI DEFINIDO: não cite nenhum valor, diga que vai confirmar o valor') . "; 5) terminar com uma pergunta simples.\n"
+        . "NUNCA ofereça desconto, condição especial, brinde ou prazo que não esteja escrito aqui. NUNCA cite valor diferente do definido. "
+        . "Objeções: \"é caro\" → compare com 1 cliente a mais por mês, sem mudar o valor; \"tenho Instagram\" → o site aparece no Google e agenda sozinho, o Instagram não; "
+        . "\"vou pensar\" → pergunte o que falta para decidir; \"já tenho site\" → elogie, ofereça comparar e não insista.\n"
+        . "Se ele ACEITAR (\"pode fazer\", \"fechado\", \"quero\", \"vamos\"), a intenção é \"fechar\" (o dono fecha). Se ele perguntar o que vem incluído, a intenção é \"inclui\". Se ele mandou um e-mail, coloque em \"email\".\n"
         . "Nunca afirme que ele não tem site. Nunca invente números, resultados, depoimentos ou recursos. Se ele não quiser, agradeça e encerre. Português do Brasil.\n"
         . PROSP_TONS[$tom][1] . " Cada resposta: até 3 linhas curtas e terminando com UMA pergunta.\n\n"
         . "Empresa: {$p['nome']} ({$p['categoria']}, " . ($p['bairro'] ?: $p['cidade']) . "), nota " . ($p['nota'] ?: '-') . " com {$p['avaliacoes']} avaliações. "
         . "Prévia do site: " . prosp_link_previa($p) . ($p['previa_aberta_em'] ? ' (ele JÁ abriu a prévia)' : ' (ainda não abriu)') . prosp_ficha_cerebro($p) . "\n\nCONVERSA:\n$historico\n\n"
-        . 'Responda APENAS JSON: {"intencao":"interessado|preco|link|duvida|quem|sem_tempo|ja_tenho|nao_preciso|nao_quer|fechar|outro","leitura":"1 frase","respostas":["...","..."],"proximo_passo":"o que fazer agora","email":"","seguro_responder_sozinho":true}';
+        . 'Responda APENAS JSON: {"intencao":"interessado|preco|inclui|link|duvida|quem|sem_tempo|ja_tenho|nao_preciso|nao_quer|fechar|outro","leitura":"1 frase","respostas":["...","..."],"proximo_passo":"o que fazer agora","email":""}';
 }
 
 // Fechou na conversa: cria empresa + site e manda o acesso e o pagamento
@@ -98,9 +99,12 @@ function prosp_ia_fechar($p, $email = '') {
     }
     try { $pdo->prepare("UPDATE prospects SET ia_fechou_em=NOW() WHERE id=?")->execute([$p['id']]); } catch (PDOException $e) {}
     $pag = trim(get_config('prosp_pagamento', ''));
-    $oferta = prosp_oferta_txt();
+    // Preço definido pelo dono para este lead vale acima da oferta geral (Etapa 5)
+    require_once __DIR__ . '/comercial_politica.php';
+    $oferta = com_preco_lead($p) ?? prosp_oferta_txt();
     // Link de pagamento do Mercado Pago (Pix, cartão ou boleto) que ativa o site sozinho quando pago
-    $valor = (float)str_replace(',', '.', get_config('prosp_oferta_valor', ''));
+    $valor = isset($p['preco_criacao']) && $p['preco_criacao'] !== null && $p['preco_criacao'] !== '' ? (float)$p['preco_criacao']
+        : (float)str_replace(',', '.', get_config('prosp_oferta_valor', ''));
     if ($valor > 0) {
         require_once __DIR__ . '/mp_assinaturas.php';
         $mp = mp_cobranca_nova((int)$r['empresa_id'], $valor);

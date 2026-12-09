@@ -129,3 +129,29 @@ Tudo abaixo foi conferido no código, no banco de produção (só metadados e co
 - O cron gera as perguntas de hora em hora e responde até 25 por execução, em até 10 s. Ele também grava `cron_ultimo`, usado para detectar se o cron parou.
 - Os testes do ambiente agora apontam o Pollinations para um endereço morto, porque antes chamavam o serviço real e o teste da rotina da manhã estourava o tempo.
 - Testes do zero: segurança 40/40 e funcional 50/50, incluindo o teste novo de aprendizado e as ações novas no teste de autorização.
+
+## 9. Etapa 5 — comercial (concluída em 2026-12-08)
+- **Decisões do dono:** preço = só o valor definido para o lead (a oferta geral não vale como padrão); modo automático só no roteiro; fechamento automático removido.
+- **Migração 63:** `prospects.preco_criacao`, `preco_mensal`, `preco_obs` e `preco_definido_em`.
+- **`includes/comercial_politica.php`:**
+  - roteiro fechado (quem, preco, inclui, link, interessado) com modelos fixos;
+  - identificação como assistente virtual na primeira resposta;
+  - lead sem preço vira tarefa `definir_preco` para o dono.
+- **`prosp_analisar_resposta`:** só responde o roteiro. O prompt da IA deixou de citar a oferta geral e proíbe desconto e valor diferente. Nova intenção `inclui`.
+- **Aprovação em lote no Jarvis:** `jarvis_acoes_lote`, com limite diário respeitado; "fechar" fica fora do lote.
+- **Ciclo de vida do cliente:**
+  - risco de cancelamento por cliente: investigação `cliente_risco`, que vira tarefa;
+  - cobranças vencidas: investigação `cobrancas`, que vira tarefa;
+  - sites em rascunho: investigação `rascunho`.
+  - Ainda faltam o pós-venda automatizado e a régua de onboarding: entram na Etapa 7 (relatório e linha do tempo).
+
+## 10. Etapa 6 — engenheiro (concluída em 2026-12-08)
+- **`api/engenheiro.php`:**
+  - chave por hash com `hash_equals`, só POST;
+  - 423 com pausa ou emergência;
+  - lista fechada de ações;
+  - só tarefas de destino `engenheiro`;
+  - `publicado` exige o registro do OK do dono.
+- **Controles:** gerar a chave (mostrada uma vez) e revogar.
+- **Manual:** `docs/cerebro/ENGENHEIRO.md`, com as instruções do agendamento.
+- **O agendamento em si (rotina na nuvem do Claude Code) ainda não foi criado:** depende do dono gerar a chave e escolher onde ela fica.

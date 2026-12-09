@@ -62,6 +62,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             $r = cerebro_investigar(50, 25);
             flash('sucesso', "$novas pergunta(s) nova(s); {$r['respondidas']} respondida(s) com dados, {$r['sem_dados']} sem dados suficientes" . ($r['falhas'] ? ", {$r['falhas']} com erro" : '') . '.');
         }
+    } elseif ($acao === 'eng_chave') {
+        $chave = bin2hex(random_bytes(24));
+        set_config('engenheiro_chave_hash', hash('sha256', $chave));
+        $_SESSION['eng_chave_nova'] = $chave; // mostrada uma única vez na aba Controles
+        $pdo->prepare("INSERT INTO jarvis_historico (acao, detalhe, status) VALUES ('controle', ?, 'feito')")->execute(['Chave do engenheiro gerada pelo dono.']);
+        flash('sucesso', 'Chave do engenheiro gerada. Copie agora.');
+    } elseif ($acao === 'eng_revogar') {
+        set_config('engenheiro_chave_hash', '');
+        $pdo->prepare("INSERT INTO jarvis_historico (acao, detalhe, status) VALUES ('controle', ?, 'feito')")->execute(['Chave do engenheiro revogada pelo dono.']);
+        flash('sucesso', 'Chave revogada: o engenheiro não acessa mais nada até você gerar outra.');
     } elseif ($acao === 'pergunta_descartar') {
         if (aprendizado_pronto()) $pdo->prepare("UPDATE cerebro_perguntas SET estado='descartada' WHERE id=? AND estado IN ('aberta','sem_dados','falhou')")->execute([(int)($_POST['id'] ?? 0)]);
         flash('sucesso', 'Pergunta descartada.');

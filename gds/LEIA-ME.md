@@ -274,6 +274,28 @@ Isso não usa IA, então não tem custo e cada resposta pode ser conferida.
 - **Problema vira tarefa:** cada problema encontrado vai para a aba Tarefas, para você ou para o engenheiro. Exemplos: ramo que responde mas não fecha, tabela sem RLS, cron com erro, cliente em risco.
 - **Rotina e limites:** o cron gera as perguntas uma vez por hora e responde até 25 a cada 5 minutos. "Investigar agora" faz o mesmo na hora. Com o Cérebro pausado, nada disso roda. Uma pergunta que dá erro 3 vezes sai da fila.
 - O cron agora registra cada execução (quando, quanto tempo levou e quais rotinas deram erro). Se ele parar por mais de 20 minutos, o Cérebro avisa você.
+
+### Política comercial da IA e preço por lead (migração 63)
+- **A IA responde sozinha só o roteiro:**
+  - "quem é": ela se apresenta como **assistente virtual** e nunca finge ser pessoa;
+  - "quanto custa": só o **preço que você definiu para aquele lead**;
+  - "o que inclui": o texto que você cadastrou;
+  - pediu o link ou mostrou interesse: ela manda a prévia.
+- **O resto volta para você:** proposta, fechamento, negociação e qualquer outro assunto. A IA **nunca fecha sozinha e nunca dá desconto**. As respostas automáticas são modelos fixos, então não sai valor nem promessa inventada.
+- **Preço por lead:** em Prospecção → Conversas → "💰 Preço deste lead", você define a criação, a mensalidade e uma observação. "Salvar e responder o preço" já manda a resposta. Lead sem preço que pergunta o valor gera um aviso e uma tarefa "Definir o preço" na fila do Cérebro.
+- **O que está incluído:** fica em Prospecção → Piloto → Vendedora IA. A oferta geral virou só referência sua: a IA não a usa para responder preço.
+- **Fechamento aprovado no Jarvis:** a cobrança usa o preço de criação do lead quando houver.
+
+### Aprovação em lote (Jarvis → Aprovações)
+- Marque por tipo (por exemplo, todas as de "reativar") ou uma a uma, e clique em "Aprovar marcadas" ou "Recusar marcadas".
+- Os envios saem com a mensagem sugerida, até 50 por vez e dentro do limite de 30 por dia.
+- "Fechar" nunca vai em lote: é sempre uma por uma.
+
+### Engenheiro (Claude Code agendado)
+- **O que ele faz:** lê as tarefas de engenharia que o Cérebro abre (cron com erro, IA lenta, tarefa falhando, banco), corrige num branch, roda os testes e relata em Cérebro → Tarefas.
+- **Publicar só depois do seu "Autorizar".** Ele não aprova nada, não muda controles nem a própria chave e para com a pausa ou a parada de emergência.
+- **A chave:** é gerada em Cérebro → Controles, aparece uma única vez e pode ser revogada a qualquer momento.
+- Manual e instruções do agendamento: `docs/cerebro/ENGENHEIRO.md`.
 ### Plano com os posts prontos (v19)
 - **⚡ Gerar meu plano pronto** (Admin → Marketing): escolha semana ou mês, posts por semana (3, 5 ou todo dia) e
   stories por dia. A IA monta o calendário no **melhor horário de cada formato** (Reels à noite, carrossel no almoço,
