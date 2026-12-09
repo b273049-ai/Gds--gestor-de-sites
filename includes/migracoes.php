@@ -5,7 +5,7 @@
 // de repetir). Assim ninguém precisa lembrar de colar SQL no Supabase
 // depois de atualizar os arquivos da plataforma.
 // ============================================================
-const GDS_SCHEMA_VERSAO = 62;
+const GDS_SCHEMA_VERSAO = 63;
 
 // versão => [arquivo, consulta que diz se ela já está aplicada]
 function gds_migracoes() {
@@ -64,6 +64,7 @@ function gds_migracoes() {
         60 => ['adicional_60_cerebro_search_path.sql', "NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname IN ('cerebro_evt','cerebro_seg_empresa') AND pronamespace='public'::regnamespace AND NOT COALESCE(array_to_string(proconfig, ',') LIKE '%search_path=%', false))"],
         61 => ['adicional_61_cerebro_fundacao.sql', "to_regclass('public.cerebro_tarefas') IS NOT NULL AND to_regclass('public.cerebro_tarefa_log') IS NOT NULL AND to_regclass('public.cerebro_conhecimento_versoes') IS NOT NULL AND EXISTS (SELECT 1 FROM pg_indexes WHERE indexname='uq_cerebro_tarefas_chave_aberta') AND " . $coluna('ia_uso', 'ms_total')],
         62 => ['adicional_62_cerebro_perguntas.sql', "to_regclass('public.cerebro_perguntas') IS NOT NULL AND EXISTS (SELECT 1 FROM pg_class WHERE relname='cerebro_perguntas' AND relrowsecurity)"],
+        63 => ['adicional_63_preco_lead.sql', $coluna('prospects', 'preco_criacao') . ' AND ' . $coluna('prospects', 'preco_mensal') . ' AND ' . $coluna('prospects', 'preco_obs') . ' AND ' . $coluna('prospects', 'preco_definido_em')],
     ];
 }
 

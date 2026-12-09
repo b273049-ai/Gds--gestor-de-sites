@@ -381,7 +381,7 @@ function inv_tendencia($p) {
     $t = cerebro_q("SELECT titulo, link, fonte, nicho FROM jarvis_trends WHERE id=?", [(int)($p['trend_id'] ?? 0)])[0] ?? null;
     if (!$t) return ['estado' => 'sem_dados', 'resposta' => 'O assunto saiu do radar.', 'evidencia' => 'jarvis_trends', 'amostra' => 0];
     $n = function_exists('jarvis_normalizar') ? jarvis_normalizar($t['titulo']) : mb_strtolower($t['titulo']);
-    $palavras = ['site', 'agendamento', 'agenda', 'whatsapp', 'instagram', 'pequeno', 'negocio', 'empreendedor', 'loja', 'delivery', 'barbearia', 'salao', 'clinica', 'restaurante', 'ia', 'inteligencia artificial', 'automacao', 'google', 'pix', 'vendas', 'marketing'];
+    $palavras = ['site', 'agendamento', 'agenda', 'whatsapp', 'instagram', 'pequeno', 'negocio', 'empreendedor', 'loja', 'delivery', 'barbearia', 'salao', 'clinica', 'restaurante', 'inteligencia artificial', 'automacao', 'google', 'pix', 'vendas', 'marketing'];
     $achou = array_values(array_filter($palavras, fn($w) => preg_match('/\b' . preg_quote($w, '/') . '\b/u', $n)));
     $fonte = $t['fonte'] . ($t['link'] ? ' — ' . mb_substr($t['link'], 0, 200) : '');
     if (!$achou) return ['estado' => 'respondida', 'resposta' => 'Sem relação direta com o que o GDS vende: "' . mb_strimwidth($t['titulo'], 0, 120, '…') . '".', 'evidencia' => "Radar do Jarvis ($fonte)", 'amostra' => 1, 'confianca' => 30, 'conclusao' => 'hipotese', 'conhecimento' => false];

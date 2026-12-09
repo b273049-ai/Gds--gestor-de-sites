@@ -19,7 +19,7 @@ require_once __DIR__ . '/ia_helper.php';
 require_once __DIR__ . '/whatsapp.php';
 require_once __DIR__ . '/prospeccao_vendedor.php';
 
-const PROSP_INTENCOES = ['fechar' => 'Quer fechar 💰', 'interessado' => 'Interessado', 'preco' => 'Perguntou o preço', 'link' => 'Pediu o link', 'duvida' => 'Tem dúvida', 'quem' => 'Quer saber quem é',
+const PROSP_INTENCOES = ['fechar' => 'Quer fechar 💰', 'interessado' => 'Interessado', 'preco' => 'Perguntou o preço', 'inclui' => 'Perguntou o que inclui', 'link' => 'Pediu o link', 'duvida' => 'Tem dúvida', 'quem' => 'Quer saber quem é',
     'sem_tempo' => 'Sem tempo agora', 'ja_tenho' => 'Já tem site', 'nao_preciso' => 'Acha que não precisa', 'nao_quer' => 'Não quer', 'parar' => 'Pediu para parar', 'outro' => 'Outro assunto'];
 
 // Perfis de risco: cada um liga horário, dias, ritmo, máximo por dia, aquecimento e freios de uma vez.
@@ -442,23 +442,21 @@ function prosp_analisar_resposta($id) {
     elseif ($int === 'ja_tenho') $pdo->prepare("UPDATE prospects SET proximo_contato=NULL WHERE id=?")->execute([$id]);
     elseif ($int === 'sem_tempo') $pdo->prepare("UPDATE prospects SET proximo_contato=CURRENT_DATE + 7 WHERE id=?")->execute([$id]);
     elseif (in_array($int, ['interessado', 'preco', 'link', 'fechar'], true)) $pdo->prepare("UPDATE prospects SET status=CASE WHEN status IN ('novo','contatado','respondeu') THEN 'negociando' ELSE status END WHERE id=?")->execute([$id]);
-    // Responde sozinho: no automático a IA conversa até fechar (com um teto por lead para nunca virar robô sem fim)
-    $respondeu = false; $fechou = false;
+    // Responde sozinho só o roteiro (política comercial, Etapa 5): quem é, preço DO LEAD, o que inclui e a prévia.
+    // Fechamento, proposta e o resto voltam para o dono. Teto de respostas automáticas por lead continua valendo.
+    require_once __DIR__ . '/comercial_politica.php';
+    $respondeu = false; $fechou = false; $semPreco = false;
     $modo = get_config('prosp_ia_responde', 'sugerir');
     $max = max(2, min(30, (int)get_config('prosp_ia_max', '12')));
     $jaCliente = !empty($p['empresa_id']) || $p['status'] === 'fechado';
-    $email = (string)($d['email'] ?? '');
-    if ($email === '' && preg_match('/[\w.+-]+@[\w-]+\.[\w.]+/u', $ultima, $mm)) $email = $mm[0];
-    if ($modo === 'auto' && !$jaCliente && $int === 'fechar' && get_config('prosp_ia_fecha', '1') === '1') {
-        $f = prosp_ia_fechar($p, $email);
-        $fechou = $respondeu = !empty($f['ok']);
-    } elseif ($modo === 'auto' && !$jaCliente && $sug && (int)$p['auto_respostas'] < $max && !empty($d['seguro_responder_sozinho']) && $int !== 'parar') {
-        $r = prosp_enviar_plataforma($p, $sug[0], 'prosp_ia', random_int(45, 150)); // resposta humana não sai em 1 segundo
+    if ($int === 'preco' && com_preco_lead($p) === null) { $semPreco = true; com_pedir_preco_ao_dono($p); }
+    if ($modo === 'auto' && !$jaCliente && $int !== 'parar' && (int)$p['auto_respostas'] < $max && ($txt = com_resposta_roteiro($p, $int)) !== null) {
+        $r = prosp_enviar_plataforma($p, $txt, 'prosp_ia', random_int(45, 150)); // resposta humana não sai em 1 segundo
         if ($r['ok']) { $respondeu = true; $pdo->prepare("UPDATE prospects SET auto_respostas=COALESCE(auto_respostas,0)+1 WHERE id=?")->execute([$id]); }
     }
     if (get_config('prosp_alerta_respostas', '1') === '1' && !$fechou) {
         prosp_alertar("💬 {$p['nome']} respondeu: \"" . mb_strimwidth($ultima, 0, 160, '…') . "\"\nLeitura da IA: " . PROSP_INTENCOES[$int]
-            . ($respondeu ? "\n🤖 A IA já respondeu por você." : ($int === 'fechar' ? "\n💰 Quer fechar! Prospecção → 🎉 Fechou! Virar cliente." : "\nResponda em Admin → Prospecção → Conversas.")));
+            . ($respondeu ? "\n🤖 A IA já respondeu por você (roteiro)." : ($int === 'fechar' ? "\n💰 Quer fechar! Prospecção → 🎉 Fechou! Virar cliente." : ($semPreco ? "\n💰 Defina o preço deste lead em Prospecção → Conversas: sem preço definido a IA não responde valor." : "\nResponda em Admin → Prospecção → Conversas."))));
     }
     return $int;
 }
@@ -466,9 +464,11 @@ function prosp_analisar_resposta($id) {
 // Sem IA: leitura simples por palavras (para o funil não ficar parado)
 function prosp_ler_sem_ia($texto, $p) {
     $t = mb_strtolower($texto);
+    require_once __DIR__ . '/comercial_politica.php';
     $link = prosp_link_previa($p);
     $int = match (true) {
         (bool)preg_match('/quanto|pre[cç]o|valor|custa|mensal/u', $t) => 'preco',
+        (bool)preg_match('/o que (vem|tem|inclui)|inclu[ií]|vem com|tem agendamento|faz o qu[eê]/u', $t) => 'inclui',
         (bool)preg_match('/fechado|pode fazer|pode criar|vamos fazer|bora fazer|quero o site|quero fechar|aceito|manda o pix|como pago/u', $t) => 'fechar',
         (bool)preg_match('/manda|envia|pode mandar|link|quero ver|mostra/u', $t) => 'link',
         (bool)preg_match('/quem [eé]|quem fala|de onde|qual empresa/u', $t) => 'quem',
@@ -481,11 +481,12 @@ function prosp_ler_sem_ia($texto, $p) {
     $resp = ['link' => ["Claro! Aqui está: $link\nMontei com o nome e as fotos de vocês. Me conta o que achou?"],
              'interessado' => ["Que bom! Aqui está a demonstração: $link\nSe gostar, deixo do jeito de vocês e no ar ainda essa semana."],
              'quem' => ['Sou ' . (get_config('prosp_vendedor', '') ?: 'da equipe') . ' da ' . (get_config('mkt_marca', '') ?: 'GDS Sites') . ". A gente monta sites para negócios da região. Fiz uma demonstração com o nome de vocês: $link"],
-             'preco' => [(($pr = prosp_oferta_txt()) ? "Para começar: $pr, sem fidelidade." : 'Depende do plano, e é sem fidelidade.') . " Já vem com agendamento online, confirmação no WhatsApp e o seu domínio. Olha como fica o de vocês: $link\nPosso deixar o seu no ar hoje?"],
+             'preco' => [($pr = com_preco_lead($p)) ? "Para a {$p['nome']}: $pr. Já vem com " . com_inclui_txt() . ". Olha como fica o de vocês: $link" : "Vou confirmar o valor certinho para a {$p['nome']} e já te falo, combinado? Enquanto isso, olha como fica o site de vocês: $link"],
+             'inclui' => ['Já vem com ' . com_inclui_txt() . ". Dá uma olhada em como fica o de vocês: $link"],
              'ja_tenho' => ['Ah, que ótimo! Se um dia quiser comparar, a demonstração fica aqui: ' . $link . ' Sucesso aí!'],
              'sem_tempo' => ['Tranquilo! Te chamo semana que vem, pode ser?'],
              'nao_quer' => ['Sem problema, obrigado pela resposta! Sucesso por aí 🙏']][$int] ?? [];
-    return ['intencao' => $int, 'leitura' => 'Leitura automática por palavras (ligue a IA para uma leitura melhor).', 'respostas' => $resp, 'proximo_passo' => '', 'seguro_responder_sozinho' => in_array($int, ['link', 'quem'], true)];
+    return ['intencao' => $int, 'leitura' => 'Leitura automática por palavras (ligue a IA para uma leitura melhor).', 'respostas' => $resp, 'proximo_passo' => '', 'seguro_responder_sozinho' => false];
 }
 
 // Chegou pela ponte ou pelo webhook: grava já e deixa a IA para depois de responder
