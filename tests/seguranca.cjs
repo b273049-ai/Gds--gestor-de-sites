@@ -246,6 +246,11 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     await anon.post('/admin/cerebro.php', { form: { acao: 'config', ia_teto_mensal: '999' } }); exigir(cfg('ia_teto_mensal') === '', 'sem sessão mudou o teto');
     const ea = await sessao(A.email); const tA = await csrfDe(ea, '/empresa/index.php');
     r = await ea.get('/admin/cerebro.php', { maxRedirects: 0 }); exigir([302, 401, 403].includes(r.status()), 'empresa abriu o cérebro: ' + r.status());
+    // atualização ao vivo da tela Agora (redesign 2026-12): só admin; sem sessão ou como empresa não devolve o miolo
+    for (const [quem, c] of [['sem sessão', anon], ['empresa', ea]]) {
+      const rp = await c.get('/admin/cerebro.php?aba=agora&parcial=1', { maxRedirects: 0 }); const tp = await rp.text();
+      exigir([302, 401, 403].includes(rp.status()) && !tp.includes('cb-agora-vivo'), quem + ' leu o painel ao vivo do cérebro: ' + rp.status());
+    }
     await ea.post('/admin/cerebro.php', { form: { csrf_token: tA, acao: 'desfazer', id: mid }, maxRedirects: 0 });
     await ea.post('/admin/cerebro.php', { form: { csrf_token: tA, acao: 'config', ia_teto_mensal: '999' }, maxRedirects: 0 });
     exigir(cfg('prosp_ab_vencedora') === 'b' && cfg('ia_teto_mensal') === '', 'empresa desfez ou mudou o teto');
@@ -299,7 +304,7 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     exigir(sql(`SELECT estado FROM cerebro_tarefas WHERE id=${tid}`) === 'aguardando_aprovacao', 'tarefa mudou sem admin/CSRF');
     exigir(+sql("SELECT count(*) FROM cerebro_conhecimento") === 0, 'memória gravada por quem não é admin');
     // a parte de dentro da tela não executa sozinha (nem pelo caminho direto)
-    for (const u of ['/includes/cerebro_central_ui.php', '/includes/cerebro_nucleo.php', '/includes/cerebro_aprendizado.php', '/includes/cerebro_painel.php', '/includes/cerebro_painel_ui.php', '/includes/cron_vigia.php']) {
+    for (const u of ['/includes/cerebro_central_ui.php', '/includes/cerebro_agora_ui.php', '/includes/cerebro_nucleo.php', '/includes/cerebro_aprendizado.php', '/includes/cerebro_painel.php', '/includes/cerebro_painel_ui.php', '/includes/cron_vigia.php']) {
       const r = await anon.get(u); exigir([403, 404].includes(r.status()), u + ' respondeu ' + r.status());
     }
     // conteúdo externo vira dado: título de tarefa com instrução não muda nada e sai escapado

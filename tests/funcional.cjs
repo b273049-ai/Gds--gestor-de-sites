@@ -596,13 +596,13 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
                 NOW() - interval '20 days', CASE WHEN g <= 20 THEN NOW() - interval '19 days' END
          FROM generate_series(1, 64) g`);
     const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/cerebro.php');
-    let h = await (await ad.get('/admin/cerebro.php')).text();
+    let h = await (await ad.get('/admin/cerebro.php?aba=aprendizado')).text();
     exigir(!ERRO_PHP.test(h) && /Teste da 1ª mensagem/.test(h) && /Custo de IA por recurso/.test(h), 'tela do cérebro com erro');
     await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'rodar' } });
     exigir(sql("SELECT valor FROM configuracoes WHERE chave='prosp_ab_vencedora'") === 'b', 'a versão que mais vende (B) não foi aplicada');
     const mid = sql("SELECT id FROM cerebro_mudancas WHERE tipo='ab_vencedora' AND status='aplicada' ORDER BY id DESC LIMIT 1");
     exigir(mid !== '', 'a mudança não foi registrada');
-    h = await (await ad.get('/admin/cerebro.php')).text(); exigir(/em uso para todos/.test(h) && /Desfazer/.test(h), 'tela não mostra a vencedora e o desfazer');
+    h = await (await ad.get('/admin/cerebro.php?aba=aprendizado')).text(); exigir(/em uso para todos/.test(h) && /Desfazer/.test(h), 'tela não mostra a vencedora e o desfazer');
     await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'desfazer', id: mid } });
     exigir(sql("SELECT coalesce((SELECT valor FROM configuracoes WHERE chave='prosp_ab_vencedora'),'')") === '', 'desfazer não voltou a configuração');
     exigir(sql(`SELECT status FROM cerebro_mudancas WHERE id=${mid}`) === 'desfeita', 'mudança não ficou como desfeita');
@@ -915,6 +915,31 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     exigir(sql("SELECT valor FROM configuracoes WHERE chave='cron_trava'") === '', 'trava não foi solta');
     exigir(sql("SELECT valor FROM configuracoes WHERE chave='cron_alerta_em'") === '', 'aviso não foi zerado');
     sql("DELETE FROM configuracoes WHERE chave IN ('wa_api_tipo','wa_api_chave','wa_plataforma_ativo','prosp_whatsapp_alerta','cron_alerta_em','cron_trava')");
+  });
+  await teste('cerebro', 'Cérebro (redesign): a tela Agora mostra o núcleo com o estado real, todas as 11 seções abrem sem erro de PHP e a atualização ao vivo devolve só o miolo', async () => {
+    const ad = await sessao(FIX.admin.email);
+    sql("DELETE FROM configuracoes WHERE chave IN ('cerebro_pausado','cerebro_emergencia','jarvis_auto_pausado')");
+    const agora = Math.floor(Date.now() / 1000) - 3 * 60;
+    sql(`INSERT INTO configuracoes (chave, valor) VALUES ('cron_ultimo', '{"quando":${agora},"segundos":2.5,"erros":[]}') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor`);
+    sql("INSERT INTO cerebro_tarefas (chave, tipo, titulo, destino, estado) VALUES ('func-cb1', 'verificar', 'Tarefa esperando o dono <b>x</b>', 'dono', 'aguardando_aprovacao') ON CONFLICT DO NOTHING");
+    let h = await (await ad.get('/admin/cerebro.php')).text();
+    exigir(!ERRO_PHP.test(h), 'erro de PHP na tela Agora');
+    exigir(/class="cb-nucleo" data-saude="ok"/.test(h), 'o núcleo não mostrou o estado "ok" com o cron rodando há 3 min');
+    exigir(h.includes('Tarefa esperando o dono &lt;b&gt;x&lt;/b&gt;') && !h.includes('<b>x</b>'), 'a tarefa esperando não apareceu escapada no painel');
+    exigir(/<a[^>]+aria-current="page"[^>]*>.*?Agora/s.test(h), 'a seção Agora não ficou marcada como atual');
+    // cron parado: o núcleo passa a "atraso" (nada é simulado)
+    sql(`UPDATE configuracoes SET valor='{"quando":${agora - 40 * 60},"segundos":1}' WHERE chave='cron_ultimo'`);
+    const p = await ad.get('/admin/cerebro.php?aba=agora&parcial=1'); const ph = await p.text();
+    exigir(p.status() === 200 && ph.includes('cb-agora-vivo') && !/<html|<nav class="cb-nav"/.test(ph), 'a atualização ao vivo não devolveu só o miolo');
+    exigir(/data-saude="atraso"/.test(ph), 'o núcleo não mostrou o cron atrasado');
+    const ruins = [];
+    for (const aba of ['aprendizado', 'investigacoes', 'comercial', 'jarvis', 'engenharia', 'objetivos', 'memoria', 'tarefas', 'controles', 'linha']) {
+      const r = await ad.get('/admin/cerebro.php?aba=' + aba); const t = await r.text();
+      if (r.status() !== 200 || ERRO_PHP.test(t) || !t.includes('aria-current="page"')) ruins.push(aba + '=' + r.status());
+    }
+    exigir(!ruins.length, 'seções com problema: ' + ruins.join(', '));
+    sql("DELETE FROM cerebro_tarefas WHERE chave='func-cb1'"); sql("DELETE FROM configuracoes WHERE chave='cron_ultimo'");
+    return { detalhe: 'Agora + 10 seções + parcial' };
   });
   await teste('engenheiro', 'ciclo do engenheiro: chave mostrada uma vez, pega, relata no branch com testes, só publica depois do OK do dono', async () => {
     sql("DELETE FROM cerebro_tarefas"); sql("DELETE FROM configuracoes WHERE chave IN ('engenheiro_chave_hash','cerebro_pausado','cerebro_emergencia')");

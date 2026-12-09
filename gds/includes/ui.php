@@ -39,6 +39,18 @@ function icone($nome, $tamanho = 18) {
         'lapis'     => '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
         'lixeira'   => '<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
         'menu'      => '<path d="M3 6h18M3 12h18M3 18h18"/>',
+        'pulso'     => '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+        'lupa'      => '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+        'alvo'      => '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+        'camadas'   => '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>',
+        'escudo'    => '<path d="M12 3 4 6v6c0 5 3.4 8.3 8 9 4.6-.7 8-4 8-9V6z"/>',
+        'chevron'   => '<path d="m6 9 6 6 6-6"/>',
+        'seta-cima' => '<path d="M12 19V5M5 12l7-7 7 7"/>',
+        'seta-baixo'=> '<path d="M12 5v14M19 12l-7 7-7-7"/>',
+        'fechar'    => '<path d="M18 6 6 18M6 6l12 12"/>',
+        'painel'    => '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/>',
+        'ajustes'   => '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+        'ocultar'   => '<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c7 0 11 7 11 7a18 18 0 0 1-3.2 4M6.6 6.6A18 18 0 0 0 1 12s4 7 11 7a10 10 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
         'mapa'      => '<path d="M9 4 3 6.5v13L9 17l6 2.5 6-2.5V4l-6 2.5z"/><path d="M9 4v13M15 6.5v13"/>',
     ];
     return '<svg class="ico" data-icone="' . e($nome) . '" width="' . (int)$tamanho . '" height="' . (int)$tamanho . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . ($p[$nome] ?? '') . '</svg>';
@@ -46,18 +58,25 @@ function icone($nome, $tamanho = 18) {
 
 function menu_item($href, $arquivo, $icone, $rotulo, $extraClasse = '') {
     $ativo = basename($_SERVER['PHP_SELF']) === $arquivo ? ' active' : '';
-    return '<a href="' . e($href) . '" class="' . trim($ativo . ' ' . $extraClasse) . '">' . icone($icone) . '<span>' . e($rotulo) . '</span></a>';
+    return '<a href="' . e($href) . '" class="' . trim($ativo . ' ' . $extraClasse) . '" title="' . e($rotulo) . '"' . ($ativo ? ' aria-current="page"' : '') . '>' . icone($icone) . '<span>' . e($rotulo) . '</span></a>';
+}
+
+// Botão de recolher a barra lateral no computador (o estado fica no aparelho; gds-app.js troca e grava)
+function sidebar_recolher_botao() {
+    return '<button type="button" class="sidebar-recolher js-sidebar-recolher" aria-pressed="false" aria-label="Recolher menu lateral" title="Recolher menu lateral">' . icone('painel', 18) . '</button>';
 }
 
 // <head> padrão do painel
 function painel_head($titulo) {
-    return '<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+    // barra lateral recolhida (preferência do aparelho) aplicada antes de desenhar, para a tela não pular
+    return '<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
+         . '<script>try{if(localStorage.getItem("gds-sidebar")==="1")document.documentElement.classList.add("sidebar-recolhida")}catch(e){}</script>'
          . '<title>' . e($titulo) . '</title>'
          . '<link rel="preload" href="/assets/fontes/inter-latin.woff2" as="font" type="font/woff2" crossorigin>'
-         . '<link rel="stylesheet" href="/assets/css/style.css?v=10"><script src="/assets/js/gds-painel-editores.js?v=2" defer></script>'
+         . '<link rel="stylesheet" href="/assets/css/style.css?v=11"><script src="/assets/js/gds-painel-editores.js?v=2" defer></script>'
          . '<link rel="manifest" href="/app/manifest.php"><meta name="theme-color" content="#0b0d18">'
          . '<link rel="icon" type="image/png" sizes="192x192" href="/assets/img/app/icone-192.png?v=1"><link rel="apple-touch-icon" href="/assets/img/app/apple-touch-180.png?v=1">'
          . '<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="GDS">'
-         . '<script src="/assets/js/gds-app.js?v=1" defer></script>'
+         . '<script src="/assets/js/gds-app.js?v=2" defer></script>'
          . '<meta name="csrf-token" content="' . csrf_token() . '">';
 }

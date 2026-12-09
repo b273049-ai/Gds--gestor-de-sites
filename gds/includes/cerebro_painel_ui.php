@@ -37,16 +37,16 @@ $intNome = ['nao_quer' => 'Não quer', 'ja_tenho' => 'Já tem site', 'nao_precis
 <?php elseif ($aba === 'jarvis'):
     $j = painel_jarvis(); $cron = $j['cron']; ?>
 <div class="cards">
-    <div class="card"><div class="label">Estado</div><div class="value" style="font-size:20px"><?= $j['emergencia'] ? '🛑 Parada' : ($j['pausado'] ? '⏸ Pausado' : '✅ Ativo') ?></div><div class="sub">rotinas automáticas</div></div>
+    <div class="card"><div class="label">Estado</div><div class="value" style="font-size:20px"><?= $j['emergencia'] ? '<span class="cb-estado" data-estado="perigo">Parada</span>' : ($j['pausado'] ? '<span class="cb-estado" data-estado="off">Pausado</span>' : '<span class="cb-estado" data-estado="on">Ativo</span>') ?></div><div class="sub">rotinas automáticas</div></div>
     <div class="card"><div class="label">Comandos (7 dias)</div><div class="value"><?= (int)$j['comandos_7d'] ?></div><div class="sub">pedidos seus ao Jarvis</div></div>
     <div class="card"><div class="label">Tarefas executadas (7 dias)</div><div class="value"><?= (int)$j['tarefas_ok_7d'] ?></div><div class="sub"><?= (int)$j['tarefas_falha_7d'] ?> falharam</div></div>
     <div class="card"><div class="label">Mensagens aprovadas (7 dias)</div><div class="value"><?= (int)$j['envios_7d'] ?></div><div class="sub"><?= (int)$j['erros_7d'] ?> erro(s) no histórico</div></div>
 </div>
 <div class="form-box largo">
     <h3>Integrações</h3>
-    <ul class="cb-lista"><?php foreach ($j['integracoes'] as $nome => $ok): ?><li><?= $ok ? '✅' : '⚪' ?> <?= e($nome) ?>: <?= $ok ? 'ligada' : 'não configurada' ?></li><?php endforeach; ?></ul>
+    <ul class="cb-lista"><?php foreach ($j['integracoes'] as $nome => $ok): ?><li class="cb-estado" data-estado="<?= $ok ? 'on' : 'off' ?>"><?= e($nome) ?>: <?= $ok ? 'ligada' : 'não configurada' ?></li><?php endforeach; ?></ul>
     <p class="dica">Cron: <?= $cron ? 'última execução ' . e($quando(date('c', (int)$cron['quando']))) . ', em ' . e(number_format((float)$cron['segundos'], 1, ',', '.')) . ' s' . (!empty($cron['erros']) ? '; com erro em ' . e(implode(', ', array_keys($cron['erros']))) : ', sem erro') : 'ainda sem registro' ?>.</p>
-    <?php if ($j['interrompido']): ?><p class="dica">⚠️ A execução de <?= e($quando(date('c', (int)$j['interrompido']['quando']))) ?> parou no meio, depois de "<?= e($j['interrompido']['depois_de']) ?>"<?= $j['interrompido']['erro'] !== '' ? ': ' . e($j['interrompido']['erro']) : '' ?>.</p><?php endif; ?>
+    <?php if ($j['interrompido']): ?><p class="dica cb-estado" data-estado="aviso">A execução de <?= e($quando(date('c', (int)$j['interrompido']['quando']))) ?> parou no meio, depois de "<?= e($j['interrompido']['depois_de']) ?>"<?= $j['interrompido']['erro'] !== '' ? ': ' . e($j['interrompido']['erro']) : '' ?>.</p><?php endif; ?>
     <p class="dica">Se o cron ficar <?= (int)$j['vigia_min'] ?> minutos sem rodar, o Conector do WhatsApp (ou a sua visita ao painel) percebe e avisa você no WhatsApp, no máximo uma vez por hora. Sem o Conector ligado e sem visita, ninguém percebe: o sistema não tem um vigia independente 24 horas.</p>
 </div>
 <div class="form-box largo">
@@ -126,7 +126,7 @@ $intNome = ['nao_quer' => 'Não quer', 'ja_tenho' => 'Já tem site', 'nao_precis
     $dia = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['dia'] ?? '')) ? $_GET['dia'] : date('Y-m-d');
     if (strtotime($dia) > time()) $dia = date('Y-m-d');
     $r = painel_relatorio($dia); $ev = painel_linha($dia);
-    $tipoRot = ['investigou' => '🔎 Investigou', 'aprendeu' => '🧩 Aprendeu', 'executou' => '✅ Executou', 'tarefa' => '📋 Tarefa', 'alterou' => '🛠 Alterou', 'jarvis' => '🤖 Jarvis'];
+    $tipoRot = ['investigou' => 'Investigou', 'aprendeu' => 'Aprendeu', 'executou' => 'Executou', 'tarefa' => 'Tarefa', 'alterou' => 'Alterou', 'jarvis' => 'Jarvis'];
     $ant = date('Y-m-d', strtotime($dia . ' -1 day')); $prox = date('Y-m-d', strtotime($dia . ' +1 day')); ?>
 <nav class="cb-filtros" aria-label="Escolher o dia">
     <a href="cerebro.php?aba=linha&amp;dia=<?= e($ant) ?>">← <?= e(date('d/m', strtotime($ant))) ?></a>

@@ -7,7 +7,7 @@ $soRastreio = ($mods['empresa']['segmento_slug'] ?? '') === 'rastreio-motoboy';
 <button class="sidebar-toggle" onclick="document.body.classList.toggle('sidebar-aberta')" aria-label="Abrir menu"><?= icone('menu', 20) ?></button>
 <div class="sidebar-overlay" onclick="document.body.classList.remove('sidebar-aberta')"></div>
 <aside class="sidebar">
-    <div class="sidebar-brand"><span class="brand-logo">G</span><div><strong>Meu Negócio</strong><small><?= e($soRastreio ? 'Rastreamento de entregas' : (atendimento_modos()[$mods['modo']]['nome'] ?? 'GDS')) ?></small></div></div>
+    <div class="sidebar-brand"><span class="brand-logo">G</span><div><strong>Meu Negócio</strong><small><?= e($soRastreio ? 'Rastreamento de entregas' : (atendimento_modos()[$mods['modo']]['nome'] ?? 'GDS')) ?></small></div><?= sidebar_recolher_botao() ?></div>
     <nav>
         <?php if ($soRastreio):
             // Segmento "Rastreamento de motoboys": painel enxuto, só o que a loja usa

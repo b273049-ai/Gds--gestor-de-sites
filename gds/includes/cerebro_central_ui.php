@@ -75,7 +75,7 @@ $botao = function ($acao, $campos, $rotulo, $classe = 'btn btn-ghost btn-sm') us
 <div class="form-box largo" id="log">
     <h3>Tarefa #<?= (int)$verLog ?>: <?= e($tl[0]['titulo']) ?></h3>
     <?php if (is_array($res) && isset($res['itens'])): ?>
-    <ul class="cb-lista"><?php foreach ($res['itens'] as $i): ?><li><?= !empty($i['ok']) ? '✅' : '⚠️' ?> <?= e((string)($i['detalhe'] ?? '')) ?></li><?php endforeach; ?></ul>
+    <ul class="cb-lista"><?php foreach ($res['itens'] as $i): ?><li class="cb-estado" data-estado="<?= !empty($i['ok']) ? 'on' : 'aviso' ?>"><?= e((string)($i['detalhe'] ?? '')) ?></li><?php endforeach; ?></ul>
     <?php elseif ($res): ?><pre class="cb-json"><?= e(json_encode($res, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)) ?></pre><?php endif; ?>
     <?php if ($tl[0]['evidencia']): ?><p class="dica"><strong>Evidência:</strong> <?= e($tl[0]['evidencia']) ?></p><?php endif; ?>
     <div class="tabela-wrap"><table><thead><tr><th>Quando</th><th>De</th><th>Para</th><th>Quem</th><th>Nota</th></tr></thead><tbody>
@@ -204,12 +204,12 @@ $botao = function ($acao, $campos, $rotulo, $classe = 'btn btn-ghost btn-sm') us
     <h3>Controles</h3>
     <?php foreach ($ctl as [$k, $nome, $desc, $pausado]): ?>
     <div class="cb-controle">
-        <div><strong><?= e($nome) ?>:</strong> <?= $pausado ? '⏸ pausado' : '▶ funcionando' ?><br><small class="muted"><?= e($desc) ?></small></div>
+        <div><strong><?= e($nome) ?>:</strong> <?= $pausado ? '<span class="cb-estado" data-estado="off">pausado</span>' : '<span class="cb-estado" data-estado="on">funcionando</span>' ?><br><small class="muted"><?= e($desc) ?></small></div>
         <?= $botao('controle', ['o_que' => $k, 'ligar' => $pausado ? '0' : '1'], $pausado ? 'Retomar' : 'Pausar', $pausado ? 'btn btn-sm' : 'btn btn-ghost btn-sm') ?>
     </div>
     <?php endforeach; ?>
     <div class="cb-controle cb-emergencia">
-        <div><strong>Parada de emergência:</strong> <?= cerebro_emergencia() ? '🛑 ACIONADA' : 'desligada' ?><br><small class="muted">Para o Cérebro, as rotinas do Jarvis e o piloto automático da prospecção de uma vez. Também dá para acionar dizendo ao Jarvis "parada de emergência". Retomar é só por aqui.</small></div>
+        <div><strong>Parada de emergência:</strong> <?= cerebro_emergencia() ? '<span class="cb-estado" data-estado="perigo">acionada</span>' : '<span class="cb-estado" data-estado="off">desligada</span>' ?><br><small class="muted">Para o Cérebro, as rotinas do Jarvis e o piloto automático da prospecção de uma vez. Também dá para acionar dizendo ao Jarvis "parada de emergência". Retomar é só por aqui.</small></div>
         <?= $botao('controle', ['o_que' => 'emergencia', 'ligar' => cerebro_emergencia() ? '0' : '1'], cerebro_emergencia() ? 'Desligar a parada' : 'Acionar parada de emergência', cerebro_emergencia() ? 'btn btn-sm' : 'btn btn-perigo btn-sm') ?>
     </div>
     <?php if (cerebro_emergencia()): ?><p class="dica">Ao desligar a parada, o piloto da prospecção continua pausado até você religá-lo em Prospecção → Piloto automático.</p><?php endif; ?>
