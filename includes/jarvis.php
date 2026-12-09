@@ -162,9 +162,39 @@ function jarvis_lembrar($texto, $tipo = 'fato') {
     global $pdo;
     $texto = mb_substr(trim(strip_tags($texto)), 0, 500);
     if ($texto === '') return false;
-    $pdo->prepare("INSERT INTO jarvis_memoria (tipo, texto) VALUES (?,?)")->execute([$tipo, $texto]);
+    $st = $pdo->prepare("INSERT INTO jarvis_memoria (tipo, texto) VALUES (?,?) RETURNING id");
+    $st->execute([$tipo, $texto]);
+    $id = (int)$st->fetchColumn();
     jarvis_registrar('memoria', 'Guardou: ' . $texto);
+    // Memória compartilhada: o que o dono mandou guardar vale também para o Cérebro (preferência, confiança 100)
+    require_once __DIR__ . '/cerebro_nucleo.php';
+    cerebro_conhecimento_salvar($texto, ['chave' => 'jarvis_memoria:' . $id, 'categoria' => 'preferencia', 'tipo' => 'preferencia', 'origem' => 'dono', 'confianca' => 100, 'fonte' => 'Dito ao Jarvis pelo dono.']);
     return true;
+}
+
+// Esquecer no Jarvis = expirar na memória compartilhada (fica no histórico de versões, não é usado mais)
+function jarvis_esquecer_compartilhada($ids) {
+    require_once __DIR__ . '/cerebro_nucleo.php';
+    if ($ids === 'todas') {
+        foreach (cerebro_q("SELECT chave FROM cerebro_conhecimento WHERE chave LIKE 'jarvis_memoria:%' AND status <> 'expirado'") as $r) cerebro_conhecimento_status($r['chave'], 'expirado', 'Dono pediu para esquecer tudo.');
+        return;
+    }
+    foreach ((array)$ids as $id) cerebro_conhecimento_status('jarvis_memoria:' . (int)$id, 'expirado', 'Dono pediu para esquecer.');
+}
+
+function jarvis_cmd_cerebro_status($m, $orig) {
+    require_once __DIR__ . '/cerebro_nucleo.php';
+    return ['texto' => cerebro_status_texto(), 'cartoes' => [['titulo' => 'Cérebro', 'itens' => [['texto' => 'Abrir a central do Cérebro', 'link' => 'cerebro.php']]]]];
+}
+
+function jarvis_cmd_cerebro_parar($m, $orig) {
+    require_once __DIR__ . '/cerebro_nucleo.php';
+    $emerg = str_contains(jarvis_normalizar($orig), 'emergencia');
+    if ($emerg) { require_once __DIR__ . '/prospeccao_piloto.php'; cerebro_controle('emergencia', true); }
+    else cerebro_controle('cerebro', true);
+    $t = jarvis_perfil()['tratamento'];
+    return ['texto' => $emerg ? "Parada de emergência acionada, $t. O cérebro, as minhas rotinas automáticas e o piloto da prospecção estão parados. Para retomar, use Admin → Cérebro."
+        : "Cérebro pausado, $t. Para retomar, use Admin → Cérebro."];
 }
 
 // ---------- números do negócio (mesma fonte do Dashboard e da Central de inteligência) ----------
@@ -200,6 +230,9 @@ function jarvis_comandos() {
         ['segunda_via', '/segunda via( (de|do|da|pro|pra|para))?\s+(.{2,80})$/u', 'jarvis_cmd_segunda_via'],
         ['reajuste', '/(e se (eu )?(subir|aumentar|reajustar)|reajust\w*|aumentar (o |os )?(preco|precos|plano|planos)).*?\d+([.,]\d+)?\s*%/u', 'jarvis_cmd_reajuste'],
         ['ajustar_nome', '/^(me|pode me) cham(e|ar) de (.{2,40})$/u', 'jarvis_cmd_ajustar_tratamento'],
+        // cérebro (núcleo, migração 61): pausar é sempre seguro por voz; retomar só pela tela Admin → Cérebro
+        ['cerebro_parar', '/^(jarvis,? )?(acion\w* (a )?parada de emergencia|parada de emergencia|paus\w* (o )?cerebro)$/u', 'jarvis_cmd_cerebro_parar'],
+        ['cerebro_status', '/(o que (o )?cerebro (esta|ta) fazendo|status do cerebro|como (esta|ta|anda) o cerebro|tarefas do cerebro|fila do cerebro)/u', 'jarvis_cmd_cerebro_status'],
         ['lembrar', '/^(lembre(-| )se|lembra|anota|anote|guarda|guarde|memoriza|memorize)( que| isso:?|:)? (.{3,500})$/u', 'jarvis_cmd_lembrar'],
         ['memorias', '/(o que (voce )?sabe (sobre mim|de mim)|suas memorias|minhas preferencias|o que voce lembra)/u', 'jarvis_cmd_memorias'],
         // vendas (etapa 7, jarvis_vendas.php — carregado só quando usado)
@@ -513,6 +546,8 @@ function jarvis_cmd_livre($entrada) {
     }
     $p = jarvis_perfil(); $n = jarvis_numeros();
     $mem = array_map(fn($x) => '- ' . $x['texto'], jarvis_memorias(20));
+    require_once __DIR__ . '/cerebro_nucleo.php';
+    foreach (cerebro_conhecimento_contexto(8) as $c) $mem[] = '- (aprendido pelo cérebro) ' . $c;
     $hist = array_map(fn($x) => ($x['papel'] === 'dono' ? 'Dono' : $p['nome']) . ': ' . mb_strimwidth($x['texto'], 0, 400, '…'), array_slice(jarvis_conversa(8), 0, -1));
     $estilo = ['homem_de_ferro' => 'formal, elegante e espirituoso como o J.A.R.V.I.S. do Homem de Ferro', 'parceiro' => 'descontraído e motivador, como um parceiro de trabalho brasileiro', 'consultor' => 'objetivo e direto, com poucas palavras'][$p['personalidade']];
     $prompt = "Você é {$p['nome']}, o assistente pessoal do dono de uma plataforma que vende sites, agendamento e WhatsApp para pequenos negócios. "

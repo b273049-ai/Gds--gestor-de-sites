@@ -5,7 +5,7 @@
 // de repetir). Assim ninguém precisa lembrar de colar SQL no Supabase
 // depois de atualizar os arquivos da plataforma.
 // ============================================================
-const GDS_SCHEMA_VERSAO = 60;
+const GDS_SCHEMA_VERSAO = 61;
 
 // versão => [arquivo, consulta que diz se ela já está aplicada]
 function gds_migracoes() {
@@ -62,6 +62,7 @@ function gds_migracoes() {
         58 => ['adicional_58_vendedores.sql', "to_regclass('public.vendas_vendedor') IS NOT NULL AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='prospects' AND column_name='vendedor_id') AND EXISTS (SELECT 1 FROM pg_constraint WHERE conname='usuarios_role_check' AND pg_get_constraintdef(oid) LIKE '%vendedor%')"],
         59 => ['adicional_59_cerebro.sql', "to_regclass('public.cerebro_eventos') IS NOT NULL AND to_regclass('public.ia_uso') IS NOT NULL AND to_regclass('public.cerebro_mudancas') IS NOT NULL AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='cerebro_vendas_vendedor')"],
         60 => ['adicional_60_cerebro_search_path.sql', "NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname IN ('cerebro_evt','cerebro_seg_empresa') AND pronamespace='public'::regnamespace AND NOT COALESCE(array_to_string(proconfig, ',') LIKE '%search_path=%', false))"],
+        61 => ['adicional_61_cerebro_fundacao.sql', "to_regclass('public.cerebro_tarefas') IS NOT NULL AND to_regclass('public.cerebro_tarefa_log') IS NOT NULL AND to_regclass('public.cerebro_conhecimento_versoes') IS NOT NULL AND EXISTS (SELECT 1 FROM pg_indexes WHERE indexname='uq_cerebro_tarefas_chave_aberta') AND " . $coluna('ia_uso', 'ms_total')],
     ];
 }
 

@@ -125,6 +125,7 @@ if ($pronto && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ac
                 header('Location: jarvis.php?aba=ajustes'); exit;
             case 'esquecer':
                 $pdo->prepare("DELETE FROM jarvis_memoria WHERE id=?")->execute([(int)($_POST['id'] ?? 0)]);
+                jarvis_esquecer_compartilhada([(int)($_POST['id'] ?? 0)]);
                 jarvis_registrar('memoria', 'Apagou um item da memória.');
                 header('Location: jarvis.php?aba=memoria'); exit;
             case 'lembrar':
@@ -226,7 +227,7 @@ $hud = $n ? [
 <?php $jvzChips = ['Como estamos?', 'O que tem para aprovar?', 'Leads quentes', 'Quem cobrar?', 'Como está o dinheiro?', 'Radar de hoje', 'Clientes em risco', 'Ajuda'];
     $jvzStatus = $iaOk ? 'IA disponível · ' . jarvis_uso_hoje() . '/' . (int)$p['limite_ia_dia'] . ' hoje' : 'IA em pausa · comandos sem IA ativos';
     include __DIR__ . '/../includes/jarvis_palco.php'; ?>
-<?php elseif ($aba === 'aprovacoes'): $pend = jarvis_acoes_pendentes(50); $feitas = jarvis_acoes_feitas(20); $stRot = ['executada' => 'Enviada', 'manual' => 'Link pronto', 'recusada' => 'Recusada', 'erro' => 'Falhou', 'executando' => 'Enviando…']; ?>
+<?php elseif ($aba === 'aprovacoes'): $pend = jarvis_acoes_pendentes(50); $feitas = jarvis_acoes_feitas(20); $stRot = ['executada' => 'Enviada', 'manual' => 'Link pronto', 'recusada' => 'Recusada', 'erro' => 'Falhou', 'executando' => 'Enviando…', 'expirada' => 'Expirou']; ?>
     <div class="jv-dois">
     <section class="jv-bloco">
         <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">

@@ -7,6 +7,10 @@ require_once __DIR__ . '/../includes/auth.php';
 exigir_login('admin');
 require_once __DIR__ . '/../includes/inteligencia.php';
 require_once __DIR__ . '/../includes/cerebro.php';
+require_once __DIR__ . '/../includes/cerebro_nucleo.php';
+
+const CEREBRO_ABAS = ['aprendizado' => '📈 Aprendizado', 'tarefas' => '📋 Tarefas', 'memoria' => '🧩 Memória', 'controles' => '🛡 Controles'];
+$aba = array_key_exists($_GET['aba'] ?? '', CEREBRO_ABAS) ? $_GET['aba'] : 'aprendizado';
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $acao = (string)($_POST['acao'] ?? '');
@@ -25,13 +29,37 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     } elseif ($acao === 'responder') {
         $r = cerebro_responder((int)($_POST['id'] ?? 0), ($_POST['resposta'] ?? '') === 'sim');
         flash($r['ok'] ? 'sucesso' : 'erro', $r['ok'] ? 'Resposta registrada.' : $r['erro']);
+    } elseif ($acao === 'controle') {
+        $oque = (string)($_POST['o_que'] ?? '');
+        if (!in_array($oque, ['cerebro', 'jarvis', 'emergencia'], true)) { http_response_code(400); exit('Controle desconhecido.'); }
+        if ($oque === 'emergencia') require_once __DIR__ . '/../includes/prospeccao_piloto.php';
+        cerebro_controle($oque, ($_POST['ligar'] ?? '') === '1');
+        flash('sucesso', 'Controle atualizado.');
+    } elseif ($acao === 'tarefa') {
+        $op = (string)($_POST['op'] ?? '');
+        if (!in_array($op, ['cancelar', 'pausar', 'retomar', 'aprovar', 'prioridade'], true)) { http_response_code(400); exit('Ação desconhecida.'); }
+        $ok = cerebro_tarefa_acao_dono((int)($_POST['id'] ?? 0), $op, $_POST['valor'] ?? null);
+        flash($ok ? 'sucesso' : 'erro', $ok ? 'Tarefa atualizada.' : 'Essa tarefa não pode mais ser alterada (o estado dela mudou).');
+    } elseif ($acao === 'conh_salvar') {
+        $id = cerebro_conhecimento_salvar((string)($_POST['texto'] ?? ''), ['tipo' => (string)($_POST['tipo'] ?? 'fato'), 'categoria' => (string)($_POST['categoria'] ?? 'geral'),
+            'origem' => 'dono', 'confianca' => 100, 'fonte' => trim((string)($_POST['fonte'] ?? '')) !== '' ? mb_substr((string)$_POST['fonte'], 0, 300) : 'Informado pelo dono no painel.',
+            'valido_ate' => (string)($_POST['valido_ate'] ?? ''), 'motivo' => 'Editado pelo dono.']);
+        flash($id ? 'sucesso' : 'erro', $id ? 'Guardado na memória.' : 'Escreva o que o Cérebro deve saber.');
+    } elseif ($acao === 'conh_status') {
+        $st = (string)($_POST['status'] ?? '');
+        $ok = in_array($st, ['ativo', 'revisar', 'expirado'], true) && cerebro_conhecimento_status((int)($_POST['id'] ?? 0), $st, 'Mudado pelo dono.');
+        flash($ok ? 'sucesso' : 'erro', $ok ? 'Memória atualizada.' : 'Não foi possível mudar esse item.');
+    } elseif ($acao === 'conh_restaurar') {
+        $ok = cerebro_conhecimento_restaurar((int)($_POST['id'] ?? 0), (int)($_POST['versao'] ?? 0));
+        flash($ok ? 'sucesso' : 'erro', $ok ? 'Versão restaurada.' : 'Versão não encontrada.');
     } elseif ($acao === 'rodar') {
         $r = cerebro_rotina(true);
         flash('sucesso', 'Cérebro atualizado' . (!empty($r['feito']) ? ': ' . implode(', ', $r['feito']) . '.' : '.'));
     } else {
         http_response_code(400); exit('Ação desconhecida.');
     }
-    header('Location: cerebro.php', true, 303); exit;
+    $volta = array_key_exists($_POST['aba'] ?? '', CEREBRO_ABAS) ? $_POST['aba'] : 'aprendizado';
+    header('Location: cerebro.php' . ($volta !== 'aprendizado' ? '?aba=' . $volta : ''), true, 303); exit;
 }
 
 $pronto = cerebro_pronto();
@@ -54,7 +82,24 @@ $intencoes = ['preco' => '💰 Quanto custa?', 'ja_tenho' => '🌐 Já tenho sit
 ?>
 <!DOCTYPE html>
 <html lang="pt-br">
-<head><?= painel_head('Cérebro - GDS Admin') ?></head>
+<head><?= painel_head('Cérebro - GDS Admin') ?>
+<style>
+.cb-abas, .cb-filtros { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+.cb-abas a, .cb-filtros a { padding: 9px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); text-decoration: none; font-weight: 600; font-size: 14px; min-height: 44px; display: inline-flex; align-items: center; }
+.cb-abas a[aria-current], .cb-filtros a[aria-current] { border-color: var(--primary, #5b7cff); box-shadow: 0 0 0 1px var(--primary, #5b7cff) inset; }
+.cb-abas a:focus-visible, .cb-filtros a:focus-visible { outline: 3px solid var(--primary, #5b7cff); outline-offset: 2px; }
+@media (max-width: 999px) { .cb-abas { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .cb-abas a { flex: none; } }
+.cb-acoes { display: flex; gap: 4px; flex-wrap: wrap; min-width: 160px; }
+.cb-acoes .btn { min-height: 44px; }
+.cb-controle { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.cb-controle > div { flex: 1 1 260px; }
+.cb-controle .btn { min-height: 44px; }
+.cb-emergencia { border-bottom: 0; }
+.cb-lista { margin: 6px 0 0 18px; line-height: 1.6; }
+.cb-json { white-space: pre-wrap; word-break: break-word; max-height: 320px; overflow: auto; background: var(--surface); padding: 10px; border-radius: 8px; font-size: 13px; }
+.cb-busca { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; margin-bottom: 10px; }
+.cb-busca input, .cb-busca select { min-height: 44px; }
+</style></head>
 <body>
 <div class="layout">
 <?php include '_sidebar.php'; ?>
@@ -62,7 +107,13 @@ $intencoes = ['preco' => '💰 Quanto custa?', 'ja_tenho' => '🌐 Já tenho sit
     <div class="page-header"><div><h1>🧠 Cérebro</h1><p class="subtitulo">O que a plataforma aprendeu com cada uso — medido pela venda e pela receita, não só por resposta.</p></div>
         <form method="post"><?= csrf_campo() ?><input type="hidden" name="acao" value="rodar"><button class="btn btn-ghost btn-sm" type="submit">↻ Atualizar agora</button></form></div>
     <?= flash_render() ?>
-    <?php if (!$pronto): ?>
+    <?php if (cerebro_emergencia()): ?><div class="alert alert-erro" role="alert">🛑 Parada de emergência acionada: o Cérebro, as rotinas do Jarvis e o piloto da prospecção estão parados. <a class="link" href="cerebro.php?aba=controles">Controles</a></div>
+    <?php elseif (cerebro_pausado() || jarvis_auto_pausado()): ?><div class="alert alert-aviso" role="status">⏸ <?= cerebro_pausado() ? 'Cérebro pausado. ' : '' ?><?= jarvis_auto_pausado() ? 'Rotinas automáticas do Jarvis pausadas. ' : '' ?><a class="link" href="cerebro.php?aba=controles">Controles</a></div><?php endif; ?>
+    <nav class="cb-abas" aria-label="Seções do Cérebro">
+        <?php foreach (CEREBRO_ABAS as $k => $r): ?><a href="cerebro.php<?= $k !== 'aprendizado' ? '?aba=' . $k : '' ?>"<?= $aba === $k ? ' aria-current="page"' : '' ?>><?= e($r) ?></a><?php endforeach; ?>
+    </nav>
+    <?php if ($aba !== 'aprendizado'): define('GDS_CEREBRO_UI', 1); include __DIR__ . '/../includes/cerebro_central_ui.php'; ?>
+    <?php elseif (!$pronto): ?>
     <div class="form-box largo"><p class="dica">O banco ainda não recebeu a atualização do cérebro (migração 59). Abra <a class="link" href="diagnostico.php">Diagnóstico</a> e clique em "Atualizar banco agora".</p></div>
     <?php else: ?>
 
@@ -148,8 +199,8 @@ $intencoes = ['preco' => '💰 Quanto custa?', 'ja_tenho' => '🌐 Já tenho sit
         <div class="form-box largo">
             <h3>🤖 Custo de IA por recurso (30 dias)</h3>
             <?php if ($uso): ?>
-            <div class="tabela-wrap"><table><thead><tr><th>Recurso</th><th>IA</th><th>Chamadas</th><th>Falhas</th><th>Tokens (estim.)</th><th>Custo (estim.)</th></tr></thead><tbody>
-            <?php foreach ($uso as $u): ?><tr><td><?= e($u['recurso']) ?></td><td><?= e(ia_nome_provedor($u['provedor'])) ?></td><td><?= (int)$u['chamadas'] ?></td><td><?= (int)$u['falhas'] ?></td><td><?= number_format((int)$u['tokens'], 0, ',', '.') ?></td><td><?= e(intel_dinheiro($u['custo'])) ?></td></tr><?php endforeach; ?>
+            <div class="tabela-wrap"><table><thead><tr><th>Recurso</th><th>IA</th><th>Chamadas</th><th>Falhas</th><th>Tokens (estim.)</th><th>Custo (estim.)</th><th>Tempo médio</th></tr></thead><tbody>
+            <?php foreach ($uso as $u): ?><tr><td><?= e($u['recurso']) ?></td><td><?= e(ia_nome_provedor($u['provedor'])) ?></td><td><?= (int)$u['chamadas'] ?></td><td><?= (int)$u['falhas'] ?></td><td><?= number_format((int)$u['tokens'], 0, ',', '.') ?></td><td><?= e(intel_dinheiro($u['custo'])) ?></td><td><?= isset($u['ms_medio']) && (int)$u['ms_medio'] > 0 ? number_format((int)$u['ms_medio'] / 1000, 1, ',', '.') . ' s' : '—' ?></td></tr><?php endforeach; ?>
             </tbody></table></div>
             <?php else: ?><p class="dica">Nenhuma chamada de IA registrada ainda.</p><?php endif; ?>
             <p class="dica">Tokens estimados pelo tamanho do texto (cerca de 4 letras por token). O custo usa o preço que você informar ao lado.</p>

@@ -1,0 +1,180 @@
+<?php
+// ============================================================
+// Admin → Cérebro: abas da central (Tarefas, Memória, Controles). Incluído por admin/cerebro.php depois de
+// exigir_login('admin'); aqui só se monta o HTML (a lógica das ações fica em admin/cerebro.php).
+// Tudo o que vem do banco sai com e(). Nenhum número é inventado: sem dado, a tela diz que não há dado.
+// ============================================================
+if (!defined('GDS_CEREBRO_UI') || !function_exists('nucleo_pronto')) { http_response_code(404); exit; }
+
+$estNome = ['nova' => 'Na fila', 'em_andamento' => 'Executando', 'aguardando_aprovacao' => 'Esperando você', 'pausada' => 'Pausada', 'concluida' => 'Concluída', 'falhou' => 'Falhou', 'cancelada' => 'Cancelada'];
+$destNome = ['jarvis' => 'Jarvis', 'cerebro' => 'Cérebro', 'engenheiro' => 'Engenheiro', 'dono' => 'Você'];
+$areaNome = ['seguranca' => 'Segurança', 'dados' => 'Dados', 'clientes' => 'Clientes', 'financeiro' => 'Financeiro', 'operacao' => 'Operação', 'comercial' => 'Comercial', 'produto' => 'Produto', 'aprendizado' => 'Aprendizado'];
+$catNome = ['comercial' => 'Comercial', 'produto' => 'Produto', 'engenharia' => 'Engenharia', 'seguranca' => 'Segurança', 'cliente' => 'Cliente', 'operacao' => 'Operação', 'preferencia' => 'Preferência', 'geral' => 'Geral'];
+$tipoNome = ['fato' => 'Fato', 'hipotese' => 'Hipótese', 'conclusao' => 'Conclusão', 'preferencia' => 'Preferência', 'procedimento' => 'Procedimento', 'limitacao' => 'Limitação', 'decisao' => 'Decisão', 'erro' => 'Erro'];
+$botao = function ($acao, $campos, $rotulo, $classe = 'btn btn-ghost btn-sm') use ($aba) {
+    $h = '<form method="post" style="display:inline">' . csrf_campo() . '<input type="hidden" name="acao" value="' . e($acao) . '"><input type="hidden" name="aba" value="' . e($aba) . '">';
+    foreach ($campos as $k => $v) $h .= '<input type="hidden" name="' . e($k) . '" value="' . e((string)$v) . '">';
+    return $h . '<button class="' . e($classe) . '" type="submit">' . e($rotulo) . '</button></form>';
+};
+?>
+<?php if (!nucleo_pronto()): ?>
+<div class="form-box largo"><p class="dica">O banco ainda não recebeu a atualização da central (migração 61). Abra <a class="link" href="diagnostico.php">Diagnóstico</a> e clique em "Atualizar banco agora".</p></div>
+<?php elseif ($aba === 'tarefas'):
+    $filtro = in_array($_GET['estado'] ?? '', ['abertas', 'concluida', 'falhou', 'cancelada'], true) ? $_GET['estado'] : 'abertas';
+    $tarefas = $filtro === 'abertas'
+        ? cerebro_q("SELECT * FROM cerebro_tarefas WHERE estado IN ('nova','em_andamento','aguardando_aprovacao','pausada') ORDER BY (estado='aguardando_aprovacao') DESC, prioridade DESC, id LIMIT 100")
+        : cerebro_q("SELECT * FROM cerebro_tarefas WHERE estado = ? ORDER BY COALESCE(concluida_em, atualizado_em) DESC LIMIT 100", [$filtro]);
+    $cont = []; foreach (cerebro_q("SELECT estado, COUNT(*)::int n FROM cerebro_tarefas GROUP BY 1") as $r) $cont[$r['estado']] = $r['n'];
+    $verLog = (int)($_GET['log'] ?? 0);
+?>
+<div class="cards">
+    <div class="card"><div class="label">Na fila</div><div class="value"><?= (int)($cont['nova'] ?? 0) ?></div></div>
+    <div class="card"><div class="label">Esperando você</div><div class="value"><?= (int)($cont['aguardando_aprovacao'] ?? 0) ?></div></div>
+    <div class="card"><div class="label">Concluídas</div><div class="value"><?= (int)($cont['concluida'] ?? 0) ?></div></div>
+    <div class="card"><div class="label">Falharam</div><div class="value"><?= (int)($cont['falhou'] ?? 0) ?></div></div>
+</div>
+<div class="form-box largo">
+    <h3>Fila de tarefas do Cérebro e do Jarvis</h3>
+    <nav class="cb-filtros" aria-label="Filtrar tarefas">
+        <?php foreach (['abertas' => 'Abertas', 'concluida' => 'Concluídas', 'falhou' => 'Falharam', 'cancelada' => 'Canceladas'] as $k => $r): ?>
+        <a href="cerebro.php?aba=tarefas&amp;estado=<?= e($k) ?>"<?= $filtro === $k ? ' aria-current="page"' : '' ?>><?= e($r) ?></a>
+        <?php endforeach; ?>
+    </nav>
+    <?php if (!$tarefas): ?><p class="dica">Nenhuma tarefa aqui. O Cérebro agenda a conferência de saúde a cada hora e a limpeza das sugestões uma vez por dia; o cron as executa.</p>
+    <?php else: ?>
+    <div class="tabela-wrap"><table><thead><tr><th>#</th><th>Tarefa</th><th>Para</th><th>Área</th><th>Prioridade</th><th>Estado</th><th>Quando</th><th>Ações</th></tr></thead><tbody>
+    <?php foreach ($tarefas as $t): ?>
+    <tr>
+        <td><?= (int)$t['id'] ?></td>
+        <td><?= e($t['titulo']) ?><?php if ($t['erro']): ?><br><small class="muted">Erro: <?= e(mb_strimwidth($t['erro'], 0, 160, '…')) ?></small><?php endif; ?>
+            <br><a class="link" href="cerebro.php?aba=tarefas&amp;estado=<?= e($filtro) ?>&amp;log=<?= (int)$t['id'] ?>#log">Ver histórico e resultado</a></td>
+        <td><?= e($destNome[$t['destino']] ?? $t['destino']) ?></td>
+        <td><?= e($areaNome[$t['area']] ?? $t['area']) ?></td>
+        <td><?= (int)$t['prioridade'] ?></td>
+        <td><?= e($estNome[$t['estado']] ?? $t['estado']) ?><?= (int)$t['tentativas'] > 1 ? ' (tentativa ' . (int)$t['tentativas'] . ')' : '' ?></td>
+        <td><small><?= e(date('d/m H:i', strtotime((string)$t['atualizado_em']))) ?></small></td>
+        <td class="cb-acoes">
+            <?php if ($t['estado'] === 'aguardando_aprovacao'): ?><?= $botao('tarefa', ['id' => $t['id'], 'op' => 'aprovar'], 'Autorizar', 'btn btn-sm') ?><?php endif; ?>
+            <?php if (in_array($t['estado'], ['nova', 'aguardando_aprovacao'], true)): ?><?= $botao('tarefa', ['id' => $t['id'], 'op' => 'pausar'], 'Pausar') ?><?php endif; ?>
+            <?php if ($t['estado'] === 'pausada'): ?><?= $botao('tarefa', ['id' => $t['id'], 'op' => 'retomar'], 'Retomar') ?><?php endif; ?>
+            <?php if (in_array($t['estado'], ['nova', 'aguardando_aprovacao', 'pausada'], true)): ?>
+                <?= $botao('tarefa', ['id' => $t['id'], 'op' => 'prioridade', 'valor' => min(100, (int)$t['prioridade'] + 10)], '▲ Prioridade') ?>
+                <?= $botao('tarefa', ['id' => $t['id'], 'op' => 'prioridade', 'valor' => max(0, (int)$t['prioridade'] - 10)], '▼') ?>
+                <?= $botao('tarefa', ['id' => $t['id'], 'op' => 'cancelar'], 'Cancelar') ?>
+            <?php endif; ?>
+        </td>
+    </tr>
+    <?php endforeach; ?>
+    </tbody></table></div>
+    <?php endif; ?>
+</div>
+<?php if ($verLog):
+    $tl = cerebro_q("SELECT * FROM cerebro_tarefas WHERE id=?", [$verLog]);
+    $log = cerebro_q("SELECT * FROM cerebro_tarefa_log WHERE tarefa_id=? ORDER BY id", [$verLog]);
+    if ($tl): $res = json_decode((string)$tl[0]['resultado'], true); ?>
+<div class="form-box largo" id="log">
+    <h3>Tarefa #<?= (int)$verLog ?>: <?= e($tl[0]['titulo']) ?></h3>
+    <?php if (is_array($res) && isset($res['itens'])): ?>
+    <ul class="cb-lista"><?php foreach ($res['itens'] as $i): ?><li><?= !empty($i['ok']) ? '✅' : '⚠️' ?> <?= e((string)($i['detalhe'] ?? '')) ?></li><?php endforeach; ?></ul>
+    <?php elseif ($res): ?><pre class="cb-json"><?= e(json_encode($res, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)) ?></pre><?php endif; ?>
+    <?php if ($tl[0]['evidencia']): ?><p class="dica"><strong>Evidência:</strong> <?= e($tl[0]['evidencia']) ?></p><?php endif; ?>
+    <div class="tabela-wrap"><table><thead><tr><th>Quando</th><th>De</th><th>Para</th><th>Quem</th><th>Nota</th></tr></thead><tbody>
+    <?php foreach ($log as $l): ?><tr><td><small><?= e(date('d/m H:i:s', strtotime((string)$l['criado_em']))) ?></small></td><td><?= e($l['de'] ?? '—') ?></td><td><?= e($l['para']) ?></td><td><?= e($l['ator']) ?></td><td><?= e((string)$l['nota']) ?></td></tr><?php endforeach; ?>
+    </tbody></table></div>
+</div>
+<?php endif; endif; ?>
+
+<?php elseif ($aba === 'memoria'):
+    $fs = in_array($_GET['status'] ?? '', ['ativo', 'revisar', 'expirado'], true) ? $_GET['status'] : 'ativo';
+    $busca = mb_substr(trim((string)($_GET['q'] ?? '')), 0, 80);
+    $args = [$fs]; $onde = 'status = ?';
+    if ($busca !== '') { $onde .= ' AND texto ILIKE ?'; $args[] = '%' . str_replace(['%', '_'], ['\%', '\_'], $busca) . '%'; }
+    $conh = cerebro_q("SELECT * FROM cerebro_conhecimento WHERE $onde ORDER BY atualizado_em DESC LIMIT 100", $args);
+    $verV = (int)($_GET['versoes'] ?? 0);
+?>
+<div class="form-box largo">
+    <h3>Memória compartilhada do Cérebro e do Jarvis</h3>
+    <p class="dica">Só entra aqui o que alguém guardou de propósito: o que você pede ao Jarvis para lembrar (confiança 100) e o que o Cérebro conclui com evidência. Conversa não vira conhecimento sozinha. Cada mudança guarda a versão anterior.</p>
+    <form method="get" class="cb-busca"><input type="hidden" name="aba" value="memoria">
+        <label for="cbq">Buscar</label><input id="cbq" name="q" value="<?= e($busca) ?>" maxlength="80">
+        <label for="cbs">Situação</label><select id="cbs" name="status"><?php foreach (['ativo' => 'Ativos', 'revisar' => 'Para revisar', 'expirado' => 'Expirados'] as $k => $r): ?><option value="<?= e($k) ?>"<?= $fs === $k ? ' selected' : '' ?>><?= e($r) ?></option><?php endforeach; ?></select>
+        <button class="btn btn-ghost btn-sm" type="submit">Filtrar</button></form>
+    <?php if (!$conh): ?><p class="dica">Nada aqui ainda.</p><?php else: ?>
+    <div class="tabela-wrap"><table><thead><tr><th>Conhecimento</th><th>Tipo</th><th>Categoria</th><th>Confiança</th><th>Origem</th><th>Versão</th><th>Ações</th></tr></thead><tbody>
+    <?php foreach ($conh as $k): ?>
+    <tr><td><?= e($k['texto']) ?><?php if ($k['fonte']): ?><br><small class="muted">Fonte: <?= e(mb_strimwidth($k['fonte'], 0, 160, '…')) ?></small><?php endif; ?><?php if ($k['valido_ate']): ?><br><small class="muted">Válido até <?= e(date('d/m/Y', strtotime($k['valido_ate']))) ?></small><?php endif; ?></td>
+        <td><?= e($tipoNome[$k['tipo']] ?? $k['tipo']) ?></td><td><?= e($catNome[$k['categoria']] ?? $k['categoria']) ?></td><td><?= (int)$k['confianca'] ?></td><td><?= e($k['origem']) ?></td>
+        <td><a class="link" href="cerebro.php?aba=memoria&amp;status=<?= e($fs) ?>&amp;versoes=<?= (int)$k['id'] ?>#versoes">v<?= (int)$k['versao'] ?></a></td>
+        <td class="cb-acoes">
+            <?php if ($k['status'] !== 'ativo'): ?><?= $botao('conh_status', ['id' => $k['id'], 'status' => 'ativo'], 'Reativar') ?><?php endif; ?>
+            <?php if ($k['status'] === 'ativo'): ?><?= $botao('conh_status', ['id' => $k['id'], 'status' => 'revisar'], 'Revisar') ?><?php endif; ?>
+            <?php if ($k['status'] !== 'expirado'): ?><?= $botao('conh_status', ['id' => $k['id'], 'status' => 'expirado'], 'Expirar') ?><?php endif; ?>
+        </td></tr>
+    <?php endforeach; ?>
+    </tbody></table></div>
+    <?php endif; ?>
+</div>
+<?php if ($verV):
+    $kv = cerebro_q("SELECT * FROM cerebro_conhecimento WHERE id=?", [$verV]);
+    $vs = cerebro_q("SELECT * FROM cerebro_conhecimento_versoes WHERE conhecimento_id=? ORDER BY versao DESC", [$verV]);
+    if ($kv): ?>
+<div class="form-box largo" id="versoes">
+    <h3>Versões de: <?= e(mb_strimwidth($kv[0]['texto'], 0, 90, '…')) ?></h3>
+    <?php if (!$vs): ?><p class="dica">Ainda não há versões anteriores.</p><?php else: ?>
+    <div class="tabela-wrap"><table><thead><tr><th>Versão</th><th>Texto</th><th>Situação</th><th>Motivo da mudança</th><th>Quem</th><th>Quando</th><th></th></tr></thead><tbody>
+    <?php foreach ($vs as $v): ?><tr><td>v<?= (int)$v['versao'] ?></td><td><?= e($v['texto']) ?></td><td><?= e((string)$v['status']) ?></td><td><?= e((string)$v['motivo']) ?></td><td><?= e((string)$v['autor']) ?></td><td><small><?= e(date('d/m H:i', strtotime((string)$v['criado_em']))) ?></small></td>
+        <td><?= $botao('conh_restaurar', ['id' => $verV, 'versao' => $v['versao']], 'Restaurar') ?></td></tr><?php endforeach; ?>
+    </tbody></table></div>
+    <?php endif; ?>
+</div>
+<?php endif; endif; ?>
+<form class="form-box largo" method="post"><?= csrf_campo() ?><input type="hidden" name="acao" value="conh_salvar"><input type="hidden" name="aba" value="memoria">
+    <h3>Ensinar algo ao Cérebro</h3>
+    <label for="cbt">O que ele deve saber</label><textarea id="cbt" name="texto" rows="2" maxlength="2000" required></textarea>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <label style="flex:1;min-width:140px">Tipo<select name="tipo"><?php foreach ($tipoNome as $k => $r): ?><option value="<?= e($k) ?>"<?= $k === 'fato' ? ' selected' : '' ?>><?= e($r) ?></option><?php endforeach; ?></select></label>
+        <label style="flex:1;min-width:140px">Categoria<select name="categoria"><?php foreach ($catNome as $k => $r): ?><option value="<?= e($k) ?>"><?= e($r) ?></option><?php endforeach; ?></select></label>
+        <label style="flex:1;min-width:140px">Válido até (opcional)<input type="date" name="valido_ate"></label>
+    </div>
+    <label for="cbf">Fonte (opcional)</label><input id="cbf" name="fonte" maxlength="300">
+    <button class="btn" type="submit" style="margin-top:10px">Guardar</button>
+</form>
+
+<?php elseif ($aba === 'controles'):
+    $hist = cerebro_q("SELECT criado_em, detalhe FROM jarvis_historico WHERE acao='controle' ORDER BY id DESC LIMIT 15");
+    $ctl = [
+        ['cerebro', 'Cérebro', 'Para de agendar investigações e de aprender. As telas e o Jarvis continuam.', cerebro_pausado() && !cerebro_emergencia()],
+        ['jarvis', 'Rotinas automáticas do Jarvis', 'Param o radar, as sugestões, o espião de concorrentes, o relatório e a execução da fila. O chat e os lembretes que você pediu continuam.', jarvis_auto_pausado() && !cerebro_emergencia()],
+    ];
+?>
+<div class="form-box largo">
+    <h3>Controles</h3>
+    <?php foreach ($ctl as [$k, $nome, $desc, $pausado]): ?>
+    <div class="cb-controle">
+        <div><strong><?= e($nome) ?>:</strong> <?= $pausado ? '⏸ pausado' : '▶ funcionando' ?><br><small class="muted"><?= e($desc) ?></small></div>
+        <?= $botao('controle', ['o_que' => $k, 'ligar' => $pausado ? '0' : '1'], $pausado ? 'Retomar' : 'Pausar', $pausado ? 'btn btn-sm' : 'btn btn-ghost btn-sm') ?>
+    </div>
+    <?php endforeach; ?>
+    <div class="cb-controle cb-emergencia">
+        <div><strong>Parada de emergência:</strong> <?= cerebro_emergencia() ? '🛑 ACIONADA' : 'desligada' ?><br><small class="muted">Para o Cérebro, as rotinas do Jarvis e o piloto automático da prospecção de uma vez. Também dá para acionar dizendo ao Jarvis "parada de emergência". Retomar é só por aqui.</small></div>
+        <?= $botao('controle', ['o_que' => 'emergencia', 'ligar' => cerebro_emergencia() ? '0' : '1'], cerebro_emergencia() ? 'Desligar a parada' : 'Acionar parada de emergência', cerebro_emergencia() ? 'btn btn-sm' : 'btn btn-perigo btn-sm') ?>
+    </div>
+    <?php if (cerebro_emergencia()): ?><p class="dica">Ao desligar a parada, o piloto da prospecção continua pausado até você religá-lo em Prospecção → Piloto automático.</p><?php endif; ?>
+</div>
+<div class="form-box largo">
+    <h3>Limites que só você muda</h3>
+    <ul class="cb-lista">
+        <li>Desconto máximo sem sua autorização: <strong>0%</strong>. Preço, plano, contrato, reembolso e cobrança: só com você.</li>
+        <li>Engenharia automática: corrige numa branch e roda os testes, mas <strong>só publica com o seu OK</strong>.</li>
+        <li>Atendimento: a IA pode responder "quem é", "o que inclui" e enviar a prévia; valor só o que você definiu para aquele cliente. Proposta e fechamento voltam para você.</li>
+        <li>Custo de IA: <strong>zero</strong> (Gemini grátis, com Groq de reserva). IA principal: <?= e(ia_nome_provedor(get_config('ia_provider', 'gemini'))) ?>; reserva: <?= get_config('ia_provider_reserva', '') !== '' ? e(ia_nome_provedor(get_config('ia_provider_reserva', ''))) : 'nenhuma' ?>.</li>
+        <li>Nenhuma tarefa, rotina ou IA consegue mudar estes limites nem os controles acima: eles só mudam por esta tela, com o seu login.</li>
+    </ul>
+</div>
+<div class="form-box largo">
+    <h3>Histórico dos controles</h3>
+    <?php if (!$hist): ?><p class="dica">Nenhum controle foi usado ainda.</p><?php else: ?>
+    <ul class="cb-lista"><?php foreach ($hist as $h): ?><li><small><?= e(date('d/m H:i', strtotime((string)$h['criado_em']))) ?></small> — <?= e($h['detalhe']) ?></li><?php endforeach; ?></ul>
+    <?php endif; ?>
+</div>
+<?php endif; ?>
