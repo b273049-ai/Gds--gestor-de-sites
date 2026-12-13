@@ -35,7 +35,8 @@ function jarvis_wa_audio_de() {
 function jarvis_wa_separar($recebidas) {
     if (!jarvis_wa_ligado()) return [$recebidas, []];
     $resto = []; $dono = [];
-    foreach ($recebidas as $m) { if (is_array($m) && jarvis_wa_eh_dono($m['numero'] ?? '')) $dono[] = $m; else $resto[] = $m; }
+    // Mensagem "minha" (digitada no celular da plataforma, conector 1.5+) nunca é comando para o Jarvis
+    foreach ($recebidas as $m) { if (is_array($m) && empty($m['eu']) && jarvis_wa_eh_dono($m['numero'] ?? '')) $dono[] = $m; else $resto[] = $m; }
     return [$resto, array_slice($dono, 0, 10)];
 }
 

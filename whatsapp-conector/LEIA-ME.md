@@ -57,6 +57,11 @@ E não fica mais "travado" achando que já tem outro conector rodando depois que
 cada 15 min), `desligar.sh` para desligar de vez, trava para nunca rodar dois e registro (`conector.log`) que não enche
 o celular.
 
+**Versão 1.5.0 (conversas de quando estava desligado):** ao religar, o WhatsApp entrega as mensagens que chegaram
+enquanto o conector estava desligado; antes elas eram descartadas, agora vão para o site com o horário real (até 7 dias).
+O que você digita no celular para um lead também vai para o site, marcado como mensagem sua (o eco do que o próprio
+conector mandou é ignorado), para a IA não responder por cima de você.
+
 **Versão 1.4.0 (Jarvis por áudio):** quando o Jarvis está ligado para responder pelo WhatsApp, o conector baixa os
 áudios enviados pelos números do dono (até 3 MB, no máximo 5 por vez) e manda ao site para o Jarvis transcrever e
 responder. Áudios de outras pessoas continuam chegando só como "[áudio]", como antes.

@@ -610,7 +610,7 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
   await teste('cerebro', 'teste A/B da 1ª mensagem decidido pela VENDA: aplica a vencedora, registra e o desfazer volta atrás', async () => {
     sql("DELETE FROM configuracoes WHERE chave IN ('prosp_ab_vencedora','cerebro_rotina_dia')"); sql("DELETE FROM cerebro_mudancas");
     sql(`INSERT INTO prospects (nome, status, passo, variante, contatado_em, respondeu_em)
-         SELECT 'AB ' || g, CASE WHEN g % 2 = 1 AND g <= 9 THEN 'fechado' ELSE 'contatado' END, 1, CASE WHEN g % 2 = 1 THEN 'b' ELSE 'a' END,
+         SELECT 'AB ' || g, CASE WHEN g % 2 = 1 AND g <= 21 THEN 'fechado' ELSE 'contatado' END, 1, CASE WHEN g % 2 = 1 THEN 'b' ELSE 'a' END,
                 NOW() - interval '20 days', CASE WHEN g <= 20 THEN NOW() - interval '19 days' END
          FROM generate_series(1, 64) g`);
     const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/cerebro.php');
@@ -628,6 +628,10 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     sql("UPDATE prospects SET status='contatado' WHERE nome LIKE 'AB %'"); sql("DELETE FROM configuracoes WHERE chave='cerebro_rotina_dia'");
     await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'rodar' } });
     exigir(sql("SELECT coalesce((SELECT valor FROM configuracoes WHERE chave='prosp_ab_vencedora'),'')") === '', 'decidiu o A/B sem nenhuma venda');
+    // poucas vendas (3 × 0, o caso real de 2026-12): pode ser sorte, não decide
+    sql("UPDATE prospects SET status='fechado' WHERE nome IN ('AB 1','AB 3','AB 5')"); sql("DELETE FROM configuracoes WHERE chave='cerebro_rotina_dia'");
+    await ad.post('/admin/cerebro.php', { form: { csrf_token: t, acao: 'rodar' } });
+    exigir(sql("SELECT coalesce((SELECT valor FROM configuracoes WHERE chave='prosp_ab_vencedora'),'')") === '', 'decidiu o A/B com só 3 vendas (sem confiança estatística)');
     sql("DELETE FROM prospects WHERE nome LIKE 'AB %'");
   });
   await teste('cerebro', 'custo de IA por recurso e teto mensal: passou do teto, a chamada nem sai', async () => {
@@ -958,6 +962,59 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     exigir(!ruins.length, 'seções com problema: ' + ruins.join(', '));
     sql("DELETE FROM cerebro_tarefas WHERE chave='func-cb1'"); sql("DELETE FROM configuracoes WHERE chave='cron_ultimo'");
     return { detalhe: 'Agora + 10 seções + parcial' };
+  });
+  await teste('vendas', 'WhatsApp desligado: respostas chegam com o horário real, o que você digitou no celular conta como atendido (sem eco duplicado) e a fila "Fechar vendas" prioriza quem pediu preço', async () => {
+    const phpP = (c) => phpCerebro(`require "includes/prospeccao_piloto.php"; require "includes/cerebro_vendas.php"; ${c}`);
+    sql("DELETE FROM prospects WHERE nome LIKE 'FV %'");
+    const p1 = +sql("INSERT INTO prospects (nome, whatsapp, status, passo, contatado_em, categoria) VALUES ('FV <i>Preço</i>', '5511987650001', 'contatado', 1, NOW() - interval '1 day', 'Barbearia') RETURNING id").split('\n')[0];
+    const p2 = +sql("INSERT INTO prospects (nome, whatsapp, status, passo, contatado_em) VALUES ('FV Outro', '5511987650002', 'contatado', 1, NOW() - interval '1 day') RETURNING id").split('\n')[0];
+    const p3 = +sql("INSERT INTO prospects (nome, whatsapp, status, passo, contatado_em) VALUES ('FV Atendido', '5511987650003', 'contatado', 1, NOW() - interval '1 day') RETURNING id").split('\n')[0];
+    const tres = Math.floor(Date.now() / 1000) - 3 * 3600;
+    // fila offline: a resposta de 3 h atrás entra com o horário dela, não com o de agora
+    phpP(`prosp_receber('5511987650001', 'quanto custa?', 'Lead', 'wa-fv-1', ${tres}); prosp_receber('5511987650002', 'oi', 'Lead', 'wa-fv-2', ${tres}); prosp_receber('5511987650003', 'pode mandar', 'Lead', 'wa-fv-3', ${tres});`);
+    const h = +sql(`SELECT round(EXTRACT(EPOCH FROM (NOW() AT TIME ZONE 'America/Sao_Paulo') - criado_em) / 3600) FROM prospect_conversa WHERE wa_id='wa-fv-1'`); // o app grava no horário de Brasília
+    exigir(h === 3, 'a mensagem offline não ficou com o horário real (horas atrás: ' + h + ')');
+    exigir(+sql(`SELECT round(EXTRACT(EPOCH FROM (NOW() AT TIME ZONE 'America/Sao_Paulo') - respondeu_em) / 3600) FROM prospects WHERE id=${p1}`) === 3, '"respondeu em" ficou com a hora errada');
+    // mesma mensagem de novo (o WhatsApp reentrega): não duplica
+    phpP(`prosp_receber('5511987650001', 'quanto custa?', 'Lead', 'wa-fv-1', ${tres});`);
+    exigir(+sql("SELECT count(*) FROM prospect_conversa WHERE wa_id='wa-fv-1'") === 1, 'mensagem reentregue duplicou');
+    // você respondeu o p3 pelo celular: vira mensagem nossa, zera as não lidas e cancela a resposta automática pendente
+    sql(`INSERT INTO whatsapp_mensagens (telefone, texto, status, evento, ref_tipo, ref_id) VALUES ('5511987650003', 'resposta automática', 'pendente', 'prosp_ia', 'prospect', ${p3})`);
+    let out = phpP(`echo json_encode([prosp_registrar_meu('5511987650003', 'Oi! Te mando agora', 'wa-fv-eu', ${tres} + 600), prosp_ultima_eh_nossa(${p3})]);`);
+    exigir(JSON.parse(out)[0] === p3 && JSON.parse(out)[1] === true, 'a mensagem do celular não foi registrada como nossa: ' + out);
+    exigir(sql(`SELECT autor || ':' || direcao FROM prospect_conversa WHERE wa_id='wa-fv-eu'`) === 'celular:out', 'autor/direção errados');
+    exigir(+sql(`SELECT nao_lidas FROM prospects WHERE id=${p3}`) === 0, 'não zerou as não lidas');
+    exigir(+sql(`SELECT count(*) FROM whatsapp_mensagens WHERE ref_tipo='prospect' AND ref_id=${p3} AND status='pendente'`) === 0, 'não cancelou a resposta automática pendente');
+    // eco de mensagem que a plataforma mandou (mesmo texto, perto da hora): não entra de novo
+    sql(`INSERT INTO prospect_conversa (prospect_id, direcao, autor, texto, criado_em) VALUES (${p2}, 'out', 'ia', 'Texto que a plataforma mandou', (NOW() AT TIME ZONE 'America/Sao_Paulo') - interval '10 minutes')`);
+    out = phpP(`var_export(prosp_registrar_meu('5511987650002', 'Texto que a plataforma mandou', 'wa-fv-eco', time()));`);
+    exigir(out.trim() === 'NULL' && +sql("SELECT count(*) FROM prospect_conversa WHERE texto='Texto que a plataforma mandou'") === 1, 'o eco da plataforma entrou duplicado: ' + out);
+    // fila: quem pediu preço vem antes de "outro"; quem você já atendeu (última é nossa) não aparece
+    sql(`UPDATE prospects SET ia_intencao='preco' WHERE id=${p1}`); sql(`UPDATE prospects SET ia_intencao='outro' WHERE id=${p2}`);
+    sql(`DELETE FROM prospect_conversa WHERE prospect_id=${p2} AND direcao='out'`);
+    const fila = JSON.parse(phpP(`echo json_encode(array_column(cerebro_vendas_fila(50), 'id'));`));
+    exigir(fila.indexOf(p1) >= 0 && fila.indexOf(p2) > fila.indexOf(p1), 'a fila não priorizou quem pediu o preço: ' + JSON.stringify(fila));
+    exigir(fila.indexOf(p3) === -1, 'lead já atendido pelo celular continua na fila');
+    // tela: abre sem erro, nome escapado, link para a conversa
+    const ad = await sessao(FIX.admin.email);
+    const t = await (await ad.get('/admin/cerebro.php?aba=vendas')).text();
+    exigir(!ERRO_PHP.test(t) && t.includes('FV &lt;i&gt;Preço&lt;/i&gt;') && !t.includes('<i>Preço</i>'), 'tela Fechar vendas com erro ou sem escape');
+    exigir(t.includes(`prospeccao.php?aba=conversas&amp;lead=${p1}`) && /sem preço definido/.test(t), 'tela sem o link da conversa ou sem o aviso de preço');
+    sql("DELETE FROM whatsapp_mensagens WHERE ref_tipo='prospect' AND ref_id IN (" + [p1, p2, p3].join(',') + ")"); sql("DELETE FROM prospects WHERE nome LIKE 'FV %'");
+  });
+  await teste('nucleo', 'rotina do cérebro não se repete a cada volta do cron, aviso repetido não se acumula e o disjuntor da IA desarma a principal após 4 falhas temporárias', async () => {
+    sql("DELETE FROM cerebro_tarefas"); sql("DELETE FROM configuracoes WHERE chave IN ('cerebro_pausado','jarvis_auto_pausado','cerebro_emergencia','ia_disjuntor_ate','ia_disjuntor_falhas')");
+    phpNucleo(`cerebro_tarefas_rotina(10); cerebro_tarefas_rotina(10); cerebro_tarefas_rotina(10);`);
+    exigir(+sql("SELECT count(*) FROM cerebro_tarefas WHERE tipo IN ('saude_plataforma','expirar_acoes')") === 2, 'a rotina foi recriada depois de concluída: ' + sql("SELECT count(*) FROM cerebro_tarefas WHERE tipo IN ('saude_plataforma','expirar_acoes')"));
+    sql("DELETE FROM cerebro_tarefas WHERE tipo='verificar'"); // a rotina acima já pode ter rodado a saúde
+    sql("INSERT INTO cerebro_tarefas (chave, tipo, titulo, destino, estado) VALUES ('verificar:ia:2000-01-01', 'verificar', 'Verificar: antigo', 'dono', 'nova')");
+    phpNucleo(`cerebro_exec_saude(['id' => 0]);`); // problema "ia" pode ou não aparecer; se aparecer, atualiza o aberto
+    exigir(+sql("SELECT count(*) FROM cerebro_tarefas WHERE chave LIKE 'verificar:ia:%' AND estado='nova'") === 1, 'o mesmo aviso foi duplicado em outro dia');
+    let out = phpCerebro(`ia_disjuntor_contar(false, true); ia_disjuntor_contar(false, true); ia_disjuntor_contar(true, false); ia_disjuntor_contar(false, true); ia_disjuntor_contar(false, true); ia_disjuntor_contar(false, true); echo (int)get_config('ia_disjuntor_ate','0') > time() ? 'armou-cedo' : 'ok';`);
+    exigir(out.trim() === 'ok', 'o disjuntor desarmou sem 4 falhas seguidas (um sucesso no meio zera): ' + out);
+    out = phpCerebro(`ia_disjuntor_contar(false, true); echo (int)get_config('ia_disjuntor_ate','0') - time();`);
+    exigir(+out > 1700 && +out <= 1800, 'o disjuntor não pausou a principal por 30 min: ' + out);
+    sql("DELETE FROM configuracoes WHERE chave IN ('ia_disjuntor_ate','ia_disjuntor_falhas')"); sql("DELETE FROM cerebro_tarefas");
   });
   await teste('design', 'redesign: barra superior e busca Ctrl+K nos três painéis, sem misturar papéis; núcleo do Cérebro mostra a atividade real', async () => {
     const casos = [[FIX.admin.email, '/admin/index.php', 'admin'], [FIX.A.email, '/empresa/index.php', 'empresa'], [FIX.V1.email, '/vendedor/index.php', 'vendedor']];

@@ -55,7 +55,7 @@ async function versaoAtual(forcar = false) {
     return versaoWa || undefined;
 }
 
-const VERSAO = '1.4.0';
+const VERSAO = '1.5.0';
 const INICIO = Date.now();
 const NO_ANDROID = String(process.env.PREFIX || '').includes('com.termux') || fs.existsSync('/data/data/com.termux');
 
@@ -150,12 +150,22 @@ async function iniciar(nome, numeroPareamento = '') {
     inst.sock = sock;
     inst.iniciando = false;
     inst.ultimoEvento = Date.now();
-    // Respostas que chegam (só nos números que o site pediu para ouvir — o da prospecção)
+    // Respostas que chegam (só nos números que o site pediu para ouvir — o da prospecção).
+    // 'notify' = chegou agora; 'append' = chegou enquanto o conector estava desligado (o WhatsApp entrega a fila
+    // offline ao religar) ou é o eco de uma mensagem enviada. Antes só 'notify' era lido e as conversas de quando
+    // o conector estava desligado se perdiam.
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
-        if (inst.sock !== sock || !inst.ouvir || type !== 'notify') return;
+        if (inst.sock !== sock || !inst.ouvir || (type !== 'notify' && type !== 'append')) return;
         for (const m of messages || []) {
             const r = lerRecebida(m);
             if (!r) continue;
+            if (type === 'append' && r.em < Date.now() / 1000 - MAX_ATRASO_S) continue; // fila offline muito velha
+            if (r.eu) {
+                // Escrita por você no celular (ou no WhatsApp Web). O eco do que o próprio conector mandou também chega
+                // aqui: espera o envio registrar o id e descarta o que foi do conector.
+                setTimeout(() => { if (!enviadosPeloConector.has(r.id)) guardarRecebida(nome, r); }, 5000).unref();
+                continue;
+            }
             // Áudio do dono (o site diz quais números em "audio_de"): baixa e manda junto para o Jarvis transcrever
             const audio = audioDaMensagem(m.message);
             if (audio && audioDe.has(r.numero)) {
@@ -272,6 +282,8 @@ setInterval(() => {
 
 // ---------- Mensagens recebidas ----------
 const recebidas = [];   // vão para o site na próxima volta da ponte (ou para o WEBHOOK_URL)
+const enviadosPeloConector = new Set(); // ids das mensagens que o próprio conector mandou (o resto que é "meu" foi digitado no celular)
+const MAX_ATRASO_S = 7 * 86400;          // mensagem da fila offline com mais de 7 dias não é repassada
 let audioDe = new Set(); // números cujo ÁUDIO o site quer receber (o dono falando com o Jarvis) — vem em "audio_de"
 function audioDaMensagem(msg) {
     let c = msg || {};
@@ -288,7 +300,6 @@ function textoDa(msg) {
 }
 function lerRecebida(m) {
     const k = m?.key || {};
-    if (k.fromMe) return null;
     let jid = String(k.remoteJid || '');
     if (!jid || jid.endsWith('@g.us') || jid.endsWith('@broadcast') || jid.endsWith('@newsletter') || jid === 'status@broadcast') return null;
     // Contas com "LID" (endereço novo do WhatsApp): o número de verdade vem em remoteJidAlt/senderPn
@@ -296,13 +307,15 @@ function lerRecebida(m) {
     const numero = jid.split('@')[0].split(':')[0].replace(/\D/g, '');
     const texto = String(textoDa(m.message) || '').slice(0, 2000);
     if (numero.length < 10 || !texto.trim()) return null;
-    return { numero, texto, nome: String(m.pushName || '').slice(0, 80), id: String(k.id || ''), em: Number(m.messageTimestamp || 0) || Math.floor(Date.now() / 1000) };
+    const r = { numero, texto, nome: k.fromMe ? '' : String(m.pushName || '').slice(0, 80), id: String(k.id || ''), em: Number(m.messageTimestamp || 0) || Math.floor(Date.now() / 1000) };
+    if (k.fromMe) r.eu = true; // você escreveu para este número (o site guarda como mensagem nossa, não como resposta do lead)
+    return r;
 }
 function guardarRecebida(instancia, r) {
     if (process.env.WEBHOOK_URL && !ponte) {
         // Formato da Evolution API (o GDS e outros sistemas já entendem)
         fetch(process.env.WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15000),
-            body: JSON.stringify({ event: 'messages.upsert', instance: instancia, data: { key: { remoteJid: r.numero + '@s.whatsapp.net', fromMe: false, id: r.id }, pushName: r.nome, message: { conversation: r.texto }, messageTimestamp: r.em } }) })
+            body: JSON.stringify({ event: 'messages.upsert', instance: instancia, data: { key: { remoteJid: r.numero + '@s.whatsapp.net', fromMe: !!r.eu, id: r.id }, pushName: r.nome, message: { conversation: r.texto }, messageTimestamp: r.em } }) })
             .catch((e) => log(instancia, 'webhook falhou:', e.message));
         return;
     }
@@ -345,6 +358,7 @@ function enviarTexto(inst, numero, texto) {
         const [achado] = (await inst.sock.onWhatsApp(numero)) || [];
         if (!achado?.exists) throw Object.assign(new Error(`O número ${numero} não tem WhatsApp.`), { status: 400 });
         const r = await inst.sock.sendMessage(achado.jid, { text: texto });
+        if (r?.key?.id) { enviadosPeloConector.add(r.key.id); if (enviadosPeloConector.size > 3000) enviadosPeloConector.delete(enviadosPeloConector.values().next().value); }
         inst.ultimoEnvio = Date.now();
         return r;
     });

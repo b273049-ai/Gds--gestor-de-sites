@@ -208,7 +208,7 @@ function jarvis_briefing() {
     try { $ult = $pdo->query("SELECT MAX(criado_em) FROM jarvis_mensagens WHERE papel='dono'")->fetchColumn(); } catch (PDOException $e) { $ult = null; }
     $diasSem = $ult ? (int)floor((time() - strtotime($ult)) / 86400) : null;
     if ($hora >= 23 || $hora < 5) $toque = $formal ? 'Trabalhando até tarde outra vez, então vou ser breve.' : 'Virando a noite, hein, então vou ser rápido.'; // uma frase só: a fala tem até 3 e os números não podem sumir
-    elseif ($dia === 0 || $dia === 6) $toque = $formal ? 'Trabalhando no fim de semana. Admiro a dedicação.' : 'Fim de semana e você aqui. Respeito!';
+    elseif ($dia === 0 || $dia === 6) $toque = $formal ? 'Trabalhando no fim de semana, admiro a dedicação.' : 'Fim de semana e você aqui, respeito!'; // uma frase só (a fala corta em 3 e o resumo sumia aos sábados e domingos)
     elseif ($diasSem !== null && $diasSem >= 3) $toque = "Faz $diasSem dias que não conversamos.";
     elseif ($ult === null) $toque = "Sou $p[nome], seu assistente, muito prazer.";
     else $toque = $formal ? jarvis_sortear(['Todos os sistemas online.', 'Sistemas online e prontos.', 'Bem-vindo de volta.']) : 'Tô online!';

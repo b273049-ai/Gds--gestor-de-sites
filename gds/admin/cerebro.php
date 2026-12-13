@@ -11,12 +11,13 @@ require_once __DIR__ . '/../includes/cerebro.php';
 require_once __DIR__ . '/../includes/cerebro_nucleo.php';
 require_once __DIR__ . '/../includes/cerebro_aprendizado.php';
 require_once __DIR__ . '/../includes/cerebro_painel.php';
+require_once __DIR__ . '/../includes/cerebro_vendas.php';
 
-const CEREBRO_ABAS = ['agora' => 'Agora', 'aprendizado' => 'Aprendizado', 'investigacoes' => 'Investigações', 'comercial' => 'Comercial', 'jarvis' => 'Jarvis', 'engenharia' => 'Engenharia',
+const CEREBRO_ABAS = ['agora' => 'Agora', 'vendas' => 'Fechar vendas', 'aprendizado' => 'Aprendizado', 'investigacoes' => 'Investigações', 'comercial' => 'Comercial', 'jarvis' => 'Jarvis', 'engenharia' => 'Engenharia',
     'objetivos' => 'Objetivos', 'memoria' => 'Memória', 'tarefas' => 'Tarefas', 'controles' => 'Controles', 'linha' => 'Linha do tempo'];
 // Navegação agrupada (redesign 2026-12): a tela inicial é "Agora", o Cérebro trabalhando em tempo real
-const CEREBRO_GRUPOS = ['' => ['agora'], 'Operação' => ['tarefas', 'linha', 'investigacoes'], 'Inteligência' => ['aprendizado', 'memoria', 'objetivos', 'comercial'], 'Sistema' => ['jarvis', 'engenharia', 'controles']];
-const CEREBRO_ICONES = ['agora' => 'pulso', 'aprendizado' => 'grafico', 'investigacoes' => 'lupa', 'comercial' => 'funil', 'jarvis' => 'estrela', 'engenharia' => 'codigo',
+const CEREBRO_GRUPOS = ['' => ['agora', 'vendas'], 'Operação' => ['tarefas', 'linha', 'investigacoes'], 'Inteligência' => ['aprendizado', 'memoria', 'objetivos', 'comercial'], 'Sistema' => ['jarvis', 'engenharia', 'controles']];
+const CEREBRO_ICONES = ['agora' => 'pulso', 'vendas' => 'dinheiro', 'aprendizado' => 'grafico', 'investigacoes' => 'lupa', 'comercial' => 'funil', 'jarvis' => 'estrela', 'engenharia' => 'codigo',
     'objetivos' => 'alvo', 'memoria' => 'camadas', 'tarefas' => 'prancheta', 'controles' => 'escudo', 'linha' => 'historico'];
 const CEREBRO_ABAS_PAINEL = ['comercial', 'jarvis', 'engenharia', 'objetivos', 'linha'];
 $aba = array_key_exists($_GET['aba'] ?? '', CEREBRO_ABAS) ? $_GET['aba'] : 'agora';
@@ -144,8 +145,8 @@ $esperandoTopo = nucleo_pronto() ? painel_n("SELECT COUNT(*)::int n FROM cerebro
 <html lang="pt-br">
 <head><?= painel_head(CEREBRO_ABAS[$aba] . ' · Cérebro - GDS Admin') ?>
 <meta name="theme-color" content="#05070b">
-<link rel="stylesheet" href="/assets/css/cerebro.css?v=2">
-<script src="/assets/js/cerebro.js?v=2" defer></script>
+<link rel="stylesheet" href="/assets/css/cerebro.css?v=3">
+<script src="/assets/js/cerebro.js?v=3" defer></script>
 </head>
 <body class="cb-app" data-aba="<?= e($aba) ?>">
 <a class="pular-conteudo" href="#cbConteudo">Pular para o conteúdo</a>
@@ -190,6 +191,7 @@ $esperandoTopo = nucleo_pronto() ? painel_n("SELECT COUNT(*)::int n FROM cerebro
     </div>
     <div id="cbAgora" aria-live="off"><?php define('GDS_CEREBRO_UI', 1); include __DIR__ . '/../includes/cerebro_agora_ui.php'; ?></div>
     <?php endif; ?>
+    <?php elseif ($aba === 'vendas'): define('GDS_CEREBRO_UI', 1); include __DIR__ . '/../includes/cerebro_vendas_ui.php'; ?>
     <?php elseif (in_array($aba, CEREBRO_ABAS_PAINEL, true)): define('GDS_CEREBRO_UI', 1); include __DIR__ . '/../includes/cerebro_painel_ui.php'; ?>
     <?php elseif ($aba !== 'aprendizado'): define('GDS_CEREBRO_UI', 1); include __DIR__ . '/../includes/cerebro_central_ui.php'; ?>
     <?php elseif (!$pronto): ?>
@@ -231,7 +233,7 @@ $esperandoTopo = nucleo_pronto() ? painel_n("SELECT COUNT(*)::int n FROM cerebro
             <?php foreach (['a', 'b'] as $v): $d = $ab['dados'][$v] ?? null; if (!$d) continue; ?>
             <div class="barra-linha"><div class="rotulo"><span>Versão <?= strtoupper($v) ?><?= get_config('prosp_ab_vencedora', '') === $v ? ', em uso para todos' : '' ?></span><span><?= (int)$d['enviados'] ?> envios · <?= $pct($d['responderam'], $d['enviados']) ?>% respondem · <strong><?= (int)$d['fecharam'] ?> fecharam</strong></span></div><div class="progresso"><div style="width:<?= min(100, $pct($d['fecharam'], $d['enviados']) * 5) ?>%"></div></div></div>
             <?php endforeach; ?>
-            <p class="dica" style="margin-top:8px">Regra: <?= CEREBRO_AB_MIN_ENVIOS ?> envios e <?= CEREBRO_AB_MIN_DIAS ?> dias por versão, pelo menos 3 vendas na vencedora e 30% de vantagem. Quando decide, eu passo a usar a vencedora e registro a mudança abaixo, com desfazer.</p>
+            <p class="dica" style="margin-top:8px">Regra: <?= CEREBRO_AB_MIN_ENVIOS ?> envios e <?= CEREBRO_AB_MIN_DIAS ?> dias por versão, pelo menos 5 vendas na vencedora, 30% de vantagem e 95% de confiança estatística (não pode ser sorte). Quando decide, eu passo a usar a vencedora e registro a mudança abaixo, com desfazer.</p>
         </div>
         <div class="form-box largo">
             <h3>Objeções por ramo</h3>
@@ -289,6 +291,9 @@ $esperandoTopo = nucleo_pronto() ? painel_n("SELECT COUNT(*)::int n FROM cerebro
             <label for="teto">Teto mensal de custo de IA (R$) — 0 = sem teto</label>
             <input id="teto" type="number" step="0.01" min="0" name="ia_teto_mensal" value="<?= e(get_config('ia_teto_mensal', '0')) ?>">
             <p class="dica">Ao chegar em 80% eu aviso; ao passar do teto, as funções de IA usam o modo sem IA até o mês virar.</p>
+            <?php $semPrecoIa = true; foreach (['gemini', 'anthropic', 'openai'] as $pv) if ((float)str_replace(',', '.', get_config("ia_preco_{$pv}_entrada", '0')) > 0 || (float)str_replace(',', '.', get_config("ia_preco_{$pv}_saida", '0')) > 0) $semPrecoIa = false; ?>
+            <?php if ($semPrecoIa && (float)str_replace(',', '.', get_config('ia_teto_mensal', '0')) > 0): ?><p class="alert alert-aviso" role="status">Todos os preços abaixo estão em 0, então o custo calculado é sempre R$ 0 e o teto nunca dispara. Se alguma das suas chaves de IA for paga, informe o preço do plano dela (está na página de preços do provedor).</p><?php endif; ?>
+            <?php if ((int)get_config('ia_disjuntor_ate', '0') > time()): ?><p class="alert alert-aviso" role="status">A IA principal falhou várias vezes seguidas: até as <?= e(date('H:i', (int)get_config('ia_disjuntor_ate', '0'))) ?> as chamadas vão direto para a IA reserva.</p><?php endif; ?>
             <?php foreach (['gemini' => 'Google Gemini', 'anthropic' => 'Anthropic Claude', 'openai' => 'Compatível com OpenAI'] as $prov => $nome): ?>
             <fieldset style="border:0;padding:0;margin:10px 0 0"><legend><strong><?= e($nome) ?></strong> — preço em R$ por 1 milhão de tokens (0 = grátis)</legend>
                 <div style="display:flex;gap:10px;flex-wrap:wrap">

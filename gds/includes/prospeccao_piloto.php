@@ -246,7 +246,7 @@ function prosp_eh_cliente($num) {
 
 function prosp_conversa($id, $limite = 30) {
     global $pdo;
-    $st = $pdo->prepare("SELECT * FROM (SELECT * FROM prospect_conversa WHERE prospect_id=? ORDER BY id DESC LIMIT " . (int)$limite . ") x ORDER BY id");
+    $st = $pdo->prepare("SELECT * FROM (SELECT * FROM prospect_conversa WHERE prospect_id=? ORDER BY criado_em DESC, id DESC LIMIT " . (int)$limite . ") x ORDER BY criado_em, id");
     $st->execute([$id]);
     return $st->fetchAll();
 }
@@ -400,16 +400,25 @@ function prosp_piloto_status() {
 
 // ---------- Respostas que chegam ----------
 // Retorna o id do lead (ou null se o número não é de nenhum lead)
-function prosp_receber($numero, $texto, $nome = '', $waId = '') {
+// Horário real da mensagem (o conector manda o do WhatsApp). Mensagem que ficou na fila enquanto o conector
+// estava desligado chega horas depois: sem isso, a conversa ficava fora de ordem e o "respondeu em" errado.
+function prosp_hora_msg($em) {
+    $em = (int)$em;
+    if ($em <= 0 || $em > time() + 120 || $em < time() - 8 * 86400) return date('Y-m-d H:i:s');
+    return date('Y-m-d H:i:s', min($em, time()));
+}
+
+function prosp_receber($numero, $texto, $nome = '', $waId = '', $em = 0) {
     global $pdo;
     $p = prosp_achar_por_numero($numero);
     if (!$p) return null;
+    $quando = prosp_hora_msg($em);
     try {
-        $pdo->prepare("INSERT INTO prospect_conversa (prospect_id, direcao, autor, texto, wa_id) VALUES (?, 'in', 'lead', ?, ?)")
-            ->execute([$p['id'], mb_substr($texto, 0, 2000), $waId !== '' ? mb_substr($waId, 0, 120) : null]);
+        $pdo->prepare("INSERT INTO prospect_conversa (prospect_id, direcao, autor, texto, wa_id, criado_em) VALUES (?, 'in', 'lead', ?, ?, ?)")
+            ->execute([$p['id'], mb_substr($texto, 0, 2000), $waId !== '' ? mb_substr($waId, 0, 120) : null, $quando]);
     } catch (PDOException $e) { return null; } // mesma mensagem chegou duas vezes
-    $pdo->prepare("UPDATE prospects SET respondeu_em=COALESCE(respondeu_em, NOW()), ultima_resposta_em=NOW(), nao_lidas=COALESCE(nao_lidas,0)+1, atualizado_em=NOW(),
-        status = CASE WHEN status IN ('novo','contatado') THEN 'respondeu' ELSE status END WHERE id=?")->execute([$p['id']]);
+    $pdo->prepare("UPDATE prospects SET respondeu_em=COALESCE(respondeu_em, ?::timestamp), ultima_resposta_em=GREATEST(COALESCE(ultima_resposta_em, ?::timestamp), ?::timestamp), nao_lidas=COALESCE(nao_lidas,0)+1, atualizado_em=NOW(),
+        status = CASE WHEN status IN ('novo','contatado') THEN 'respondeu' ELSE status END WHERE id=?")->execute([$quando, $quando, $quando, $p['id']]);
     // Cancela os próximos toques da cadência: agora é conversa
     $pdo->prepare("DELETE FROM whatsapp_mensagens WHERE ref_tipo='prospect' AND ref_id=? AND evento='prosp_cadencia' AND status='pendente'")->execute([$p['id']]);
     if (prosp_eh_optout($texto)) {
@@ -421,8 +430,9 @@ function prosp_receber($numero, $texto, $nome = '', $waId = '') {
 }
 
 // A IA lê a conversa, marca a intenção, sugere respostas e (no modo automático) responde
-function prosp_analisar_resposta($id) {
+function prosp_analisar_resposta($id, $opc = []) {
     global $pdo;
+    $atraso = (int)($opc['atraso'] ?? 0);
     $st = $pdo->prepare("SELECT * FROM prospects WHERE id=?"); $st->execute([$id]);
     $p = $st->fetch();
     if (!$p || $p['optout_em']) {
@@ -436,6 +446,7 @@ function prosp_analisar_resposta($id) {
     $d = null;
     if (ia_configurada()) {
         $prompt = prosp_prompt_vendedor($p, $historico);
+        if ($atraso >= 1800) $prompt .= "\nATENÇÃO: a última mensagem do cliente ficou " . prosp_atraso_txt($atraso) . " sem resposta (nosso WhatsApp esteve desligado). Comece cada resposta pedindo desculpas pela demora, em poucas palavras.";
         $r = chamar_ia_json($prompt, 900, 45, 0.5, ['esforco' => 'low']);
         if ($r['ok']) $d = $r['dados'];
     }
@@ -457,15 +468,24 @@ function prosp_analisar_resposta($id) {
     $max = max(2, min(30, (int)get_config('prosp_ia_max', '12')));
     $jaCliente = !empty($p['empresa_id']) || $p['status'] === 'fechado';
     if ($int === 'preco' && com_preco_lead($p) === null) { $semPreco = true; com_pedir_preco_ao_dono($p); }
-    if ($modo === 'auto' && !$jaCliente && $int !== 'parar' && (int)$p['auto_respostas'] < $max && ($txt = com_resposta_roteiro($p, $int)) !== null) {
+    // Você já respondeu pelo celular depois da mensagem dele? A IA não responde por cima.
+    $jaAtendido = prosp_ultima_eh_nossa($id);
+    // Mensagem de mais de 3 dias: resposta automática chegaria fora de hora; fica para você decidir (Cérebro → Fechar vendas)
+    if ($modo === 'auto' && !$jaCliente && !$jaAtendido && $atraso < 72 * 3600 && $int !== 'parar' && (int)$p['auto_respostas'] < $max && ($txt = com_resposta_roteiro($p, $int)) !== null) {
+        if ($atraso >= 1800) $txt = 'Desculpa a demora para responder! ' . $txt;
         $r = prosp_enviar_plataforma($p, $txt, 'prosp_ia', random_int(45, 150)); // resposta humana não sai em 1 segundo
         if ($r['ok']) { $respondeu = true; $pdo->prepare("UPDATE prospects SET auto_respostas=COALESCE(auto_respostas,0)+1 WHERE id=?")->execute([$id]); }
     }
-    if (get_config('prosp_alerta_respostas', '1') === '1' && !$fechou) {
+    if (get_config('prosp_alerta_respostas', '1') === '1' && !$fechou && empty($opc['silencioso']) && !$jaAtendido) {
         prosp_alertar("💬 {$p['nome']} respondeu: \"" . mb_strimwidth($ultima, 0, 160, '…') . "\"\nLeitura da IA: " . PROSP_INTENCOES[$int]
             . ($respondeu ? "\n🤖 A IA já respondeu por você (roteiro)." : ($int === 'fechar' ? "\n💰 Quer fechar! Prospecção → 🎉 Fechou! Virar cliente." : ($semPreco ? "\n💰 Defina o preço deste lead em Prospecção → Conversas: sem preço definido a IA não responde valor." : "\nResponda em Admin → Prospecção → Conversas."))));
     }
     return $int;
+}
+
+function prosp_atraso_txt($s) {
+    $s = (int)$s;
+    return $s >= 86400 ? round($s / 86400) . ' dia(s)' : ($s >= 3600 ? round($s / 3600) . ' hora(s)' : max(1, round($s / 60)) . ' minuto(s)');
 }
 
 // Sem IA: leitura simples por palavras (para o funil não ficar parado)
@@ -496,16 +516,105 @@ function prosp_ler_sem_ia($texto, $p) {
     return ['intencao' => $int, 'leitura' => 'Leitura automática por palavras (ligue a IA para uma leitura melhor).', 'respostas' => $resp, 'proximo_passo' => '', 'seguro_responder_sozinho' => false];
 }
 
-// Chegou pela ponte ou pelo webhook: grava já e deixa a IA para depois de responder
+// Você escreveu para o lead direto no celular (ou no WhatsApp Web). Entra na conversa como mensagem nossa, para a IA
+// e o cérebro saberem que o lead já foi atendido e não mandarem resposta repetida.
+function prosp_registrar_meu($numero, $texto, $waId = '', $em = 0) {
+    global $pdo;
+    $p = prosp_achar_por_numero($numero);
+    if (!$p) return null;
+    $texto = mb_substr((string)$texto, 0, 2000);
+    $quando = prosp_hora_msg($em);
+    // Eco de mensagem que a própria plataforma mandou (o conector religou e esqueceu os ids): mesmo texto, perto da hora
+    $eco = $pdo->prepare("SELECT 1 FROM prospect_conversa WHERE prospect_id=? AND direcao='out' AND texto=? AND criado_em BETWEEN ?::timestamp - INTERVAL '2 hours' AND ?::timestamp + INTERVAL '2 hours' LIMIT 1");
+    $eco->execute([$p['id'], $texto, $quando, $quando]);
+    if ($eco->fetchColumn()) return null;
+    try {
+        $pdo->prepare("INSERT INTO prospect_conversa (prospect_id, direcao, autor, texto, wa_id, criado_em) VALUES (?, 'out', 'celular', ?, ?, ?)")
+            ->execute([$p['id'], $texto, $waId !== '' ? mb_substr($waId, 0, 120) : null, $quando]);
+    } catch (PDOException $e) { return null; }
+    // Você respondeu: zera as não lidas e cancela respostas automáticas que ainda iam sair para este lead
+    $pdo->prepare("UPDATE prospects SET nao_lidas=0, atualizado_em=NOW(), status=CASE WHEN status='novo' THEN 'contatado' ELSE status END WHERE id=?")->execute([$p['id']]);
+    $pdo->prepare("DELETE FROM whatsapp_mensagens WHERE ref_tipo='prospect' AND ref_id=? AND evento IN ('prosp_ia','prosp_cadencia') AND status='pendente'")->execute([$p['id']]);
+    return (int)$p['id'];
+}
+
+// A última mensagem da conversa é nossa (inclusive a que você digitou no celular)? Então não há o que responder.
+function prosp_ultima_eh_nossa($id) {
+    global $pdo;
+    $st = $pdo->prepare("SELECT direcao FROM prospect_conversa WHERE prospect_id=? ORDER BY criado_em DESC, id DESC LIMIT 1");
+    $st->execute([(int)$id]);
+    return $st->fetchColumn() === 'out';
+}
+
+// Chegou pela ponte ou pelo webhook: grava já e deixa a IA para depois de responder.
+// Em ordem de horário: a fila de quando o conector estava desligado chega toda junta.
 function prosp_processar_recebidas(array $lista, $instancia) {
     $a = wa_api();
     if ($instancia !== $a['plat_instancia'] || get_config('prosp_ouvir', '1') !== '1') return [];
-    $ids = [];
-    foreach (array_slice($lista, 0, 100) as $m) {
-        $id = prosp_receber((string)($m['numero'] ?? ''), (string)($m['texto'] ?? ''), (string)($m['nome'] ?? ''), (string)($m['id'] ?? ''));
-        if ($id) $ids[$id] = true;
+    $lista = array_values(array_filter(array_slice($lista, 0, 100), 'is_array'));
+    usort($lista, fn($x, $y) => (int)($x['em'] ?? 0) <=> (int)($y['em'] ?? 0));
+    $ids = []; $meus = [];
+    foreach ($lista as $m) {
+        $num = (string)($m['numero'] ?? ''); $txt = (string)($m['texto'] ?? ''); $wid = (string)($m['id'] ?? ''); $em = (int)($m['em'] ?? 0);
+        if (!empty($m['eu'])) { if ($id = prosp_registrar_meu($num, $txt, $wid, $em)) $meus[$id] = true; continue; }
+        $id = prosp_receber($num, $txt, (string)($m['nome'] ?? ''), $wid, $em);
+        if ($id) $ids[$id] = ['em' => $em];
     }
+    // Lead que respondeu e você já atendeu pelo celular, no mesmo lote: não precisa de resposta da IA
+    foreach (array_keys($ids) as $id) if (isset($meus[$id]) && prosp_ultima_eh_nossa($id)) unset($ids[$id]);
+    // Quanto tempo a mensagem mais nova de cada lead esperou (para a IA pedir desculpas pela demora e o aviso ser agrupado)
+    $atrasos = [];
+    foreach ($ids as $id => $x) $atrasos[$id] = $x['em'] > 0 ? max(0, time() - $x['em']) : 0;
+    if ($atrasos) set_config('prosp_atrasos_lote', json_encode($atrasos));
     return array_keys($ids);
+}
+
+// ---------- Fila de leitura (a IA lê no máximo alguns leads por vez; o resto vai para a próxima volta) ----------
+function prosp_fila_leitura_add(array $ids) {
+    $f = json_decode(get_config('prosp_fila_leitura', '[]'), true) ?: [];
+    foreach ($ids as $id) if ((int)$id > 0 && !in_array((int)$id, $f, true)) $f[] = (int)$id;
+    set_config('prosp_fila_leitura', json_encode(array_slice($f, -300)));
+}
+
+// Lê as respostas (IA) dentro de um orçamento de tempo. Quando muitas chegaram de uma vez (o WhatsApp ficou desligado),
+// manda UM aviso com o resumo em vez de um por lead.
+function prosp_ler_respostas(array $ids, $segundos = 120) {
+    $inicio = microtime(true);
+    $fila = json_decode(get_config('prosp_fila_leitura', '[]'), true) ?: [];
+    $todos = array_values(array_unique(array_map('intval', array_merge($fila, $ids))));
+    $atrasos = json_decode(get_config('prosp_atrasos_lote', '{}'), true) ?: [];
+    $atrasados = array_filter($atrasos, fn($s) => $s >= 1800);
+    $agrupar = count($atrasados) >= 3;
+    $lidos = []; $resumo = [];
+    foreach ($todos as $i => $id) {
+        if (microtime(true) - $inicio > $segundos) break;
+        $int = null;
+        $atraso = $atrasos[$id] ?? $atrasos[(string)$id] ?? null;
+        if ($atraso === null) { // veio da fila (releitura): mede pelo horário da última mensagem dele
+            $q = $GLOBALS['pdo']->prepare("SELECT EXTRACT(EPOCH FROM NOW() - MAX(criado_em))::int FROM prospect_conversa WHERE prospect_id=? AND direcao='in'");
+            $q->execute([$id]); $atraso = (int)$q->fetchColumn();
+        }
+        try { $int = prosp_analisar_resposta($id, ['atraso' => (int)$atraso, 'silencioso' => $agrupar || !isset($atrasos[$id]) && !isset($atrasos[(string)$id])]); }
+        catch (Throwable $e) { error_log('GDS leitura da resposta: ' . $e->getMessage()); }
+        $lidos[] = $id;
+        if ($agrupar && $int) $resumo[$int] = ($resumo[$int] ?? 0) + 1;
+    }
+    $resto = array_values(array_diff($todos, $lidos));
+    set_config('prosp_fila_leitura', json_encode($resto));
+    set_config('prosp_atrasos_lote', '{}');
+    if ($agrupar) {
+        $nomes = PROSP_INTENCOES;
+        $partes = []; arsort($resumo);
+        foreach ($resumo as $k => $n) $partes[] = "$n " . mb_strtolower($nomes[$k] ?? $k);
+        prosp_alertar('📥 O WhatsApp ficou desligado e, ao religar, li as respostas de ' . count($atrasados) . ' lead(s) que chegaram nesse tempo.'
+            . ($partes ? "
+Leitura: " . implode(', ', $partes) . '.' : '')
+            . ($resto ? "
+Ainda faltam " . count($resto) . ' para ler (continuo nas próximas voltas).' : '')
+            . "
+Quem está esperando você: Admin → Cérebro → Fechar vendas.");
+    }
+    return ['lidos' => count($lidos), 'faltam' => count($resto)];
 }
 
 // Sem a ponte (Evolution, Z-API, Cloud...): manda as respostas que ficaram agendadas

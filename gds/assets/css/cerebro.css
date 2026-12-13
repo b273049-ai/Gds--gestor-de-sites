@@ -388,3 +388,13 @@ body.cb-app { /* tokens vêm do design system global (style.css) */
 }
 /* no Cérebro o botão do topo da página já conversa ali mesmo; o atalho global do Jarvis sairia repetido */
 body.cb-app .topo-jarvis { display: none; }
+
+/* Fechar vendas (2026-12-13) */
+.cv-fila li { align-items: flex-start; }
+.cv-msg { margin: 8px 0 0; padding: 8px 12px; border-left: 2px solid var(--cb-linha-forte); color: var(--text-dim); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.cv-acao { margin-top: 8px; font-size: 13px; font-weight: 550; color: var(--text); }
+.cv-resp { margin-top: 8px; }
+.cv-resp label { display: block; font-size: 12px; color: var(--text-mute); margin-bottom: 4px; }
+.cv-resp textarea { width: 100%; max-width: 64ch; font: inherit; font-size: 13px; line-height: 1.5; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--cb-linha-forte); background: var(--surface-2); color: var(--text); resize: vertical; }
+.cv-tag { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 99px; font-size: 11px; font-weight: 550; color: var(--cb-gelo); border: 1px solid rgba(109, 155, 255, .4); vertical-align: middle; }
+.cv-fila .cb-item-acoes .btn { min-height: 44px; }

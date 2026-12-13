@@ -26,6 +26,14 @@ function aprendizado_pronto() {
 }
 
 // Confiança pela amostra: abaixo de 10 casos não se conclui nada
+// Conclusão sobre VENDA depende de quantas vendas houve, não de quantos envios: com 2 vendas, qualquer
+// "o melhor horário" pode ser sorte. Menos de 5 vendas no grupo = hipótese com confiança baixa.
+function cerebro_conf_vendas($conf, $tipo, $vendas) {
+    $vendas = (int)$vendas;
+    if ($vendas >= 5) return [$conf, $tipo];
+    return [min($conf, $vendas === 0 ? 50 : 40), 'hipotese'];
+}
+
 function cerebro_conf_amostra($n) {
     if ($n >= 100) return [85, 'conclusao'];
     if ($n >= 30) return [75, 'conclusao'];
@@ -226,6 +234,7 @@ function inv_melhor_grupo($p) {
         ? "O $rot que mais vende é {$nomeG($m['grupo'])}: {$m['fecharam']} venda(s) em {$m['enviados']} envios (" . cerebro_pct($m['fecharam'], $m['enviados']) . '). O que mais tem resposta é ' . $nomeG($resp[0]['grupo']) . ' (' . cerebro_pct($resp[0]['responderam'], $resp[0]['enviados']) . ').'
         : "Ainda não há venda para comparar por $rot. O que mais tem resposta é " . $nomeG($resp[0]['grupo']) . ' (' . cerebro_pct($resp[0]['responderam'], $resp[0]['enviados']) . " de {$resp[0]['enviados']} envios).";
     if ((int)$m['fecharam'] === 0) { $tipo = 'hipotese'; $conf = min($conf, 60); }
+    elseif ((int)$m['fecharam'] < 5) { [$conf, $tipo] = cerebro_conf_vendas($conf, $tipo, $m['fecharam']); $txt .= ' Ainda são poucas vendas: pode ser coincidência.'; }
     return ['estado' => 'respondida', 'resposta' => $txt, 'evidencia' => "prospects contatados nos últimos 90 dias por $rot (" . count($ls) . ' grupos com 10+ envios)', 'amostra' => $total,
         'confianca' => $conf, 'conclusao' => $tipo, 'conhecimento' => true, 'categoria' => 'comercial'];
 }
@@ -259,6 +268,7 @@ function inv_previa() {
     if ((int)$g['t']['n'] < 10) return ['estado' => 'sem_dados', 'resposta' => 'Menos de 10 leads abriram a prévia.', 'evidencia' => 'prospects.previa_aberta_em (90 dias)', 'amostra' => (int)$g['t']['n']];
     [$conf, $tipo] = cerebro_conf_amostra((int)$g['t']['n']);
     if ((int)$g['t']['f'] + (int)$g['f']['f'] === 0) { $tipo = 'hipotese'; $conf = min($conf, 50); }
+    else [$conf, $tipo] = cerebro_conf_vendas($conf, $tipo, (int)$g['t']['f'] + (int)$g['f']['f']);
     return ['estado' => 'respondida', 'resposta' => "Quem abriu a prévia fechou em " . cerebro_pct($g['t']['f'], $g['t']['n']) . " dos casos ({$g['t']['f']} de {$g['t']['n']}); quem não abriu, em " . cerebro_pct($g['f']['f'], $g['f']['n']) . " ({$g['f']['f']} de {$g['f']['n']}).",
         'evidencia' => 'prospects.previa_aberta_em × fechamento (90 dias)', 'amostra' => (int)$g['t']['n'] + (int)$g['f']['n'], 'confianca' => $conf, 'conclusao' => $tipo, 'conhecimento' => true, 'categoria' => 'comercial'];
 }
@@ -391,7 +401,7 @@ function inv_tendencia($p) {
     $fonte = $t['fonte'] . ($t['link'] ? ' — ' . mb_substr($t['link'], 0, 200) : '');
     if (!$achou) return ['estado' => 'respondida', 'resposta' => 'Sem relação direta com o que o GDS vende: "' . mb_strimwidth($t['titulo'], 0, 120, '…') . '".', 'evidencia' => "Radar do Jarvis ($fonte)", 'amostra' => 1, 'confianca' => 30, 'conclusao' => 'hipotese', 'conhecimento' => false];
     return ['estado' => 'respondida', 'resposta' => 'Possível relação com o GDS (' . implode(', ', $achou) . '): "' . mb_strimwidth($t['titulo'], 0, 160, '…') . '". Precisa de leitura humana antes de virar estratégia.',
-        'evidencia' => "Radar do Jarvis ($fonte); palavras do negócio encontradas no título", 'amostra' => 1, 'confianca' => 35, 'conclusao' => 'hipotese', 'conhecimento' => true, 'categoria' => 'geral'];
+        'evidencia' => "Radar do Jarvis ($fonte); palavras do negócio encontradas no título", 'amostra' => 1, 'confianca' => 35, 'conclusao' => 'hipotese', 'conhecimento' => false, 'categoria' => 'geral']; // notícia é pista para leitura, não conhecimento do negócio
 }
 
 // Números da aba Investigações

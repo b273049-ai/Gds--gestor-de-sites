@@ -327,6 +327,14 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
       const rp = await c.get('/admin/cerebro.php?aba=agora&parcial=1', { maxRedirects: 0 }); const tp = await rp.text();
       exigir([302, 401, 403].includes(rp.status()) && !tp.includes('cb-agora-vivo'), quem + ' leu o painel ao vivo do cérebro: ' + rp.status());
     }
+    // Fechar vendas (2026-12-13): lista leads e conversas; só o admin vê
+    const pidFv = sql("INSERT INTO prospects (nome, whatsapp, status, passo) VALUES ('SEG FV lead', '5511900001111', 'contatado', 1) RETURNING id").split('\n')[0];
+    sql(`INSERT INTO prospect_conversa (prospect_id, direcao, autor, texto) VALUES (${pidFv}, 'in', 'lead', 'SEGREDO_FV mensagem do lead')`);
+    for (const [quem, c] of [['sem sessão', anon], ['empresa', ea]]) {
+      const rv = await c.get('/admin/cerebro.php?aba=vendas', { maxRedirects: 0 }); const tv = await rv.text();
+      exigir([302, 401, 403].includes(rv.status()) && !tv.includes('SEGREDO_FV'), quem + ' viu a fila Fechar vendas: ' + rv.status());
+    }
+    sql(`DELETE FROM prospects WHERE id=${pidFv}`);
     await ea.post('/admin/cerebro.php', { form: { csrf_token: tA, acao: 'desfazer', id: mid }, maxRedirects: 0 });
     await ea.post('/admin/cerebro.php', { form: { csrf_token: tA, acao: 'config', ia_teto_mensal: '999' }, maxRedirects: 0 });
     exigir(cfg('prosp_ab_vencedora') === 'b' && cfg('ia_teto_mensal') === '', 'empresa desfez ou mudou o teto');

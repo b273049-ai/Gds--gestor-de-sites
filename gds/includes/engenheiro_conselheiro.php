@@ -33,7 +33,7 @@ function eng_auto_ligado() { return get_config('eng_auto_envio', '1') === '1'; }
 // ---------- 1) Retrato da plataforma (só o necessário: sem telefone, e-mail nem dado de pagamento) ----------
 function eng_situacao() {
     $leads = eng_q("SELECT p.id, p.nome, p.categoria, p.cidade, p.status, p.ia_intencao,
-            (SELECT direcao FROM prospect_conversa c WHERE c.prospect_id = p.id ORDER BY c.id DESC LIMIT 1) AS ultima_direcao,
+            (SELECT direcao FROM prospect_conversa c WHERE c.prospect_id = p.id ORDER BY c.criado_em DESC, c.id DESC LIMIT 1) AS ultima_direcao,
             (SELECT MAX(criado_em) FROM prospect_conversa c WHERE c.prospect_id = p.id) AS ultima_em
         FROM prospects p
         WHERE p.optout_em IS NULL AND COALESCE(p.status,'novo') NOT IN ('fechado','descartado','cliente')
@@ -41,7 +41,7 @@ function eng_situacao() {
         ORDER BY ultima_em DESC LIMIT 25");
     foreach ($leads as &$l) {
         $l['conversa'] = array_reverse(array_map(fn($c) => ['de' => $c['direcao'] === 'in' ? 'lead' : $c['autor'], 'texto' => mb_substr((string)$c['texto'], 0, 400), 'quando' => $c['criado_em']],
-            eng_q("SELECT direcao, autor, texto, criado_em FROM prospect_conversa WHERE prospect_id = ? ORDER BY id DESC LIMIT 8", [(int)$l['id']])));
+            eng_q("SELECT direcao, autor, texto, criado_em FROM prospect_conversa WHERE prospect_id = ? ORDER BY criado_em DESC, id DESC LIMIT 8", [(int)$l['id']])));
         $l['esperando_resposta'] = $l['ultima_direcao'] === 'in';
         $l['horas_sem_mensagem'] = $l['ultima_em'] ? (int)floor((time() - strtotime($l['ultima_em'])) / 3600) : null;
         unset($l['ultima_direcao']);

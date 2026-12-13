@@ -372,7 +372,7 @@ $piloto = prosp_piloto_status();
 $pc = prosp_piloto_cfg();
 $canalPlat = (bool)wa_remetente(['wa_modo' => 'plataforma']);
 $conversas = $pdo->query("SELECT p.id, p.nome, p.categoria, p.cidade, p.bairro, p.status, p.ia_intencao, p.nao_lidas, p.ultima_resposta_em, p.optout_em,
-    (SELECT texto FROM prospect_conversa c WHERE c.prospect_id = p.id ORDER BY c.id DESC LIMIT 1) ultima
+    (SELECT texto FROM prospect_conversa c WHERE c.prospect_id = p.id ORDER BY c.criado_em DESC, c.id DESC LIMIT 1) ultima
     FROM prospects p WHERE EXISTS (SELECT 1 FROM prospect_conversa c WHERE c.prospect_id = p.id AND c.direcao = 'in')
     ORDER BY (p.nao_lidas > 0) DESC, p.ultima_resposta_em DESC NULLS LAST LIMIT 80")->fetchAll();
 $naoLidas = array_sum(array_map(fn($c) => (int)$c['nao_lidas'], $conversas));
@@ -1044,6 +1044,9 @@ const PR = (() => {
     window.addEventListener('hashchange', () => { const n = location.hash.slice(1); if (document.getElementById('aba-' + n)) aba(n); });
     const pedida = new URLSearchParams(location.search).get('aba');
     aba(pedida || (location.hash.slice(1) || (<?= $naoLidas ? "'conversas'" : "(FILA.length ? 'fila' : 'cacada')" ?>)));
+    // Link direto para a conversa de um lead (vem do Cérebro → Fechar vendas)
+    const leadPedido = parseInt(new URLSearchParams(location.search).get('lead') || '0', 10);
+    if (leadPedido > 0) setTimeout(() => abrirConversa(leadPedido, document.querySelector('.conv-item[data-id="' + leadPedido + '"]')), 0);
 
     // ---------- fila (modo sprint) ----------
     async function mostrarFila() {
@@ -1317,7 +1320,7 @@ const PR = (() => {
         $('cvLeitura').hidden = !(r.intencao || r.leitura);
         $('cvMsgs').innerHTML = '';
         r.mensagens.forEach(m => { const d = document.createElement('div'); d.className = 'bolha ' + m.dir; d.textContent = m.texto;
-            const sm = document.createElement('small'); sm.textContent = m.em + (m.dir === 'out' ? ' · ' + ({ auto: 'piloto', ia: 'IA', humano: 'você' }[m.autor] || m.autor) : ''); d.appendChild(sm); $('cvMsgs').appendChild(d); });
+            const sm = document.createElement('small'); sm.textContent = m.em + (m.dir === 'out' ? ' · ' + ({ auto: 'piloto', ia: 'IA', humano: 'você', celular: 'você (celular)' }[m.autor] || m.autor) : ''); d.appendChild(sm); $('cvMsgs').appendChild(d); });
         $('cvMsgs').scrollTop = $('cvMsgs').scrollHeight;
         $('cvSugs').innerHTML = '';
         r.sugestoes.forEach(t => { const c = document.createElement('div'); c.className = 'conv-sug'; c.append(document.createTextNode(t));
