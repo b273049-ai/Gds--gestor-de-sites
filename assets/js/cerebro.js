@@ -327,3 +327,15 @@
   }
   if (document.querySelector('.cb-nucleo-tela')) iniciar();
 })();
+
+// Fechar vendas: copiar a resposta sugerida (o texto vem do campo; nada é montado com innerHTML)
+document.addEventListener('click', function (ev) {
+  var b = ev.target.closest && ev.target.closest('[data-copiar]');
+  if (!b) return;
+  var campo = document.getElementById(b.getAttribute('data-copiar'));
+  if (!campo) return;
+  var txt = campo.value, antes = b.textContent;
+  var ok = function () { b.textContent = 'Copiado'; setTimeout(function () { b.textContent = antes; }, 1600); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(ok, function () { campo.select(); document.execCommand('copy'); ok(); });
+  else { campo.select(); document.execCommand('copy'); ok(); }
+});

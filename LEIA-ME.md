@@ -184,8 +184,9 @@ aprende com cada uso — medindo **quem fecha e quanto entra**, não só quem re
   Guarda por 18 meses (ajustável) e apaga o que passou disso.
 - **Aprender pela venda:** a aba Funil da Prospecção e a tela do Cérebro mostram, por ramo, horário e vendedor:
   mensagens → respostas → **vendas → receita**.
-- **Teste A/B da 1ª mensagem decidido pela venda:** com 30 envios e 14 dias por versão, 3+ vendas na vencedora e 30%
-  de vantagem, o cérebro passa a usar só a vencedora para os leads novos. Fica registrado em "O que eu mudei", com
+- **Teste A/B da 1ª mensagem decidido pela venda:** com 30 envios e 14 dias por versão, 5+ vendas na vencedora, 30%
+  de vantagem **e 95% de confiança estatística** (teste de duas proporções: não pode ser sorte), o cérebro passa a usar
+  só a vencedora para os leads novos. Fica registrado em "O que eu mudei", com
   **Desfazer**. Cada texto diferente da 1ª mensagem é uma versão (editar o modelo cria uma versão nova sozinha).
 - **Objeções por ramo:** as intenções que a IA lê nas respostas ("quanto custa?", "já tenho site"…) e quantos fecharam
   mesmo assim.
@@ -200,6 +201,25 @@ aprende com cada uso — medindo **quem fecha e quanto entra**, não só quem re
 - **Limites:** sozinho, o cérebro só mexe na versão da 1ª mensagem (texto sem dinheiro). Preço, plano, envio em massa
   e dado de cliente nunca mudam sem você.
 - Rotina diária no `cron.php`; o resumo "🧠 O que aprendi" entra no relatório semanal do Jarvis (domingo).
+
+### Fechar vendas e conversas de quando o WhatsApp esteve desligado (2026-12-13)
+- **Admin → Cérebro → Fechar vendas:** todo lead cuja última mensagem é dele (está esperando você), em ordem de chance
+  de venda: quer fechar > perguntou o preço > pediu link/o que inclui > interessado; sobe quem abriu a prévia; desce
+  quem espera há mais de 3 dias. Cada um mostra a última mensagem, o que fazer e a **resposta sugerida pela IA**
+  (botão Copiar) e abre a conversa na Prospecção. Avisa quem pediu preço sem preço definido.
+- **Resumo diário (a partir das 8 h)** no WhatsApp de alertas com os 5 mais quentes; quem ficou só com a leitura por
+  palavras volta para a IA ler (até 15 por dia, mensagens de até 3 dias).
+- **WhatsApp desligado (conector 1.5):** ao religar, o WhatsApp entrega as mensagens que chegaram nesse tempo; antes o
+  conector as descartava, agora elas entram **com o horário real**, na ordem certa. Muitas de uma vez = **um** aviso
+  com o resumo, e a IA lê aos poucos (fila) sem travar os envios. Resposta automática de mensagem atrasada começa
+  pedindo desculpas pela demora; mensagem de mais de 3 dias não recebe resposta automática (vai para Fechar vendas).
+- **O que você digita no celular** para um lead entra na conversa como "você (celular)": zera as não lidas, cancela a
+  resposta automática que ia sair e a IA não responde por cima. O eco do que a própria plataforma mandou é ignorado.
+- **Disjuntor da IA:** a IA principal falhou 4 vezes seguidas por cota/sobrecarga → por 30 min tudo vai direto para a
+  IA reserva (sem esperar a principal falhar de novo). Aparece em Cérebro → Aprendizado → Limites.
+- **Confiança honesta:** conclusão sobre venda com menos de 5 vendas vira hipótese (confiança até 40%); notícias do
+  radar não entram mais como conhecimento do negócio. Tarefas de rotina não se repetem a cada volta do cron e o mesmo
+  aviso aberto não é recriado todo dia.
 
 ### Tela inicial "Agora" e o novo visual do Cérebro (2026-12)
 - **Agora** (tela inicial do Cérebro): o anel mostra há quantos minutos o cron rodou pela última vez, contra o limite

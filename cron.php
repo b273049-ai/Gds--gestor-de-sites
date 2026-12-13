@@ -97,6 +97,13 @@ try {
     }
 } catch (Throwable $e) { $res['cerebro_aprendizado'] = 'erro'; }
 try { require_once __DIR__ . '/includes/cerebro.php'; $c = cerebro_pausado() ? ['pulou' => true] : cerebro_rotina(); $res['cerebro'] = !empty($c['pulou']) ? 'feito hoje' : (empty($c['ok']) ? 'sem banco' : (implode(', ', $c['feito'] ?? []) ?: 'ok')); } catch (Throwable $e) { $res['cerebro'] = 'erro'; }
+// Cérebro → Fechar vendas: resumo diário dos leads esperando resposta + releitura pela IA de quem ficou sem leitura
+try {
+    require_once __DIR__ . '/includes/cerebro_vendas.php';
+    if (!cerebro_pausado()) { $cv = cerebro_vendas_rotina(); if ($cv) $res['fechar_vendas'] = $cv; }
+    require_once __DIR__ . '/includes/prospeccao_piloto.php';
+    if (get_config('prosp_fila_leitura', '[]') !== '[]' && !cerebro_pausado()) $res['leitura_fila'] = prosp_ler_respostas([], 35);
+} catch (Throwable $e) { $res['fechar_vendas'] = 'erro'; error_log('GDS fechar vendas: ' . $e->getMessage()); }
 if (!$jarvisPausado) try { require_once __DIR__ . '/includes/jarvis_resultados.php'; $res += jarvis_relatorio_rotina(); } catch (Throwable $e) { $res['jarvis_relatorio'] = 'erro'; }
 // Lembretes que o dono pediu ao Jarvis ("me lembra amanhã às 9…"), enviados no WhatsApp de alertas
 try { require_once __DIR__ . '/includes/jarvis.php'; require_once __DIR__ . '/includes/jarvis_poderes.php'; $res += jarvis_lembretes_rotina(); } catch (Throwable $e) { $res['jarvis_lembretes'] = 'erro'; }

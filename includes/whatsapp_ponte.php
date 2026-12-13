@@ -11,7 +11,7 @@
 const WA_PONTE_ONLINE_SEG = 75;     // sem notícia do conector por mais que isso = desligado (45 s piscava à toa)
 const WA_PONTE_SUMIU_SEG = 90;      // lacuna maior que isso entra no histórico como "o conector sumiu"
 const WA_PONTE_PEDIDO_MIN = 4;      // um pedido de QR vale por 4 minutos
-const WA_CONECTOR_VERSAO = '1.4.0'; // versão atual do whatsapp-conector (o painel avisa quem está atrás)
+const WA_CONECTOR_VERSAO = '1.5.0'; // versão atual do whatsapp-conector (o painel avisa quem está atrás)
 
 // ---------- Histórico da conexão (Admin → WhatsApp → Saúde da conexão) ----------
 // Guardado em configuracoes (sem tabela nova): últimos 7 dias, no máximo 150 eventos.
@@ -339,9 +339,11 @@ function wa_ponte_sincronizar($dados) {
             foreach ($resultadosVerif as $v) {
                 try { prosp_concluir_verificacao((int)$v['id'], $v); } catch (Throwable $e) { error_log('GDS verificação: ' . $e->getMessage()); }
             }
-            foreach ($leadsResponderam as $lid) {
-                try { prosp_analisar_resposta((int)$lid); } catch (Throwable $e) { error_log('GDS leitura da resposta: ' . $e->getMessage()); }
-            }
+            // Lê dentro do tempo; o que sobrar (fila de quando o WhatsApp esteve desligado) fica para a próxima volta
+            if ($leadsResponderam) { try { prosp_ler_respostas($leadsResponderam, 110); } catch (Throwable $e) { error_log('GDS leitura da resposta: ' . $e->getMessage()); } }
+        }
+        if ($temPiloto && !$leadsResponderam && get_config('prosp_fila_leitura', '[]') !== '[]') {
+            try { prosp_ler_respostas([], 90); } catch (Throwable $e) { error_log('GDS fila de leitura: ' . $e->getMessage()); }
         }
         if ($mktCarona) {
             try { require_once __DIR__ . '/marketing_ia.php'; mkt_plano_processar(); soc_rotina(); } catch (Throwable $e) { error_log('GDS marketing carona: ' . $e->getMessage()); }

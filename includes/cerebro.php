@@ -171,6 +171,15 @@ function cerebro_funil($dim, $dias = 180) {
 function cerebro_taxa($a, $b) { return $b > 0 ? $a / $b : 0.0; }
 
 // Teste A/B da 1ª mensagem decidido pela VENDA. Devolve o veredito sem mudar nada.
+// Teste z de duas proporções (com proporção combinada). |z| ≥ 1,96 ≈ 95% de confiança de que a diferença não é sorte.
+function cerebro_ab_z($va, $na, $vb, $nb) {
+    $na = (int)$na; $nb = (int)$nb;
+    if ($na <= 0 || $nb <= 0) return 0.0;
+    $pa = $va / $na; $pb = $vb / $nb; $p = ($va + $vb) / ($na + $nb);
+    $se = sqrt($p * (1 - $p) * (1 / $na + 1 / $nb));
+    return $se > 0 ? ($pa - $pb) / $se : 0.0;
+}
+
 function cerebro_ab_veredito() {
     $linhas = cerebro_q("SELECT p.variante v, COUNT(*)::int enviados, MIN(p.contatado_em) desde,
             COUNT(*) FILTER (WHERE p.respondeu_em IS NOT NULL)::int responderam,
@@ -185,10 +194,12 @@ function cerebro_ab_veredito() {
     $desde = min(strtotime($v['a']['desde']), strtotime($v['b']['desde']));
     if (time() - $desde < CEREBRO_AB_MIN_DIAS * 86400) return ['decisao' => null, 'motivo' => 'O teste precisa de ' . CEREBRO_AB_MIN_DIAS . ' dias.', 'dados' => $v];
     $fa = cerebro_taxa($v['a']['fecharam'], $v['a']['enviados']); $fb = cerebro_taxa($v['b']['fecharam'], $v['b']['enviados']);
-    // Precisa de vendas de verdade (3+ na vencedora) e diferença clara (30% ou mais). Sem venda, empate.
+    // Precisa de vendas de verdade (5+ na vencedora), 30% de vantagem E um teste de duas proporções com 95% de
+    // confiança (z ≥ 1,96). A regra antiga (3 vendas) trocou a mensagem com 3 × 0 vendas: a chance de ser sorte era ~18%.
     $ganha = $fa >= $fb ? 'a' : 'b'; $perde = $ganha === 'a' ? 'b' : 'a';
     $tg = max($fa, $fb); $tp = min($fa, $fb);
-    if ($v[$ganha]['fecharam'] < 3 || $tg < $tp * 1.3) return ['decisao' => null, 'motivo' => 'Ainda sem diferença clara em vendas entre as versões.', 'dados' => $v];
+    $z = cerebro_ab_z($v['a']['fecharam'], $v['a']['enviados'], $v['b']['fecharam'], $v['b']['enviados']);
+    if ($v[$ganha]['fecharam'] < 5 || $tg < $tp * 1.3 || abs($z) < 1.96) return ['decisao' => null, 'motivo' => 'Ainda sem diferença confiável em vendas entre as versões (' . (int)$v['a']['fecharam'] . ' × ' . (int)$v['b']['fecharam'] . ' vendas).', 'dados' => $v, 'z' => round($z, 2)];
     return ['decisao' => $ganha, 'perdedora' => $perde, 'motivo' => 'A versão ' . strtoupper($ganha) . ' fecha ' . round(100 * $tg, 1) . '% contra ' . round(100 * $tp, 1) . '% da ' . strtoupper($perde) . '.', 'dados' => $v];
 }
 

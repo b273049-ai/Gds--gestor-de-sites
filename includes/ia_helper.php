@@ -63,13 +63,22 @@ function chamar_ia($prompt, $maxTokens = 800, $timeoutSegundos = 30, $temperatur
     }
     $recurso = mb_substr((string)($opcoes['recurso'] ?? ia_recurso_chamador()), 0, 60);
     $principal = get_config('ia_provider', 'gemini');
-    $t0 = microtime(true);
-    $r = chamar_ia_provedor($principal, $prompt, $maxTokens, $timeoutSegundos, $temperatura, $modelo, $opcoes);
-    ia_uso_registrar($principal, $recurso, ($opcoes['sistema'] ?? '') . $prompt, $r['texto'] ?? '', !empty($r['ok']), (int)round((microtime(true) - $t0) * 1000));
+    $reserva = get_config('ia_provider_reserva', '');
+    $temReserva = $reserva !== '' && $reserva !== $principal && ia_chave($reserva) !== '';
+    // Disjuntor (2026-12-13): a principal falhou por cota/sobrecarga várias vezes seguidas? Por 30 min vai direto para
+    // a reserva, em vez de esperar a principal falhar de novo a cada chamada (chegou a 83% de falha num dia).
+    $desarmada = $temReserva && (int)get_config('ia_disjuntor_ate', '0') > time();
+    if ($desarmada) {
+        $r = ['ok' => false, 'temporario' => true, 'erro' => ia_nome_provedor($principal) . ' em pausa (falhou várias vezes seguidas).'];
+    } else {
+        $t0 = microtime(true);
+        $r = chamar_ia_provedor($principal, $prompt, $maxTokens, $timeoutSegundos, $temperatura, $modelo, $opcoes);
+        ia_uso_registrar($principal, $recurso, ($opcoes['sistema'] ?? '') . $prompt, $r['texto'] ?? '', !empty($r['ok']), (int)round((microtime(true) - $t0) * 1000));
+        if ($temReserva) ia_disjuntor_contar(!empty($r['ok']), !empty($r['temporario']));
+    }
 
     // Deu limite/indisponibilidade? Tenta a IA reserva (se configurada) antes de mostrar erro
-    $reserva = get_config('ia_provider_reserva', '');
-    if (!$r['ok'] && !empty($r['temporario']) && $reserva !== '' && $reserva !== $principal && ia_chave($reserva) !== '') {
+    if (!$r['ok'] && !empty($r['temporario']) && $temReserva) {
         $t1 = microtime(true);
         $r2 = chamar_ia_provedor($reserva, $prompt, $maxTokens, $timeoutSegundos, $temperatura, null, $opcoes);
         ia_uso_registrar($reserva, $recurso, ($opcoes['sistema'] ?? '') . $prompt, $r2['texto'] ?? '', !empty($r2['ok']), (int)round((microtime(true) - $t1) * 1000));
@@ -77,6 +86,18 @@ function chamar_ia($prompt, $maxTokens = 800, $timeoutSegundos = 30, $temperatur
         $r['erro'] .= ' A IA reserva (' . ia_nome_provedor($reserva) . ') também falhou: ' . $r2['erro'];
     }
     return $r;
+}
+
+// 4 falhas temporárias seguidas da principal desarmam por 30 min; um sucesso zera a contagem.
+function ia_disjuntor_contar($ok, $temporaria) {
+    if ($ok) { if (get_config('ia_disjuntor_falhas', '0') !== '0') set_config('ia_disjuntor_falhas', '0'); return; }
+    if (!$temporaria) return;
+    $n = (int)get_config('ia_disjuntor_falhas', '0') + 1;
+    if ($n >= 4) {
+        set_config('ia_disjuntor_ate', (string)(time() + 1800));
+        set_config('ia_disjuntor_falhas', '0');
+        if (function_exists('cerebro_registrar')) cerebro_registrar('ia_disjuntor', ['meta' => ['provedor' => get_config('ia_provider', 'gemini'), 'minutos' => 30]]);
+    } else set_config('ia_disjuntor_falhas', (string)$n);
 }
 
 function chamar_ia_provedor($provedor, $prompt, $maxTokens, $timeoutSegundos, $temperatura, $modelo, $opcoes) {

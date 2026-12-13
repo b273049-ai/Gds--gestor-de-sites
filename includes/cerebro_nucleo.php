@@ -82,6 +82,13 @@ function cerebro_tarefa_criar($tipo, $titulo, $o = []) {
     $origem = in_array($o['origem'] ?? '', CEREBRO_ATORES, true) ? $o['origem'] : 'cerebro';
     $estado = ($o['estado'] ?? '') === 'aguardando_aprovacao' ? 'aguardando_aprovacao' : 'nova';
     $chave = isset($o['chave']) ? mb_substr((string)$o['chave'], 0, 160) : null;
+    // Chave com período (rotina por hora/dia, aviso do dia): já feita neste período = não repete.
+    // Antes a trava só olhava tarefas abertas e a rotina era recriada a cada volta do cron (≈290 por dia).
+    if ($chave !== null && !empty($o['uma_vez'])) {
+        $ja = $pdo->prepare("SELECT id FROM cerebro_tarefas WHERE chave=? ORDER BY id DESC LIMIT 1");
+        $ja->execute([$chave]);
+        if ($id = $ja->fetchColumn()) return (int)$id;
+    }
     $dados = isset($o['dados']) ? json_encode($o['dados'], JSON_UNESCAPED_UNICODE) : null;
     try {
         $st = $pdo->prepare("INSERT INTO cerebro_tarefas (chave, tipo, titulo, origem, destino, area, prioridade, estado, dados, max_tentativas, pai_id)
@@ -319,6 +326,13 @@ function cerebro_exec_saude($t) {
     }
     $problemas = array_values(array_filter($ach, fn($a) => !$a['ok']));
     foreach ($problemas as $p) {
+        // O mesmo problema ainda aberto (de outro dia) só ganha o texto novo: nada de um aviso repetido por dia
+        $aberto = $pdo->prepare("SELECT id FROM cerebro_tarefas WHERE tipo='verificar' AND chave LIKE ? AND estado IN ('nova','em_andamento','aguardando_aprovacao','pausada') ORDER BY id DESC LIMIT 1");
+        $aberto->execute(['verificar:' . $p['item'] . ':%']);
+        if ($idAb = $aberto->fetchColumn()) {
+            $pdo->prepare("UPDATE cerebro_tarefas SET titulo=?, atualizado_em=NOW() WHERE id=?")->execute([mb_substr('Verificar: ' . $p['detalhe'], 0, 300), (int)$idAb]);
+            continue;
+        }
         cerebro_tarefa_criar('verificar', 'Verificar: ' . $p['detalhe'], ['destino' => 'dono', 'area' => $p['item'] === 'banco' ? 'dados' : 'operacao',
             'chave' => 'verificar:' . $p['item'] . ':' . date('Y-m-d'), 'origem' => 'jarvis', 'pai_id' => (int)$t['id']]);
     }
@@ -346,8 +360,8 @@ function cerebro_tarefas_rotina($segundos = 25) {
     $inicio = microtime(true);
     $res = ['recuperadas' => cerebro_tarefas_recuperar()];
     if (!cerebro_pausado()) {
-        cerebro_tarefa_criar('saude_plataforma', 'Conferir a saúde da plataforma', ['area' => 'operacao', 'chave' => 'saude:' . date('Y-m-d-H')]);
-        cerebro_tarefa_criar('expirar_acoes', 'Expirar sugestões velhas do Jarvis', ['area' => 'operacao', 'ajuste' => -20, 'chave' => 'expirar_acoes:' . date('Y-m-d')]);
+        cerebro_tarefa_criar('saude_plataforma', 'Conferir a saúde da plataforma', ['area' => 'operacao', 'chave' => 'saude:' . date('Y-m-d-H'), 'uma_vez' => true]);
+        cerebro_tarefa_criar('expirar_acoes', 'Expirar sugestões velhas do Jarvis', ['area' => 'operacao', 'ajuste' => -20, 'chave' => 'expirar_acoes:' . date('Y-m-d'), 'uma_vez' => true]);
         if (get_config('cerebro_conh_revisao_dia', '') !== date('Y-m-d')) { set_config('cerebro_conh_revisao_dia', date('Y-m-d')); $res['conhecimento_a_revisar'] = cerebro_conhecimento_revisar_vencidos(); }
     }
     if (jarvis_auto_pausado()) return $res + ['executadas' => 0, 'jarvis' => 'pausado'];
