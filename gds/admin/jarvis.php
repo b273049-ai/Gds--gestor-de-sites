@@ -13,6 +13,7 @@ require_once __DIR__ . '/../includes/jarvis_concorrentes.php';
 require_once __DIR__ . '/../includes/jarvis_vendas.php';
 require_once __DIR__ . '/../includes/jarvis_dinheiro.php';
 exigir_login('admin');
+require_once __DIR__ . '/../includes/cron_vigia.php'; cron_vigia(); // segunda vigia do cron: a visita do dono
 gds_garantir_schema();
 $pronto = (bool)$pdo->query("SELECT to_regclass('public.jarvis_mensagens') IS NOT NULL")->fetchColumn();
 
@@ -67,7 +68,17 @@ if ($pronto && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ac
                 header('Location: jarvis.php?aba=aprovacoes'); exit;
             case 'acao_aprovar':
                 $r = jarvis_acao_aprovar((int)($_POST['id'] ?? 0), isset($_POST['mensagem']) ? (string)$_POST['mensagem'] : null);
-                flash($r['ok'] ? 'sucesso' : 'erro', $r['ok'] ? ($r['status'] === 'executada' ? 'Enviado no WhatsApp.' : 'Pronto! O WhatsApp da plataforma não está configurado: toque em "Abrir no WhatsApp" na lista de feitas.') : $r['erro']);
+                $tipoAp = (string)($pdo->query('SELECT tipo FROM jarvis_acoes WHERE id = ' . (int)($_POST['id'] ?? 0))->fetchColumn() ?: '');
+                flash($r['ok'] ? 'sucesso' : 'erro', $r['ok'] ? (in_array($tipoAp, JARVIS_ACOES_SEM_ENVIO, true) ? 'Aprovado: ' . (string)$pdo->query('SELECT resultado FROM jarvis_acoes WHERE id = ' . (int)($_POST['id'] ?? 0))->fetchColumn() : ($r['status'] === 'executada' ? 'Enviado no WhatsApp.' : 'Pronto! O WhatsApp da plataforma não está configurado: toque em "Abrir no WhatsApp" na lista de feitas.')) : $r['erro']);
+                header('Location: jarvis.php?aba=aprovacoes'); exit;
+            case 'acoes_lote':
+                $op = (string)($_POST['op'] ?? '');
+                if (!in_array($op, ['aprovar', 'recusar'], true)) { http_response_code(400); exit('Operação desconhecida.'); }
+                $r = jarvis_acoes_lote((array)($_POST['ids'] ?? []), $op);
+                $msg = $op === 'aprovar' ? "{$r['ok']} aprovada(s)" : "{$r['ok']} recusada(s)";
+                if ($r['erros']) $msg .= ", {$r['erros']} com falha no envio";
+                if ($r['pulados']) $msg .= ", {$r['pulados']} pulada(s) (já decididas ou \"fechar\", que é um por um)";
+                flash($r['erros'] || $r['parou'] ? 'aviso' : 'sucesso', $msg . '.' . ($r['parou'] ? ' ' . $r['parou'] : ''));
                 header('Location: jarvis.php?aba=aprovacoes'); exit;
             case 'acao_recusar':
                 jarvis_acao_recusar((int)($_POST['id'] ?? 0));
@@ -125,6 +136,7 @@ if ($pronto && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ac
                 header('Location: jarvis.php?aba=ajustes'); exit;
             case 'esquecer':
                 $pdo->prepare("DELETE FROM jarvis_memoria WHERE id=?")->execute([(int)($_POST['id'] ?? 0)]);
+                jarvis_esquecer_compartilhada([(int)($_POST['id'] ?? 0)]);
                 jarvis_registrar('memoria', 'Apagou um item da memória.');
                 header('Location: jarvis.php?aba=memoria'); exit;
             case 'lembrar':
@@ -207,6 +219,7 @@ $hud = $n ? [
 .jc-ex a:hover { border-color: var(--jv-c); } .jc-ex a:focus-visible { outline: 3px solid var(--jv-c); outline-offset: 2px; }
 .jc-det summary { cursor: pointer; color: #bfeeff; min-height: 44px; display: flex; align-items: center; } .jc-det ul { columns: 2 260px; color: #a9c7d6; font-size: 14px; padding-left: 18px; }
 .jv-lista small { color: #8fb3c4; display: block; } .jv-lista form { flex: none; } .jv-lista .btn-sm { min-height: 44px; padding: 8px 14px; font-size: 13px; }
+.jv-radar li > div { min-width: 0; } .jv-radar strong { white-space: normal; overflow-wrap: anywhere; }
 .jv-dois { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
 </style>
 </head>
@@ -226,23 +239,38 @@ $hud = $n ? [
 <?php $jvzChips = ['Como estamos?', 'O que tem para aprovar?', 'Leads quentes', 'Quem cobrar?', 'Como está o dinheiro?', 'Radar de hoje', 'Clientes em risco', 'Ajuda'];
     $jvzStatus = $iaOk ? 'IA disponível · ' . jarvis_uso_hoje() . '/' . (int)$p['limite_ia_dia'] . ' hoje' : 'IA em pausa · comandos sem IA ativos';
     include __DIR__ . '/../includes/jarvis_palco.php'; ?>
-<?php elseif ($aba === 'aprovacoes'): $pend = jarvis_acoes_pendentes(50); $feitas = jarvis_acoes_feitas(20); $stRot = ['executada' => 'Enviada', 'manual' => 'Link pronto', 'recusada' => 'Recusada', 'erro' => 'Falhou', 'executando' => 'Enviando…']; ?>
+<?php elseif ($aba === 'aprovacoes'): $pend = jarvis_acoes_pendentes(50); $feitas = jarvis_acoes_feitas(20); $stRot = ['executada' => 'Enviada', 'manual' => 'Link pronto', 'recusada' => 'Recusada', 'erro' => 'Falhou', 'executando' => 'Enviando…', 'expirada' => 'Expirou']; ?>
     <div class="jv-dois">
     <section class="jv-bloco">
         <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">
             <div><h2>Esperando o seu ok</h2><p>O <?= e($p['nome']) ?> prepara; nada é enviado sem você aprovar. Dá para editar a mensagem antes. Hoje: <?= jarvis_envios_hoje() ?>/<?= JARVIS_ENVIOS_DIA ?> envios.</p></div>
             <form method="post"><?= csrf_campo() ?><input type="hidden" name="acao" value="acoes_gerar"><button class="btn btn-sm btn-ghost" type="submit">Procurar agora</button></form>
         </div>
-        <?php if (!$pend): ?><p>Nada esperando agora. 👌</p><?php else: ?>
+        <?php if (!$pend): ?><p>Nada esperando agora. 👌</p><?php else:
+            $porTipo = []; foreach ($pend as $a) if ($a['tipo'] !== 'fechar') $porTipo[$a['tipo']] = ($porTipo[$a['tipo']] ?? 0) + 1; ?>
+        <form method="post" id="jvLote" class="jv-lote"><?= csrf_campo() ?><input type="hidden" name="acao" value="acoes_lote">
+            <fieldset style="border:1px solid var(--jv-linha);border-radius:12px;padding:10px 12px;margin:0 0 12px;display:grid;gap:8px">
+                <legend style="padding:0 6px;color:#e7fbff;font-weight:600">Decidir em lote</legend>
+                <div style="display:flex;gap:6px;flex-wrap:wrap" role="group" aria-label="Marcar por tipo">
+                    <?php foreach ($porTipo as $tp => $n): ?><button class="btn btn-sm btn-ghost js-marcar-tipo" type="button" data-tipo="<?= e($tp) ?>"><?= e(JARVIS_ACOES_TIPOS[$tp] ?? $tp) ?> (<?= (int)$n ?>)</button><?php endforeach; ?>
+                    <button class="btn btn-sm btn-ghost js-marcar-tipo" type="button" data-tipo="">Desmarcar todas</button>
+                </div>
+                <p style="margin:0;color:#8fb3c4;font-size:13px"><span id="jvLoteN" aria-live="polite">0 marcada(s)</span>. Envia com a mensagem sugerida, até 50 por vez e dentro do limite de <?= JARVIS_ENVIOS_DIA ?> por dia. "Fechar" é sempre um por um.</p>
+                <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-sm" type="submit" name="op" value="aprovar">Aprovar marcadas</button>
+                    <button class="btn btn-sm btn-perigo" type="submit" name="op" value="recusar">Recusar marcadas</button></div>
+            </fieldset>
+        </form>
         <div style="display:grid;gap:10px">
         <?php foreach ($pend as $a): ?>
             <article id="a<?= (int)$a['id'] ?>" style="border:1px solid var(--jv-linha);border-radius:12px;padding:12px;display:grid;gap:8px">
+                <label style="display:flex;gap:8px;align-items:center;min-height:44px;color:#bcd3e0;font-size:14px;cursor:pointer"><input type="checkbox" name="ids[]" value="<?= (int)$a['id'] ?>" form="jvLote" data-tipo="<?= e($a['tipo']) ?>" style="width:22px;height:22px"<?= in_array($a['tipo'], ['fechar', 'eng_site'], true) ? ' disabled' : '' ?>> <?= $a['tipo'] === 'fechar' ? 'Decida esta sozinha (fechar)' : ($a['tipo'] === 'eng_site' ? 'Decida esta sozinha (troca o site)' : 'Marcar para o lote') ?></label>
                 <div style="color:#e7fbff;font-weight:600"><?= e(JARVIS_ACOES_TIPOS[$a['tipo']] ?? $a['tipo']) ?> · <?= e($a['titulo']) ?>
-                    <small style="display:block;color:#8fb3c4;font-weight:400">Para: <?= e($a['alvo_nome']) ?><?= $a['telefone'] ? ' · WhatsApp ' . e(substr($a['telefone'], 0, 4) . '…' . substr($a['telefone'], -4)) : '' ?><?= $a['link'] ? ' · <a style="color:#bfeeff" href="' . e(jarvis_link_seguro($a['link'])) . '">ver no painel</a>' : '' ?></small></div>
+                    <small style="display:block;color:#8fb3c4;font-weight:400">Para: <?= e($a['alvo_nome']) ?><?= $a['telefone'] ? ' · WhatsApp ' . e(substr($a['telefone'], 0, 4) . '…' . substr($a['telefone'], -4)) : '' ?><?= $a['link'] ? ' · <a style="color:#bfeeff" href="' . e(jarvis_link_seguro($a['link'])) . '">' . ($a['tipo'] === 'eng_site' ? 'ver a prévia (celular e computador)' : 'ver no painel') . '</a>' : '' ?></small>
+                    <?php if ($a['tipo'] === 'eng_msg' && str_starts_with((string)$a['resultado'], 'Esperando você:')): ?><small style="display:block;color:#ffd58a;font-weight:400">Não saiu sozinha: <?= e(mb_substr((string)$a['resultado'], 16)) ?></small><?php endif; ?></div>
                 <form method="post" style="display:grid;gap:8px"><?= csrf_campo() ?><input type="hidden" name="acao" value="acao_aprovar"><input type="hidden" name="id" value="<?= (int)$a['id'] ?>">
                     <label class="sr-only" for="msg<?= (int)$a['id'] ?>">Mensagem</label>
                     <textarea id="msg<?= (int)$a['id'] ?>" name="mensagem" rows="4" maxlength="1500" style="background:#0b1226;color:#eef4ff;border:1px solid var(--jv-linha);border-radius:10px;padding:10px;font:inherit;font-size:14px"><?= e($a['mensagem']) ?></textarea>
-                    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-sm" type="submit">Aprovar e enviar</button>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-sm" type="submit"><?= $a['tipo'] === 'eng_site' ? 'Aprovar e colocar no ar' : ($a['tipo'] === 'eng_dica' ? 'Aprovar' : 'Aprovar e enviar') ?></button>
                         <button class="btn btn-sm btn-perigo" type="submit" formaction="jarvis.php" name="acao" value="acao_recusar" formnovalidate>Recusar</button></div>
                 </form>
             </article>
@@ -256,10 +284,10 @@ $hud = $n ? [
         <?php endforeach; ?></ul><?php endif; ?>
     </section>
     </div>
-<?php elseif ($aba === 'radar'): $filtro = (string)($_GET['nicho'] ?? ''); $tr = jarvis_radar_hoje(80, $filtro); $nomesNichos = array_column(jarvis_nichos(), 'nome'); $fonteRot = ['trends' => 'Google Trends', 'noticias' => 'Google Notícias', 'hn' => 'Hacker News', 'youtube' => 'YouTube']; ?>
+<?php elseif ($aba === 'radar'): $filtro = (string)($_GET['nicho'] ?? ''); $tr = jarvis_radar_hoje(80, $filtro); $nomesNichos = array_column(jarvis_nichos(), 'nome'); $fonteRot = ['trends' => 'Google Trends', 'noticias' => 'Google Notícias', 'hn' => 'Hacker News', 'youtube' => 'Em alta no YouTube', 'formato' => 'Formato que viraliza']; ?>
     <section class="jv-bloco">
         <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start">
-            <div><h2>Radar de tendências</h2><p>Fontes gratuitas, ranking por regras (sem IA). Última coleta: <?= e(get_config('jarvis_radar_ultima', '') ?: 'nunca') ?><?= $p['radar'] ? ' · resumo automático às ' . e($p['radar_hora']) : ' · resumo automático desligado' ?>.</p></div>
+            <div><h2>Radar de tendências virais</h2><p>Ideias de vídeo de tecnologia com chance de viralizar com o público geral, não notícia de bastidor. O número é o potencial viral (público amplo, curiosidade, medo, utilidade, surpresa, o que já está em alta). Sem IA. Última coleta: <?= e(get_config('jarvis_radar_ultima', '') ?: 'nunca') ?><?= $p['radar'] ? ' · resumo automático às ' . e($p['radar_hora']) : ' · resumo automático desligado' ?>.</p></div>
             <button class="btn" type="button" id="jvRadarAtualizar">Atualizar agora</button>
         </div>
         <nav class="jv-abas" aria-label="Filtrar por nicho" style="margin:8px 0 14px">
@@ -268,13 +296,13 @@ $hud = $n ? [
         </nav>
         <p id="jvRadarMsg" aria-live="polite" style="min-height:1.2em"></p>
         <?php if (!$tr): ?><p>Nenhuma tendência coletada ainda. Toque em "Atualizar agora".</p><?php else: ?>
-        <ul class="jv-lista">
+        <ul class="jv-lista jv-radar">
         <?php foreach ($tr as $t): ?>
             <li><div><strong><?= preg_match('#^https?://#i', (string)$t['link']) ? '<a href="' . e($t['link']) . '" target="_blank" rel="noopener noreferrer" style="color:#e7fbff">' . e($t['titulo']) . '</a>' : e($t['titulo']) ?></strong>
                 <small><?= e($fonteRot[$t['fonte']] ?? $t['fonte']) ?> · <?= e($t['regiao'] === 'BR' ? 'Brasil' : 'Mundo') ?><?= $t['nicho'] ? ' · ' . e($t['nicho']) : '' ?><?= $t['volume'] ? ' · volume ' . e(number_format((int)$t['volume'], 0, ',', '.')) : '' ?></small>
-                <?php if ($t['ideia']): ?><small style="color:#bfeeff;margin-top:4px">💡 <?= e($t['ideia']) ?></small><?php endif; ?>
-                <a class="btn btn-sm btn-ghost" style="margin-top:8px;display:inline-flex" href="jarvis.php?aba=roteiros&amp;trend=<?= (int)$t['id'] ?>&amp;tema=<?= e(rawurlencode(mb_substr($t['titulo'], 0, 160))) ?>#novo">Criar roteiro</a></div>
-                <span class="jv-pontos" title="Pontos do ranking" style="font:700 14px ui-monospace,monospace;color:var(--jv-c);white-space:nowrap"><?= (int)$t['pontos'] ?></span></li>
+                <?php if ($t['ideia']): ?><small style="color:#bfeeff;margin-top:4px;white-space:pre-line">🎬 <?= e($t['ideia']) ?></small><?php endif; ?>
+                <a class="btn btn-sm btn-ghost" style="margin-top:8px;display:inline-flex" href="jarvis.php?aba=roteiros&amp;trend=<?= (int)$t['id'] ?>&amp;tema=<?= e(rawurlencode(jr_angulo($t['ideia'], $t['titulo']))) ?>#novo">Criar roteiro deste vídeo</a></div>
+                <span class="jv-pontos" title="Potencial viral" style="font:700 14px ui-monospace,monospace;color:var(--jv-c);white-space:nowrap"><?= (int)$t['pontos'] ?></span></li>
         <?php endforeach; ?>
         </ul><?php endif; ?>
     </section>
@@ -300,6 +328,7 @@ $hud = $n ? [
                     <small style="display:block;color:#8fb3c4;font-weight:400"><?= e($statusRot[$r['status']] ?? $r['status']) ?> · <?= $r['fonte'] === 'ia' ? 'com IA' : 'por modelo' ?> · <?= e(date('d/m H:i', strtotime($r['criado_em']))) ?></small></summary>
                 <pre class="jv-rot-txt" style="white-space:pre-wrap;color:#e7fbff;font:14px/1.55 system-ui,sans-serif;margin:10px 0"><?= e($txt) ?></pre>
                 <div style="display:flex;gap:8px;flex-wrap:wrap">
+                    <?php if ($r['formato'] !== 'carrossel'): ?><a class="btn btn-sm" href="teleprompter.php?id=<?= (int)$r['id'] ?>">Abrir no teleprompter</a><?php endif; ?>
                     <button class="btn btn-sm btn-ghost js-copiar-rot" type="button">Copiar</button>
                     <?php if ($r['status'] === 'rascunho'): ?>
                     <form method="post"><?= csrf_campo() ?><input type="hidden" name="acao" value="roteiro_aprovar"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>"><button class="btn btn-sm" type="submit">Aprovar e pôr no plano</button></form>
@@ -568,6 +597,23 @@ $hud = $n ? [
     (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { b.textContent = 'Copiado ✓'; setTimeout(function () { b.textContent = 'Copiar'; }, 1500); }, function () { prompt('Copie:', t); });
   });
 });
+</script>
+<?php endif; ?>
+<?php if ($pronto && $aba === 'aprovacoes'): ?>
+<script>
+(function () {
+  var caixas = [].slice.call(document.querySelectorAll('input[form="jvLote"]:not([disabled])')), n = document.getElementById('jvLoteN');
+  if (!n) return;
+  function contar() { n.textContent = caixas.filter(function (c) { return c.checked; }).length + ' marcada(s)'; }
+  caixas.forEach(function (c) { c.addEventListener('change', contar); });
+  [].forEach.call(document.querySelectorAll('.js-marcar-tipo'), function (b) {
+    b.addEventListener('click', function () { var t = b.getAttribute('data-tipo'); caixas.forEach(function (c) { c.checked = t !== '' && c.getAttribute('data-tipo') === t; }); contar(); });
+  });
+  document.getElementById('jvLote').addEventListener('submit', function (ev) {
+    var q = caixas.filter(function (c) { return c.checked; }).length;
+    if (!q) { ev.preventDefault(); n.textContent = 'Marque pelo menos uma.'; }
+  });
+})();
 </script>
 <?php endif; ?>
 <?php if ($pronto && $aba === 'radar'): ?>

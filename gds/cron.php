@@ -23,7 +23,32 @@ if ($chave === '' || !hash_equals($chave, $enviada)) {
     exit;
 }
 @set_time_limit(120);
+$cronInicio = microtime(true);
 gds_garantir_schema();
+// Trava: duas execuções ao mesmo tempo (cron atrasado + o seguinte) mandariam lembrete e cobrança em dobro.
+// Linha com validade em configuracoes (funciona com o pooler do Supabase, onde trava de sessão não é confiável);
+// vence sozinha em 150 s, acima do limite de 120 s, para não prender se uma execução morrer.
+$cronTrava = bin2hex(random_bytes(8));
+try {
+    $st = $pdo->prepare("INSERT INTO configuracoes (chave, valor) VALUES ('cron_trava', ?) ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor
+        WHERE configuracoes.valor !~ '^[0-9]+:' OR split_part(configuracoes.valor, ':', 1)::bigint < ? RETURNING chave");
+    $st->execute([time() . ':' . $cronTrava, time() - 150]);
+    if (!$st->fetchColumn()) { echo json_encode(['ok' => true, 'pulou' => 'outra execução do cron ainda está rodando']); exit; }
+} catch (Throwable $e) { $cronTrava = null; } // sem a trava (banco antigo), segue como antes
+$res = [];
+$cronFim = false;
+// Se a execução morrer no meio (tempo esgotado, erro fatal), registra onde parou e solta a trava
+register_shutdown_function(function () use (&$res, &$cronFim, $cronTrava) {
+    if ($cronFim) return;
+    global $pdo;
+    $err = error_get_last();
+    $chaves = array_keys($res);
+    try {
+        set_config('cron_interrompido', json_encode(['quando' => time(), 'depois_de' => (string)(end($chaves) ?: 'início'),
+            'erro' => $err ? mb_substr(preg_replace('#/[^\s:]+/#', '', (string)$err['message']), 0, 160) : ''], JSON_UNESCAPED_UNICODE));
+        if ($cronTrava) $pdo->prepare("UPDATE configuracoes SET valor='' WHERE chave='cron_trava' AND valor LIKE ?")->execute(['%:' . $cronTrava]);
+    } catch (Throwable $e) {}
+});
 $res = ['ok' => true] + wa_rotina(true);
 // Fotos exclusivas por IA para sites sem foto (uma por execução, para não estourar o tempo)
 try { $res += fotos_ia_rotina(); } catch (Throwable $e) { $res['fotos_ia'] = 'erro: ' . mb_substr($e->getMessage(), 0, 160); }
@@ -38,6 +63,7 @@ try { require_once __DIR__ . '/includes/marketing_ia.php'; $res += mkt_rotina();
 // Mercado Pago: confere as cobranças com link que ainda estão em aberto (reserva do webhook)
 try { require_once __DIR__ . '/includes/mp_assinaturas.php'; $res += mp_rotina(); } catch (Throwable $e) { $res['mp'] = 'erro'; }
 // Caçadas de prospecção continuam mesmo com a tela fechada
+try { require_once __DIR__ . '/includes/prospeccao_cacada_auto.php'; $res += pca_rotina(); } catch (Throwable $e) { $res['cacada_auto'] = 'erro'; error_log('GDS caçada automática: ' . $e->getMessage()); }
 try { $res += prosp_rotina(); } catch (Throwable $e) { $res['prospeccao'] = 'erro'; }
 // Ligações de prospecção: avisa no WhatsApp quando chega a hora de um retorno combinado
 try { require_once __DIR__ . '/includes/prospeccao_ligacoes.php'; $res['retornos_ligacao'] = lig_avisar_retornos(); require_once __DIR__ . '/includes/clientes_ligacoes.php'; $res['retornos_ligacao_clientes'] = cli_avisar_retornos(); } catch (Throwable $e) { $res['retornos_ligacao'] = 'erro'; }
@@ -48,13 +74,37 @@ try { require_once __DIR__ . '/includes/site_eventos.php'; $res['site_eventos'] 
 // Visitas das prévias que foram contadas em arquivo (página servida do cache) vão para o banco
 try { $res['previa_visitas'] = prosp_previa_descarregar_visitas(); } catch (Throwable $e) { $res['previa_visitas'] = 'erro'; }
 // Jarvis: radar de tendências e resumo da manhã (uma vez por dia, no horário escolhido em Jarvis → Ajustes)
-try { require_once __DIR__ . '/includes/jarvis_radar.php'; $res += jarvis_radar_rotina(); } catch (Throwable $e) { $res['jarvis_radar'] = 'erro'; }
+// Pausa do dono (Admin → Cérebro): as rotinas automáticas do Jarvis param; lembretes pedidos pelo dono continuam
+$jarvisPausado = false;
+try { require_once __DIR__ . '/includes/cerebro_nucleo.php'; $jarvisPausado = jarvis_auto_pausado(); } catch (Throwable $e) {}
+if ($jarvisPausado) $res['jarvis'] = 'pausado pelo dono';
+if (!$jarvisPausado) try { require_once __DIR__ . '/includes/jarvis_radar.php'; $res += jarvis_radar_rotina(); } catch (Throwable $e) { $res['jarvis_radar'] = 'erro'; }
 // Jarvis: sugestões de ações (a cada hora) e alertas ao dono
-try { require_once __DIR__ . '/includes/jarvis_acoes.php'; $res += jarvis_acoes_rotina(); } catch (Throwable $e) { $res['jarvis_acoes'] = 'erro'; }
+if (!$jarvisPausado) try { require_once __DIR__ . '/includes/jarvis_acoes.php'; $res += jarvis_acoes_rotina(); } catch (Throwable $e) { $res['jarvis_acoes'] = 'erro'; }
 // Jarvis: espião de concorrentes (uma vez por dia, depois do horário do radar)
-try { require_once __DIR__ . '/includes/jarvis_concorrentes.php'; $res += jarvis_concorrentes_rotina(); } catch (Throwable $e) { $res['jarvis_concorrentes'] = 'erro'; }
+if (!$jarvisPausado) try { require_once __DIR__ . '/includes/jarvis_concorrentes.php'; $res += jarvis_concorrentes_rotina(); } catch (Throwable $e) { $res['jarvis_concorrentes'] = 'erro'; }
 // Jarvis: relatório semanal (domingo, no horário do radar)
-try { require_once __DIR__ . '/includes/jarvis_resultados.php'; $res += jarvis_relatorio_rotina(); } catch (Throwable $e) { $res['jarvis_relatorio'] = 'erro'; }
+// Cérebro + Jarvis: fila única de tarefas (agenda, executa no orçamento de tempo, recupera tarefa interrompida)
+try { require_once __DIR__ . '/includes/cerebro_nucleo.php'; $res['cerebro_tarefas'] = cerebro_tarefas_rotina(20); } catch (Throwable $e) { $res['cerebro_tarefas'] = 'erro'; }
+// Cérebro: aprendizado contínuo (gera perguntas a partir de dados reais 1x por hora e responde até 25 por execução)
+try {
+    require_once __DIR__ . '/includes/cerebro.php'; require_once __DIR__ . '/includes/cerebro_aprendizado.php';
+    if (cerebro_pausado() || cerebro_emergencia()) $res['cerebro_aprendizado'] = 'pausado';
+    else {
+        $gerou = 0;
+        if (get_config('cerebro_perguntas_hora', '') !== date('Y-m-d H')) { set_config('cerebro_perguntas_hora', date('Y-m-d H')); $gerou = cerebro_perguntas_gerar(); }
+        $res['cerebro_aprendizado'] = ['novas' => $gerou] + cerebro_investigar(25, 10);
+    }
+} catch (Throwable $e) { $res['cerebro_aprendizado'] = 'erro'; }
+try { require_once __DIR__ . '/includes/cerebro.php'; $c = cerebro_pausado() ? ['pulou' => true] : cerebro_rotina(); $res['cerebro'] = !empty($c['pulou']) ? 'feito hoje' : (empty($c['ok']) ? 'sem banco' : (implode(', ', $c['feito'] ?? []) ?: 'ok')); } catch (Throwable $e) { $res['cerebro'] = 'erro'; }
+if (!$jarvisPausado) try { require_once __DIR__ . '/includes/jarvis_resultados.php'; $res += jarvis_relatorio_rotina(); } catch (Throwable $e) { $res['jarvis_relatorio'] = 'erro'; }
 // Lembretes que o dono pediu ao Jarvis ("me lembra amanhã às 9…"), enviados no WhatsApp de alertas
 try { require_once __DIR__ . '/includes/jarvis.php'; require_once __DIR__ . '/includes/jarvis_poderes.php'; $res += jarvis_lembretes_rotina(); } catch (Throwable $e) { $res['jarvis_lembretes'] = 'erro'; }
+// Registro da execução (o Cérebro confere se o cron parou ou se alguma rotina deu erro)
+$errosCron = [];
+foreach ($res as $k => $v) if (is_string($v) && str_starts_with($v, 'erro')) $errosCron[$k] = true;
+try { set_config('cron_ultimo', json_encode(['quando' => time(), 'segundos' => round(microtime(true) - $cronInicio, 1), 'erros' => $errosCron])); } catch (Throwable $e) {}
+try { require_once __DIR__ . '/includes/cron_vigia.php'; if (cron_vigia_voltou()) $res['vigia'] = 'avisou que voltou'; } catch (Throwable $e) {}
+try { if ($cronTrava) $pdo->prepare("UPDATE configuracoes SET valor='' WHERE chave='cron_trava' AND valor LIKE ?")->execute(['%:' . $cronTrava]); } catch (Throwable $e) {}
+$cronFim = true;
 echo json_encode($res);

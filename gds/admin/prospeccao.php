@@ -8,6 +8,8 @@
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/prospeccao.php';
 require_once __DIR__ . '/../includes/prospeccao_piloto.php';
+require_once __DIR__ . '/../includes/prospeccao_cacada_auto.php';
+require_once __DIR__ . '/../includes/comercial_politica.php';
 exigir_login('admin');
 gds_garantir_schema();
 
@@ -29,6 +31,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao'])) {
     @set_time_limit(150);
     $id = (int)($_POST['id'] ?? 0);
     switch ($_POST['acao']) {
+        // ----- caçada automática do Cérebro (todo dia, de madrugada) -----
+        case 'cacada_auto_salvar':
+            set_config('prosp_cacada_auto', ($_POST['ligado'] ?? '0') === '1' ? '1' : '0');
+            if (isset($_POST['buscas'])) set_config('prosp_cacada_auto_buscas', (string)(in_array((int)$_POST['buscas'], [20, 40, 60, 100], true) ? (int)$_POST['buscas'] : 40));
+            flash('sucesso', get_config('prosp_cacada_auto') === '1' ? 'Caçada automática ligada: roda todo dia às 5h e liga o piloto no perfil Cérebro.' : 'Caçada automática desligada. O piloto continua como está.');
+            header('Location: prospeccao.php#piloto'); exit;
+        case 'cacada_auto_agora':
+            $r = pca_rotina(true);
+            $u = pca_cfg()['ultima'];
+            flash($u && $u['ok'] ? 'sucesso' : 'erro', $u && $u['ok'] ? "Caçada criada agora: {$u['buscas']} buscas ({$u['quentes']} no que mais responde, {$u['explorando']} explorando). As buscas rodam nos próximos minutos." : 'A caçada não rodou: ' . ($u['erro'] ?? 'erro desconhecido'));
+            header('Location: prospeccao.php#piloto'); exit;
         // ----- piloto automático -----
         case 'piloto_salvar':
             $perfil = array_key_exists($_POST['perfil'] ?? '', prosp_piloto_perfis()) ? $_POST['perfil'] : 'auto';
@@ -51,7 +64,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao'])) {
             set_config('prosp_ouvir', ($_POST['ouvir'] ?? '1') === '1' ? '1' : '0');
             set_config('prosp_alerta_respostas', ($_POST['alertas'] ?? '1') === '1' ? '1' : '0');
             set_config('prosp_optout_responder', ($_POST['optout_resp'] ?? '1') === '1' ? '1' : '0');
-            if (isset($_POST['ia_fecha'])) set_config('prosp_ia_fecha', $_POST['ia_fecha'] === '1' ? '1' : '0');
+            if (isset($_POST['inclui'])) set_config('prosp_inclui', mb_substr(trim(strip_tags((string)$_POST['inclui'])), 0, 200));
             if (isset($_POST['oferta'])) set_config('prosp_oferta', mb_substr(trim((string)$_POST['oferta']), 0, 160));
             if (isset($_POST['oferta_valor'])) { $v = (float)str_replace(',', '.', preg_replace('/[^\d,.]/', '', (string)$_POST['oferta_valor'])); set_config('prosp_oferta_valor', $v > 0 ? number_format($v, 2, '.', '') : ''); }
             if (isset($_POST['pagamento'])) set_config('prosp_pagamento', mb_substr(trim((string)$_POST['pagamento']), 0, 200));
@@ -83,6 +96,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao'])) {
             responder_json(['ok' => true, 'nome' => $p['nome'], 'whatsapp' => $p['whatsapp'], 'previa' => prosp_link_previa($p), 'status' => $p['status'],
                 'intencao' => $p['ia_intencao'] ? (PROSP_INTENCOES[$p['ia_intencao']] ?? $p['ia_intencao']) : '', 'leitura' => $p['ia_leitura'] ?? '',
                 'sugestoes' => array_values((array)($sug['respostas'] ?? [])), 'proximo' => $sug['proximo_passo'] ?? '', 'optout' => (bool)$p['optout_em'],
+                'intencao_chave' => (string)($p['ia_intencao'] ?? ''), 'preco_criacao' => $p['preco_criacao'] ?? null, 'preco_mensal' => $p['preco_mensal'] ?? null, 'preco_obs' => (string)($p['preco_obs'] ?? ''),
                 'mensagens' => array_map(fn($m) => ['dir' => $m['direcao'], 'autor' => $m['autor'], 'texto' => $m['texto'], 'em' => date('d/m H:i', strtotime($m['criado_em']))], prosp_conversa($id, 60))]);
         case 'enviar_plataforma':
             session_write_close();
@@ -94,6 +108,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao'])) {
             if ($tipo === 'prosp_cadencia' && $p['envio_msg_id']) responder_json(['ok' => false, 'erro' => 'Já tem uma mensagem saindo para este contato.']);
             $r = prosp_enviar_plataforma($p, $texto, $tipo);
             responder_json($r['ok'] ? ['ok' => true, 'fila' => !empty($r['fila'])] : ['ok' => false, 'erro' => $r['erro']]);
+        case 'preco_salvar':
+            // Preço deste lead: só o dono define (a IA nunca inventa nem dá desconto). Vazio = sem preço definido.
+            session_write_close();
+            $p = $lead($id); if (!$p) responder_json(['ok' => false, 'erro' => 'Não encontrado.']);
+            $num = function ($k) {
+                $v = preg_replace('/[^\d,.]/', '', (string)($_POST[$k] ?? ''));
+                if ($v === '') return null;
+                if (str_contains($v, ',')) $v = str_replace(',', '.', str_replace('.', '', $v));   // 1.000,50 → 1000.50
+                elseif (!preg_match('/^\d+(\.\d{1,2})?$/', $v)) $v = str_replace('.', '', $v); // 1.000 → 1000
+                if (!is_numeric($v)) return false;
+                $v = (float)$v;
+                return $v >= 0 && $v <= 100000 ? round($v, 2) : false;
+            };
+            $cri = $num('criacao'); $men = $num('mensal');
+            if ($cri === false || $men === false) responder_json(['ok' => false, 'erro' => 'Valor inválido (de 0 a 100.000).']);
+            $obs = mb_substr(trim(strip_tags((string)($_POST['obs'] ?? ''))), 0, 160);
+            try {
+                $pdo->prepare("UPDATE prospects SET preco_criacao=?, preco_mensal=?, preco_obs=?, preco_definido_em=CASE WHEN ?::numeric IS NULL AND ?::numeric IS NULL THEN NULL ELSE NOW() END WHERE id=?")
+                    ->execute([$cri, $men, $obs !== '' ? $obs : null, $cri, $men, $id]);
+            } catch (PDOException $e) { responder_json(['ok' => false, 'erro' => 'O banco ainda não recebeu a atualização (migração 63). Abra Diagnóstico.']); }
+            require_once __DIR__ . '/../includes/comercial_politica.php';
+            $p = $lead($id);
+            if ($cri !== null || $men !== null) {
+                try { require_once __DIR__ . '/../includes/cerebro_nucleo.php'; $t = cerebro_q("SELECT id FROM cerebro_tarefas WHERE chave=? AND estado IN ('nova','aguardando_aprovacao','pausada')", ['preco:' . $id])[0]['id'] ?? 0;
+                    if ($t) cerebro_tarefa_mudar((int)$t, ['nova', 'aguardando_aprovacao', 'pausada'], 'concluida', 'dono', 'Preço definido pelo dono.', ['resultado' => ['preco' => com_preco_lead($p)], 'evidencia' => 'Preço salvo em Prospecção → Conversas.']); } catch (Throwable $e) {}
+            }
+            $enviou = false;
+            if (($_POST['responder'] ?? '') === '1') {
+                if ($p['optout_em']) responder_json(['ok' => false, 'erro' => 'Este contato pediu para não receber mais mensagens.']);
+                $txt = com_resposta_roteiro($p, 'preco');
+                if ($txt === null) responder_json(['ok' => false, 'erro' => 'Defina o preço antes de responder.']);
+                $r = prosp_enviar_plataforma($p, $txt, 'prosp_humano');
+                if (!$r['ok']) responder_json(['ok' => false, 'erro' => $r['erro']]);
+                $enviou = true;
+            }
+            responder_json(['ok' => true, 'preco' => com_preco_lead($p), 'enviou' => $enviou]);
         case 'reanalisar':
             session_write_close();
             $int = prosp_analisar_resposta($id);
@@ -214,7 +264,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao'])) {
                     . "Identifique a intenção/objeção e sugira 2 respostas curtas (até 4 linhas cada), humanas, sem pressão, que avancem para uma conversa ou demonstração. "
                     . "Use dados reais do negócio quando ajudar. Nunca invente números, resultados ou depoimentos." . ($preco ? " Preço/condição: $preco." : '') . "\n\n"
                     . "Empresa: {$p['nome']} ({$p['categoria']}, " . ($p['bairro'] ?: $p['cidade']) . "), nota " . ($p['nota'] ?: '-') . " com {$p['avaliacoes']} avaliações. "
-                    . "Prévia do site: " . prosp_link_previa($p) . ($p['previa_aberta_em'] ? ' (ele já abriu a prévia)' : '') . "\n\nO CLIENTE RESPONDEU: \"$resposta\"\n\n"
+                    . "Prévia do site: " . prosp_link_previa($p) . ($p['previa_aberta_em'] ? ' (ele já abriu a prévia)' : '') . (function_exists('prosp_ficha_cerebro') ? prosp_ficha_cerebro($p) : '') . "\n\nO CLIENTE RESPONDEU: \"$resposta\"\n\n"
                     . 'Responda APENAS JSON: {"intencao":"interessado|preco|sem_tempo|ja_tenho|nao_preciso|duvida|nao_quer","leitura":"1 frase sobre o que ele quis dizer","respostas":["...","..."],"proximo_passo":"o que fazer agora"}';
             $r = chamar_ia_json($prompt, 900, 45, 0.6, ['esforco' => 'low']);
             if (!$r['ok']) responder_json(['ok' => false, 'erro' => $r['erro']]);
@@ -422,6 +472,10 @@ $webhookUrl = $aWa['tipo'] !== 'ponte' ? prosp_url_base() . '/api/whatsapp_receb
 .bolha.in { background: var(--surface-2); border: 1px solid var(--border); align-self: flex-start; }
 .bolha.out { background: rgba(37,211,102,.16); border: 1px solid rgba(37,211,102,.35); align-self: flex-end; }
 .conv-sugs { display: grid; gap: 6px; }
+.chips-p .btn, .chaves-p .btn { white-space: normal; text-align: left; max-width: 100%; height: auto; min-height: 44px; }
+.conv-preco { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; margin: 8px 0; }
+.conv-preco summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; gap: 6px; }
+.conv-preco summary:focus-visible { outline: 3px solid var(--primary, #5b7cff); outline-offset: 2px; }
 .conv-sug { background: var(--bg); border: 1px dashed var(--border); border-radius: 10px; padding: 9px 11px; font-size: 13.5px; white-space: pre-wrap; display: grid; gap: 6px; }
 .conv-sug div { display: flex; gap: 6px; flex-wrap: wrap; }
 #cvTexto { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 10px; font: inherit; font-size: 14px; }
@@ -537,6 +591,35 @@ $webhookUrl = $aWa['tipo'] !== 'ponte' ? prosp_url_base() . '/api/whatsapp_receb
             <div class="sprint-acoes"><button type="button" class="btn btn-ghost btn-sm" onclick="PR.pilotoAgora(this)">⏩ Mandar a próxima agora</button><span class="muted" id="ptUltimo"></span></div>
         </div>
 
+        <?php $ca = pca_cfg(); $rkc = pca_ranking_cache(); $nomesSeg = array_column($pdo->query("SELECT slug, nome FROM segmentos")->fetchAll(), 'nome', 'slug'); ?>
+        <div class="form-box largo" id="cacadaAuto">
+            <h3>Caçada automática do Cérebro</h3>
+            <p class="dica">Todo dia às <?= (int)$ca['hora'] ?>h o Cérebro vê quem mais respondeu (segmento, cidade e estado), faz até <?= (int)$ca['buscas'] ?> buscas no que mais responde (<?= (int)round(PCA_EXPLORAR * 100) ?>% explorando o que ainda não foi testado) e liga o piloto no perfil <b>Cérebro</b>: até 300 mensagens por dia das 7h às 21h, com o freio de recusas ligado.</p>
+            <form method="post" class="linha-botoes"><?= csrf_campo() ?><input type="hidden" name="acao" value="cacada_auto_salvar">
+                <input type="hidden" name="ligado" value="<?= $ca['ligado'] ? '0' : '1' ?>">
+                <span class="muted">Buscas por dia:</span>
+                <?php foreach ([20, 40, 60, 100] as $nb): ?><label class="check"><input type="radio" name="buscas" value="<?= $nb ?>"<?= $ca['buscas'] === $nb ? ' checked' : '' ?>> <?= $nb ?></label><?php endforeach; ?>
+                <button class="btn btn-sm<?= $ca['ligado'] ? ' btn-ghost' : '' ?>" type="submit"><?= $ca['ligado'] ? 'Desligar a caçada automática' : 'Ligar a caçada automática' ?></button>
+            </form>
+            <form method="post" style="margin-top:8px"><?= csrf_campo() ?><input type="hidden" name="acao" value="cacada_auto_agora"><button class="btn btn-ghost btn-sm" type="submit">Montar a caçada de hoje agora</button></form>
+            <?php if ($ca['ultima']): $u = $ca['ultima']; ?>
+            <p class="dica" style="margin-top:10px">Última: <?= e(date('d/m H:i', (int)$u['quando'])) ?> — <?= $u['ok'] ? (int)$u['buscas'] . ' buscas (' . (int)$u['quentes'] . ' no que mais responde, ' . (int)$u['explorando'] . ' explorando)' : 'não rodou: ' . e($u['erro']) ?>.</p>
+            <?php endif; ?>
+            <?php if ($rkc['enviados'] < 30): ?>
+            <p class="dica">Ainda há pouco histórico (<?= (int)$rkc['enviados'] ?> leads contatados em <?= (int)$rkc['dias'] ?> dias): por enquanto o Cérebro explora segmentos e cidades novos. O ranking fica confiável a partir de umas 30 mensagens enviadas.</p>
+            <?php else: ?>
+            <div class="grid-2" style="margin-top:12px">
+            <?php foreach (['segmentos' => 'Segmentos', 'cidades' => 'Cidades', 'estados' => 'Estados'] as $dim => $rot): $lst = array_slice($rkc[$dim], 0, 6, true); if (!$lst) continue; ?>
+                <div class="tabela-wrap"><table><caption class="sr-only">Quem mais responde por <?= e(mb_strtolower($rot)) ?></caption>
+                    <thead><tr><th scope="col"><?= e($rot) ?></th><th scope="col">Responderam</th><th scope="col">Estimativa</th></tr></thead><tbody>
+                    <?php foreach ($lst as $k => $x): ?><tr><td><?= e($dim === 'segmentos' ? ($nomesSeg[$k] ?? $k) : ($dim === 'cidades' ? mb_convert_case($k, MB_CASE_TITLE) : $k)) ?></td><td><?= (int)$x['r'] ?> de <?= (int)$x['n'] ?></td><td><?= number_format($x['taxa'] * 100, 1, ',', '') ?>%</td></tr><?php endforeach; ?>
+                    </tbody></table></div>
+            <?php endforeach; ?>
+            </div>
+            <p class="dica">"Estimativa" junta a taxa real com a média geral (<?= number_format($rkc['global'] * 100, 1, ',', '') ?>%) para amostra pequena não enganar.</p>
+            <?php endif; ?>
+        </div>
+
         <div class="form-box largo" id="ptConfig">
             <h3>Perfil de risco</h3>
             <p class="dica">Cada perfil liga de uma vez o horário, os dias, o ritmo, o máximo por dia, o aquecimento e os freios. Mexeu em qualquer botão abaixo, vira Personalizado.</p>
@@ -569,22 +652,24 @@ $webhookUrl = $aWa['tipo'] !== 'ponte' ? prosp_url_base() . '/api/whatsapp_receb
             <label>Quem escreve as mensagens</label>
             <div class="chips-p" data-grupo="ia"><button type="button" class="btn btn-ghost btn-sm" data-v="1" aria-pressed="<?= $pc['ia_escreve'] ? 'true' : 'false' ?>">🧠 A IA escreve uma diferente para cada empresa</button><button type="button" class="btn btn-ghost btn-sm" data-v="0" aria-pressed="<?= $pc['ia_escreve'] ? 'false' : 'true' ?>">📝 Usar os meus modelos (aba Mensagens)</button></div>
             <label>Quando alguém responder</label>
-            <div class="chips-p" data-grupo="responde"><?php foreach (['sugerir' => '💡 A IA lê e sugere — eu respondo', 'auto' => '🤖 A IA vende sozinha: conversa, faz a oferta e fecha', 'nao' => 'Não usar IA'] as $k => $v): ?><button type="button" class="btn btn-ghost btn-sm" data-v="<?= $k ?>" aria-pressed="<?= $pc['responde'] === $k ? 'true' : 'false' ?>"><?= e($v) ?></button><?php endforeach; ?></div>
+            <div class="chips-p" data-grupo="responde"><?php foreach (['sugerir' => '💡 A IA lê e sugere — eu respondo', 'auto' => '🤖 A IA responde só o roteiro (quem é, preço do lead, o que inclui, prévia); o resto vem para mim', 'nao' => 'Não usar IA'] as $k => $v): ?><button type="button" class="btn btn-ghost btn-sm" data-v="<?= $k ?>" aria-pressed="<?= $pc['responde'] === $k ? 'true' : 'false' ?>"><?= e($v) ?></button><?php endforeach; ?></div>
             <div class="chaves-p">
                 <button type="button" class="btn btn-ghost btn-sm" data-chave="aquecido" aria-pressed="<?= $pc['aquecido'] ? 'true' : 'false' ?>">🔥 O número já é antigo e aquecido (pular o aquecimento)</button>
                 <button type="button" class="btn btn-ghost btn-sm" data-chave="alertas" aria-pressed="<?= get_config('prosp_alerta_respostas', '1') === '1' ? 'true' : 'false' ?>">🔔 Me avisar no WhatsApp a cada resposta</button>
                 <button type="button" class="btn btn-ghost btn-sm" data-chave="optout_resp" aria-pressed="<?= get_config('prosp_optout_responder', '1') === '1' ? 'true' : 'false' ?>">🙏 Responder "combinado" a quem pedir para parar</button>
                 <button type="button" class="btn btn-ghost btn-sm" data-chave="freio_recusa" aria-pressed="<?= $pc['freio_recusa'] ? 'true' : 'false' ?>">🛑 Pausar sozinho se muita gente pedir para parar ou recusar</button>
                 <button type="button" class="btn btn-ghost btn-sm" data-chave="ouvir" aria-pressed="<?= $pc['ouvir'] ? 'true' : 'false' ?>">👂 Ler as respostas que chegam no número</button>
-                <button type="button" class="btn btn-ghost btn-sm" data-chave="ia_fecha" aria-pressed="<?= get_config('prosp_ia_fecha', '1') === '1' ? 'true' : 'false' ?>">💰 Quando ele aceitar, a IA cria o site e manda o acesso sozinha</button>
             </div>
             <div class="vendedor-ia">
                 <h4>🤖 Vendedora IA</h4>
+                <p class="dica">Regra: a IA nunca fecha, nunca dá desconto e só fala o preço que <b>você definiu para cada lead</b> (na conversa, em "💰 Preço deste lead"). Sem preço definido, ela não responde valor e te avisa. Quando o lead aceita, você fecha em "🎉 Fechou! Virar cliente".</p>
                 <div class="form-row">
-                    <div><label for="ptOferta">Oferta de entrada <small class="muted">(a IA usa quando perguntam o preço)</small></label><input id="ptOferta" maxlength="160" value="<?= e(get_config('prosp_oferta', '')) ?>" placeholder="Ex.: 1º mês por R$ 49, depois R$ 97/mês, sem fidelidade"></div>
+                    <div><label for="ptOferta">Oferta geral <small class="muted">(sua referência e o texto do fechamento; a IA não usa para responder preço)</small></label><input id="ptOferta" maxlength="160" value="<?= e(get_config('prosp_oferta', '')) ?>" placeholder="Ex.: 1º mês por R$ 49, depois R$ 97/mês, sem fidelidade"></div>
                     <div><label for="ptValor">Valor da 1ª cobrança (R$) <small class="muted">(gera o link do Mercado Pago)</small></label><input id="ptValor" inputmode="decimal" maxlength="10" value="<?= e(get_config('prosp_oferta_valor', '')) ?>" placeholder="49,00"></div>
                     <div><label for="ptPagamento">Como o cliente paga <small class="muted">(se não usar o Mercado Pago)</small></label><input id="ptPagamento" maxlength="200" value="<?= e(get_config('prosp_pagamento', '')) ?>" placeholder="Ex.: Pix na chave 61999999999 (nome Fulano) e me manda o comprovante"></div>
                 </div>
+                <label for="ptInclui">O que está incluído <small class="muted">(a IA usa quando perguntam "o que vem")</small></label>
+                <input id="ptInclui" maxlength="200" value="<?= e(get_config('prosp_inclui', '')) ?>" placeholder="<?= e(defined('COM_INCLUI_PADRAO') ? COM_INCLUI_PADRAO : 'agendamento online, confirmação e lembrete no WhatsApp e o seu domínio') ?>">
                 <label for="ptIaMax">Até quantas respostas a IA manda sozinha por lead</label>
                 <input id="ptIaMax" type="number" min="2" max="30" value="<?= (int)get_config('prosp_ia_max', '12') ?>" style="max-width:120px">
                 <?php $placar = prosp_tons_placar(); ?>
@@ -635,6 +720,17 @@ $webhookUrl = $aWa['tipo'] !== 'ponte' ? prosp_url_base() . '/api/whatsapp_receb
                     <div class="cacada-topo"><div><h2 id="cvNome"></h2><span class="muted" id="cvStatus"></span></div><a class="btn btn-ghost btn-sm" id="cvPrevia" target="_blank" rel="noopener">👁 Prévia</a></div>
                     <div class="conv-leitura" id="cvLeitura"></div>
                     <div class="conv-msgs" id="cvMsgs" aria-live="polite"></div>
+                    <details class="conv-preco" id="cvPrecoBox">
+                        <summary>💰 Preço deste lead <span class="muted" id="cvPrecoTxt"></span></summary>
+                        <p class="dica">Só você define. A IA usa exatamente este valor e nunca dá desconto. Vazio = sem preço (a IA não fala de valor).</p>
+                        <div class="form-row">
+                            <div><label for="cvPrecoCri">Criação (R$)</label><input id="cvPrecoCri" inputmode="decimal" maxlength="12" placeholder="500,00"></div>
+                            <div><label for="cvPrecoMen">Mensal (R$)</label><input id="cvPrecoMen" inputmode="decimal" maxlength="12" placeholder="99,90"></div>
+                            <div><label for="cvPrecoObs">Observação <small class="muted">(opcional)</small></label><input id="cvPrecoObs" maxlength="160" placeholder="Ex.: sem fidelidade"></div>
+                        </div>
+                        <div class="sprint-acoes"><button type="button" class="btn btn-sm" onclick="PR.cvPreco(this, false)">Salvar preço</button>
+                            <?php if ($canalPlat): ?><button type="button" class="btn btn-sm btn-wa" id="cvPrecoResp" onclick="PR.cvPreco(this, true)" hidden>Salvar e responder o preço</button><?php endif; ?></div>
+                    </details>
                     <div class="conv-sugs" id="cvSugs"></div>
                     <textarea id="cvTexto" rows="4" aria-label="Sua resposta" placeholder="Escreva a resposta ou use uma sugestão da IA"></textarea>
                     <div class="sprint-acoes">
@@ -833,8 +929,8 @@ $webhookUrl = $aWa['tipo'] !== 'ponte' ? prosp_url_base() . '/api/whatsapp_receb
             <h3>🧠 O que está funcionando</h3>
             <p class="dica"><?= e($aprendeu['dica'] ?: 'Marque quem respondeu (respostas prontas ou situação "Respondeu") para o sistema aprender.') ?></p>
             <?php if ($aprendeu['segmentos']): ?>
-            <div class="tabela-wrap"><table><thead><tr><th>Segmento</th><th>Mensagens</th><th>Responderam</th><th>Taxa</th><th>Negociando/fechados</th></tr></thead><tbody>
-            <?php foreach ($aprendeu['segmentos'] as $sg): ?><tr><td><?= e($sg['seg']) ?></td><td><?= (int)$sg['enviados'] ?></td><td><?= (int)$sg['responderam'] ?></td><td><strong><?= $pct($sg['responderam'], $sg['enviados']) ?>%</strong></td><td><?= (int)$sg['avancaram'] ?></td></tr><?php endforeach; ?>
+            <div class="tabela-wrap"><table><thead><tr><th>Segmento</th><th>Mensagens</th><th>Responderam</th><th>Taxa</th><th>Fecharam</th><th>Receita</th></tr></thead><tbody>
+            <?php foreach ($aprendeu['segmentos'] as $sg): ?><tr><td><?= e($sg['seg']) ?></td><td><?= (int)$sg['enviados'] ?></td><td><?= (int)$sg['responderam'] ?></td><td><strong><?= $pct($sg['responderam'], $sg['enviados']) ?>%</strong></td><td><strong><?= (int)($sg['fecharam'] ?? 0) ?></strong></td><td>R$ <?= number_format((float)($sg['receita'] ?? 0), 2, ',', '.') ?></td></tr><?php endforeach; ?>
             </tbody></table></div>
             <?php endif; ?>
             <?php if ($aprendeu['horas']): $maxH = max(1, ...array_map(fn($h) => $h['enviados'] ? $h['responderam'] / $h['enviados'] : 0, $aprendeu['horas'])) ?>
@@ -1188,7 +1284,7 @@ const PR = (() => {
         btn.disabled = true;
         const r = await api({ acao: 'piloto_salvar', perfil: ptEscolha('perfil')[0] || 'auto', freio_recusa: ptChave('freio_recusa'), max: ptMax, rampa: ptRampa(), hoje: ptHojeMexeu ? $('ptHojeN').textContent : '', dias: ptEscolha('dias').join(','), horario: ptEscolha('horario')[0] || 'comercial', ritmo: ptEscolha('ritmo')[0] || 'normal',
             ia: ptEscolha('ia')[0] || '1', responde: ptEscolha('responde')[0] || 'sugerir', aquecido: ptChave('aquecido'), alertas: ptChave('alertas'), optout_resp: ptChave('optout_resp'), ouvir: ptChave('ouvir'),
-            ia_fecha: ptChave('ia_fecha'), oferta: $('ptOferta').value, pagamento: $('ptPagamento').value, oferta_valor: $('ptValor').value, ia_max: $('ptIaMax').value });
+            inclui: $('ptInclui').value, oferta: $('ptOferta').value, pagamento: $('ptPagamento').value, oferta_valor: $('ptValor').value, ia_max: $('ptIaMax').value });
         btn.disabled = false;
         if (r.ok) { ptMostrar(r.piloto); toast('Salvo!', 'sucesso'); } else toast(r.erro, 'erro');
     }
@@ -1229,6 +1325,21 @@ const PR = (() => {
             const usar = Object.assign(document.createElement('button'), { type: 'button', className: 'btn btn-ghost btn-sm', textContent: 'Usar e editar' }); usar.onclick = () => { $('cvTexto').value = t; $('cvTexto').focus(); };
             a.appendChild(usar); c.appendChild(a); $('cvSugs').appendChild(c); });
         $('cvTexto').value = '';
+        const br = (v) => v === null || v === undefined || v === '' ? '' : Number(v).toFixed(2).replace('.', ',');
+        $('cvPrecoCri').value = br(r.preco_criacao); $('cvPrecoMen').value = br(r.preco_mensal); $('cvPrecoObs').value = r.preco_obs || '';
+        $('cvPrecoTxt').textContent = (r.preco_criacao !== null || r.preco_mensal !== null) ? '· definido' : '· não definido';
+        $('cvPrecoBox').open = r.intencao_chave === 'preco' && r.preco_criacao === null && r.preco_mensal === null;
+        if ($('cvPrecoResp')) $('cvPrecoResp').hidden = r.intencao_chave !== 'preco' || r.optout;
+    }
+    async function cvPreco(btn, responder) {
+        if (!cv) return;
+        btn.disabled = true;
+        const r = await api({ acao: 'preco_salvar', id: cv.id, criacao: $('cvPrecoCri').value, mensal: $('cvPrecoMen').value, obs: $('cvPrecoObs').value, responder: responder ? '1' : '0' });
+        btn.disabled = false;
+        if (!r.ok) { toast(r.erro, 'erro'); return; }
+        $('cvPrecoTxt').textContent = r.preco ? '· definido' : '· não definido';
+        toast(r.enviou ? 'Preço salvo e resposta enviada.' : (r.preco ? 'Preço salvo: ' + r.preco : 'Preço apagado: a IA não fala de valor com este lead.'), 'sucesso');
+        if (r.enviou) setTimeout(() => abrirConversa(cv.id, document.querySelector('.conv-item[data-id="' + cv.id + '"]')), 800);
     }
     async function cvEnviar(btn) {
         if (!cv) return;
@@ -1289,7 +1400,7 @@ const PR = (() => {
         return false;
     }
 
-    return { virarCliente, cvCliente, clienteCriar, ptHoje, pilotoSalvar, pilotoLigar, pilotoRetomar, pilotoAgora, ptNum, abrirConversa, cvEnviar, cvAbrirWa, cvReler, cvStatus, spPlataforma, responder, aba, spEnviar, spPular, spDescartar, spIa, marcar, marcarGrupo, estimar, cacar, alternar, excluirCacada, carregarMsg, whats, ia, copiarPrevia, copiloto, status, obs, excluir, salvarConfig, testarAlerta };
+    return { virarCliente, cvCliente, clienteCriar, ptHoje, pilotoSalvar, pilotoLigar, pilotoRetomar, pilotoAgora, ptNum, abrirConversa, cvEnviar, cvAbrirWa, cvReler, cvStatus, cvPreco, spPlataforma, responder, aba, spEnviar, spPular, spDescartar, spIa, marcar, marcarGrupo, estimar, cacar, alternar, excluirCacada, carregarMsg, whats, ia, copiarPrevia, copiloto, status, obs, excluir, salvarConfig, testarAlerta };
 })();
 </script>
 </body>

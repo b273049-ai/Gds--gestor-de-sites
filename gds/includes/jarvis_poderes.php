@@ -777,10 +777,11 @@ function jp_executar($a, $guardarDesfazer = true) {
                 require_once __DIR__ . '/jarvis_dinheiro.php';
                 return ['texto' => jd_despesa_remover($id) ? "Despesa apagada, $t." : "Não achei essa despesa, $t."];
             case 'memoria_apagar':
-                if ($a['ids'] === 'todas') { $pdo->exec("DELETE FROM jarvis_memoria"); jarvis_registrar('memoria', 'Apagou toda a memória.'); return ['texto' => "Memória apagada, $t. Começo do zero."]; }
+                if ($a['ids'] === 'todas') { $pdo->exec("DELETE FROM jarvis_memoria"); jarvis_esquecer_compartilhada('todas'); jarvis_registrar('memoria', 'Apagou toda a memória.'); return ['texto' => "Memória apagada, $t. Começo do zero."]; }
                 $ids = array_values(array_filter(array_map('intval', (array)$a['ids'])));
                 if (!$ids) break;
                 $pdo->prepare("DELETE FROM jarvis_memoria WHERE id IN (" . implode(',', array_fill(0, count($ids), '?')) . ")")->execute($ids);
+                jarvis_esquecer_compartilhada($ids);
                 jarvis_registrar('memoria', 'Esqueceu ' . count($ids) . ' item(ns).');
                 return ['texto' => "Esquecido, $t."];
             case 'conversa_apagar':

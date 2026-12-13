@@ -174,6 +174,75 @@ link da bio). Mais: faturamento, ticket médio, mais vendidos e **comissão por 
   **taxa por bairro** (Configurações → Pedidos pelo site), **alerta sonoro** de pedido novo e **comanda para
   impressora térmica** (botão Imprimir em cada pedido).
 
+## Cérebro — a plataforma aprende pela venda (Admin → Cérebro, migração 59)
+O cérebro junta as "ilhas" de inteligência (prospecção, Jarvis, Central de inteligência, IA) numa memória só e
+aprende com cada uso — medindo **quem fecha e quanto entra**, não só quem responde.
+- **Memória de eventos:** gatilhos no banco registram sozinhos mensagem enviada, resposta, intenção lida pela IA,
+  prévia aberta, pedido do site, proposta enviada/vista/aceita, venda (lead que virou empresa), pagamento,
+  cancelamento, agendamento e pedido (do site ou do painel), edição de site, comando do Jarvis e venda de vendedor.
+  Pega qualquer caminho do código. **LGPD:** só tipo, IDs e valores — nunca nome, telefone ou texto de mensagem.
+  Guarda por 18 meses (ajustável) e apaga o que passou disso.
+- **Aprender pela venda:** a aba Funil da Prospecção e a tela do Cérebro mostram, por ramo, horário e vendedor:
+  mensagens → respostas → **vendas → receita**.
+- **Teste A/B da 1ª mensagem decidido pela venda:** com 30 envios e 14 dias por versão, 3+ vendas na vencedora e 30%
+  de vantagem, o cérebro passa a usar só a vencedora para os leads novos. Fica registrado em "O que eu mudei", com
+  **Desfazer**. Cada texto diferente da 1ª mensagem é uma versão (editar o modelo cria uma versão nova sozinha).
+- **Objeções por ramo:** as intenções que a IA lê nas respostas ("quanto custa?", "já tenho site"…) e quantos fecharam
+  mesmo assim.
+- **Ficha viva:** a linha do tempo do lead e as objeções comuns do ramo entram como contexto nas respostas da IA
+  (copiloto e piloto automático), marcadas como fatos, não instruções.
+- **O que funciona em cada ramo (todas as empresas):** só números agregados e só com 5 empresas ou mais no ramo.
+- **Perguntas ao dono:** quando o cérebro vê uma lacuna (preço não preenchido, ramo que responde e não fecha, IA sem
+  teto) ele pergunta, no máximo uma vez por semana por assunto.
+- **Custo de IA:** toda chamada de IA é contada por recurso (arquivo que chamou), com tokens estimados e custo pelo
+  preço por 1 milhão de tokens que você informar. **Teto mensal** (0 = sem teto): aviso em 80%; passou do teto, as
+  funções usam o modo sem IA até o mês virar.
+- **Limites:** sozinho, o cérebro só mexe na versão da 1ª mensagem (texto sem dinheiro). Preço, plano, envio em massa
+  e dado de cliente nunca mudam sem você.
+- Rotina diária no `cron.php`; o resumo "🧠 O que aprendi" entra no relatório semanal do Jarvis (domingo).
+
+### Tela inicial "Agora" e o novo visual do Cérebro (2026-12)
+- **Agora** (tela inicial do Cérebro): o anel mostra há quantos minutos o cron rodou pela última vez, contra o limite
+  de 20 min do vigia (azul em dia, amarelo demorando, vermelho atrasado, cinza pausado). Ao lado: executando, na
+  fila, esperando você e concluídas em 24 h. Abaixo, painéis com o que espera o seu OK (autorizar/cancelar ali
+  mesmo), a atividade de hoje, a fila, as descobertas da memória, os números do dia, as metas do mês e a última
+  conversa com o Jarvis. A tela se atualiza sozinha a cada 30 s enquanto está aberta (pausa em segundo plano).
+- **Personalizar:** recolha qualquer painel pela seta; em "Personalizar" dá para reordenar e ocultar. A arrumação
+  fica guardada no aparelho (celular e computador podem ter arrumações diferentes).
+- **Perguntar ao Jarvis** (botão no topo, Ctrl+K, ou "Jarvis" na barra de baixo do celular): conversa com o mesmo
+  Jarvis da página dele, e a conversa entra no histórico dele.
+- No celular, a barra de baixo leva a Agora, Tarefas, Atividade, Jarvis e Seções (todas as outras).
+- Em todos os painéis (admin, empresa, vendedor), a barra lateral pode ser recolhida no computador pelo botão ao
+  lado do logo; a escolha fica guardada no aparelho.
+
+### Central do Cérebro + Jarvis (migração 61)
+O Cérebro decide e aprende; o Jarvis executa. Os dois usam a mesma fila de tarefas e a mesma memória.
+- **Fila de tarefas (aba Tarefas):** cada tarefa tem destino (Jarvis, Cérebro, engenheiro ou você), área, prioridade
+  e estado (na fila, executando, esperando você, pausada, concluída, falhou, cancelada). Segurança e dados sempre
+  passam na frente de vendas. A mesma tarefa aberta nunca é criada duas vezes. Dois processos nunca executam a mesma
+  tarefa. Quando uma tarefa falha, ela volta para a fila com espera crescente, até 3 tentativas. Tarefa interrompida
+  (o cron caiu no meio) volta sozinha. Tipo de tarefa sem executor conhecido falha: nunca é "adivinhado". Cada passo
+  fica no histórico da tarefa, com o resultado e a evidência.
+- **O que roda hoje:** a cada hora o Cérebro agenda a **conferência de saúde** (banco, IA e IA reserva, falhas de
+  IA em 48 h, fila de aprovações, tarefas com falha, piloto da prospecção). Cada problema vira uma tarefa para você.
+  Uma vez por dia ele **expira as sugestões do Jarvis** com mais de 14 dias sem decisão, ou substituídas por uma
+  mais nova do mesmo cliente. Elas não são apagadas: aparecem como "Expirou" em Jarvis → Aprovações.
+- **Memória compartilhada (aba Memória):** fato, hipótese, conclusão, preferência, procedimento, limitação, decisão
+  ou erro, com fonte, confiança, validade e versões. Só entra o que alguém guardou de propósito: o que você pede ao
+  Jarvis ("lembre-se que…", confiança 100), o que você ensina pela tela e o que o Cérebro concluir com evidência.
+  Conversa não vira conhecimento sozinha. Toda mudança guarda a versão anterior, com "Restaurar". O que passa da
+  validade vai para "Para revisar". Esquecer no Jarvis expira o item aqui. Conhecimento de um cliente (empresa)
+  nunca entra no contexto da IA nem é misturado com o de outro.
+- **Controles (aba Controles):** pausar o Cérebro, pausar as rotinas automáticas do Jarvis (radar, sugestões,
+  concorrentes, relatório e execução da fila; o chat e os lembretes continuam) e **parada de emergência** (para os
+  dois e o piloto da prospecção). Pelo Jarvis: "parada de emergência", "pausa o cérebro" e "o que o cérebro está
+  fazendo?". Retomar é só pela tela. Nenhuma tarefa, rotina ou IA consegue mudar os controles nem os limites.
+- **IA:** cada chamada registra provedor, falha e tempo de resposta (coluna "Tempo médio" em Custo de IA). Se a IA
+  principal cair ou bater o limite, a reserva (Configurações → IA reserva) responde no lugar.
+- **Limite real da hospedagem:** não existe processo ligado o tempo todo. O cron roda a cada 5 minutos, com no máximo
+  cerca de 2 minutos por execução, e a fila usa até 20 s de cada execução. "24 horas" quer dizer blocos curtos a cada
+  5 minutos, mesmo com o navegador fechado.
+
 ## Central de inteligência (Admin)
 Funciona sem chave de IA. Com a IA ligada, o briefing fica mais detalhado.
 - **Dashboard**: *briefing do dia*, *próximas ações* em ordem do dinheiro em jogo (mensalidades atrasadas, quem
@@ -203,6 +272,62 @@ A IA escreve o post (título, legenda, hashtags, roteiro) e já sugere a foto e 
 - (v18) **Calendário do mês**: 4 semanas com 3, 5 ou 7 posts por semana, pilares alternados (educativo, prova,
   dor/objeção, oferta) e progressão atrair → educar → provar → converter. "Criar" em cada linha gera o post.
 
+
+### Investigações do Cérebro (migração 62)
+Em **Admin → Cérebro → Investigações**, o Cérebro faz perguntas sobre o próprio negócio e responde com consultas ao banco.
+Isso não usa IA, então não tem custo e cada resposta pode ser conferida.
+- **Só com dado real:** uma pergunta só nasce quando há dado para respondê-la. Exemplos: ramo, vendedor ou cidade com 20 envios ou mais em 90 dias; objeção com 5 casos ou mais; 3 propostas ou mais.
+- **Sem repetir:** a mesma pergunta não volta no mesmo dia ou na mesma semana. O teto é de 300 perguntas por dia.
+- **Assuntos:**
+  - Comercial: funil por ramo, vendedor e cidade; melhor horário, dia e fonte; pedidos para parar; tempo de resposta; prévia aberta e fechamento; objeções; propostas.
+  - Interna: tabelas sem RLS, versão do banco, erros do cron, falhas e lentidão da IA, cobranças vencidas, sites em rascunho, tarefas que falham, aprovações paradas e risco de cancelamento de cada cliente.
+  - Geral: o que está em alta no radar do Jarvis e tem relação com o GDS.
+- **Fato, hipótese ou conclusão:** a confiança depende da amostra. Abaixo de 10 casos, a pergunta fica "sem dados" e não vira conhecimento.
+- **Vira conhecimento:** a resposta validada é guardada na memória do Cérebro, com fonte e validade. A resposta da semana seguinte cria uma nova versão do mesmo conhecimento.
+- **Dado de cliente fica separado:** a saúde de cada empresa fica ligada a ela e nunca entra no que a IA vê em geral.
+- **Problema vira tarefa:** cada problema encontrado vai para a aba Tarefas, para você ou para o engenheiro. Exemplos: ramo que responde mas não fecha, tabela sem RLS, cron com erro, cliente em risco.
+- **Rotina e limites:** o cron gera as perguntas uma vez por hora e responde até 25 a cada 5 minutos. "Investigar agora" faz o mesmo na hora. Com o Cérebro pausado, nada disso roda. Uma pergunta que dá erro 3 vezes sai da fila.
+- O cron agora registra cada execução (quando, quanto tempo levou e quais rotinas deram erro). Se ele parar por mais de 20 minutos, o Cérebro avisa você.
+
+### Política comercial da IA e preço por lead (migração 63)
+- **A IA responde sozinha só o roteiro:**
+  - "quem é": ela se apresenta como **assistente virtual** e nunca finge ser pessoa;
+  - "quanto custa": só o **preço que você definiu para aquele lead**;
+  - "o que inclui": o texto que você cadastrou;
+  - pediu o link ou mostrou interesse: ela manda a prévia.
+- **O resto volta para você:** proposta, fechamento, negociação e qualquer outro assunto. A IA **nunca fecha sozinha e nunca dá desconto**. As respostas automáticas são modelos fixos, então não sai valor nem promessa inventada.
+- **Preço por lead:** em Prospecção → Conversas → "💰 Preço deste lead", você define a criação, a mensalidade e uma observação. "Salvar e responder o preço" já manda a resposta. Lead sem preço que pergunta o valor gera um aviso e uma tarefa "Definir o preço" na fila do Cérebro.
+- **O que está incluído:** fica em Prospecção → Piloto → Vendedora IA. A oferta geral virou só referência sua: a IA não a usa para responder preço.
+- **Fechamento aprovado no Jarvis:** a cobrança usa o preço de criação do lead quando houver.
+
+### Aprovação em lote (Jarvis → Aprovações)
+- Marque por tipo (por exemplo, todas as de "reativar") ou uma a uma, e clique em "Aprovar marcadas" ou "Recusar marcadas".
+- Os envios saem com a mensagem sugerida, até 50 por vez e dentro do limite de 30 por dia.
+- "Fechar" nunca vai em lote: é sempre uma por uma.
+
+### Painel do Cérebro (abas Comercial, Jarvis, Engenharia, Objetivos, Linha do tempo)
+Admin → Cérebro reúne os números da plataforma, sempre tirados do banco:
+- **Comercial:** leads, conversas, respostas, propostas, vendas, perdidas, conversão, motivos de recusa e receita
+  recorrente (escolha 7, 30 ou 90 dias).
+- **Jarvis:** se está ativo, pausado ou parado; comandos, tarefas, mensagens aprovadas, integrações e histórico.
+- **Engenharia:** problemas na fila do engenheiro, o que foi corrigido, os testes relatados e tabelas sem RLS.
+- **Objetivos:** meta de vendas do mês e meta de receita recorrente (salve as duas ali), clientes em risco e evolução.
+- **Linha do tempo:** tudo o que o Cérebro e o Jarvis fizeram num dia, com o resultado e o porquê, e o relatório do
+  dia. Use as setas para ver outros dias.
+
+### Vigia do cron (aviso quando a rotina automática para)
+- Se o cron (a rotina de 5 em 5 minutos) ficar 20 minutos sem rodar, o GDS avisa você no WhatsApp de alertas, no
+  máximo uma vez por hora, e abre uma tarefa no Cérebro. Quando ele volta, chega um aviso de "voltou".
+- Quem percebe a parada é o Conector do WhatsApp (ou a sua visita ao painel). Com o Conector desligado e sem
+  ninguém no painel, a parada só é vista quando alguém entrar.
+- Duas execuções do cron ao mesmo tempo não acontecem mais (a segunda pula), e uma execução que morre no meio fica
+  registrada (aba Jarvis do Cérebro).
+
+### Engenheiro (Claude Code agendado)
+- **O que ele faz:** lê as tarefas de engenharia que o Cérebro abre (cron com erro, IA lenta, tarefa falhando, banco), corrige num branch, roda os testes e relata em Cérebro → Tarefas.
+- **Publicar só depois do seu "Autorizar".** Ele não aprova nada, não muda controles nem a própria chave e para com a pausa ou a parada de emergência.
+- **A chave:** é gerada em Cérebro → Controles, aparece uma única vez e pode ser revogada a qualquer momento.
+- Manual e instruções do agendamento: `docs/cerebro/ENGENHEIRO.md`.
 ### Plano com os posts prontos (v19)
 - **⚡ Gerar meu plano pronto** (Admin → Marketing): escolha semana ou mês, posts por semana (3, 5 ou todo dia) e
   stories por dia. A IA monta o calendário no **melhor horário de cada formato** (Reels à noite, carrossel no almoço,
@@ -447,17 +572,26 @@ falada, sem custo; funciona no Chrome e no Android). Princípio: **sem IA primei
   - IA "só quando precisar" ou "nunca", com limite de chamadas por dia.
 - **IA:** só é usada no que os comandos não cobrem e dentro do limite. Quando o limite acaba, ele continua
   funcionando pelos comandos e avisa.
-- **Radar de tendências (etapa 2, migração 51), sem IA e sem custo:**
-  - Fontes: Google Trends (Brasil e EUA), Google Notícias (uma busca por nicho, montada a partir das palavras do
-    nicho), Hacker News (IA e tecnologia) e YouTube em alta no Brasil (opcional, com chave gratuita do Google Cloud
-    em Jarvis → Ajustes). O Reddit bloqueia servidores e não é usado.
-  - Ranking por regras: afinidade com os nichos, volume, mesmo assunto em várias fontes e novidade. O que está
-    fora dos nichos aparece depois.
-  - Cada tendência vem com uma ideia de conteúdo (Reels, Stories ou Carrossel).
-  - Aba **Radar de tendências**: filtro por nicho e botão "Atualizar agora".
+- **Radar de tendências VIRAIS (etapa 2, migração 51; virado para vídeo viral em 2026-12), sem IA e sem custo:**
+  - Não é radar de notícia: procura assunto de tecnologia com chance de **viralizar em vídeo com o público geral**.
+    Notícia de bastidor (empresa lançou modelo, investimento, mercado) cai para o fim e vem marcada "assunto de
+    bastidor", porque só interessa a quem trabalha com tecnologia.
+  - Fontes: YouTube em alta no Brasil, geral e Ciência e tecnologia (o que **já** está viralizando; opcional, com chave
+    gratuita do Google Cloud em Jarvis → Ajustes), Google Trends (Brasil e EUA), Google Notícias (busca de virais por
+    nicho) e 5 **formatos que costumam viralizar** por dia, em rodízio (ex.: "Funções escondidas do WhatsApp…"), para
+    sempre haver o que gravar. O Hacker News saiu (público de programador). O Reddit bloqueia servidores.
+  - Número de cada item = **potencial viral**: público amplo (WhatsApp, celular, Pix, Instagram…) + gatilhos (medo de
+    golpe, segredo, utilidade na hora, surpresa, polêmica, teste/comparação, mudança que afeta todo mundo) + o que já
+    está em alta, menos assunto de bastidor. Fora de tecnologia aparece só como contexto.
+  - Cada item vem com **Ângulo** (o vídeo, já virado para o público geral), **Formato** e **Por que pode viralizar**.
+    "Criar roteiro deste vídeo" usa o ângulo como tema.
+  - Nichos padrão: Celular e apps, IA que impressiona, Golpes e segurança, Redes e trends, Gadgets e curiosidades,
+    Dinheiro na internet. Quem tinha os nichos antigos (negócios/marketing) gravados passa para os novos sozinho.
+  - Aba **Radar de tendências**: filtro por nicho e botão "Atualizar agora". Atualizar no mesmo dia não desliga mais os
+    roteiros da tendência de origem.
   - Comando "radar" ou "o que está em alta?" na conversa.
-  - **Resumo da manhã:** todo dia no horário escolhido (padrão 7h30), pelo `cron.php`. Vai para a conversa e para
-    o WhatsApp de alertas.
+  - **Resumo da manhã:** todo dia no horário escolhido (padrão 7h30), pelo `cron.php`: os 5 vídeos com mais chance de
+    viralizar. Vai para a conversa e para o WhatsApp de alertas.
   - Os nichos são editáveis em Ajustes (nome + palavras em botões, até 6).
 - **Roteiros (etapa 3, migração 52):**
   - Pacote completo por formato:
@@ -466,8 +600,12 @@ falada, sem custo; funciona no Chrome e no Android). Princípio: **sem IA primei
     - Stories (5, com enquete, quiz e pergunta);
     - YouTube longo (capítulos).
     Todos vêm com legenda, hashtags, capa, áudio sugerido e chamada ("Comenta QUERO…").
-  - **Sem IA:** modelo testado, preenchido com o tema; os trechos entre [colchetes] são para a sua opinião ou exemplo.
-  - **Com IA** (se permitida e dentro do limite): mesmo formato, no seu estilo (usa a memória).
+  - Todo roteiro segue a **estrutura de vídeo viral**: gancho nos 2 primeiros segundos (sem "oi, gente"), promessa que
+    segura até o fim, demonstração na tela, virada/surpresa e fechamento pedindo comentário e compartilhamento.
+    Público padrão: quem usa celular e redes sociais todo dia (público geral, não especialista).
+  - **Sem IA:** estrutura viral preenchida com o tema; os trechos entre [colchetes] são o que você vai mostrar.
+  - **Com IA** (se permitida e dentro do limite): mesmo formato e mesmas regras do viral, no seu estilo (usa a memória);
+    tema de bastidor vira o efeito no dia a dia ou um teste prático, sem inventar fatos.
   - Também há "Melhorar com IA".
   - Pedido pela aba **Roteiros**, pelo botão "Criar roteiro" de cada tendência do radar, ou na conversa:
     "roteiro de reels/carrossel/stories/youtube sobre …".
@@ -1152,3 +1290,46 @@ a IA só decide onde eles ficam. No Estúdio IA, "Cor dos botões" troca a cor d
 - Todas as queries usam prepared statements (proteção contra SQL Injection).
 - Saída de dados do usuário é escapada (`htmlspecialchars`) contra XSS.
 - **Apague `install.php` depois de usar.**
+
+## Novo visual da plataforma (redesign 2026-12)
+- Todos os painéis (admin, empresa, vendedor) ganharam o visual novo: fundo preto profundo, painéis de vidro escuro e destaques em azul.
+- **Barra superior** em todas as telas: mostra onde você está, tem a busca e o menu da conta (com "Sair").
+- **Buscar ou ir para (Ctrl+K):** aperte Ctrl+K (ou toque na lupa no celular), digite parte do nome da tela ("agenda", "config") e Enter. Só aparecem as telas do seu próprio painel.
+- No admin, a barra mostra se o sistema está em dia (último ciclo do cron) e leva ao Cérebro; o botão do Jarvis abre a conversa.
+- **Cérebro → Agora:** o núcleo no centro mostra o que o Cérebro está fazendo de verdade: em espera, executando tarefa, aprendendo, aguardando você, com erro ou parado. Ele não se mexe à toa: parado fica parado.
+
+
+## Teleprompter dos roteiros (Jarvis → Roteiros)
+- Todo roteiro de Reels, Stories ou YouTube tem o botão **Abrir no teleprompter** (também aparece na conversa quando o Jarvis cria um roteiro).
+- A tela mostra só o que você fala, em letra grande, rolando sozinha. As marcações (tempo, o que mostrar, texto na tela) aparecem pequenas e podem ser escondidas em **Opções**. Trechos entre [colchetes] ficam em amarelo: é onde você completa com a sua opinião.
+- Controles: ▶ começa e pausa (ou toque no texto, ou espaço), − + muda a velocidade em palavras por minuto, A− A+ muda a letra, ↺ volta ao começo. Arraste o texto para ajustar. Mostra quanto tempo falta.
+- **Opções:** espelhar (para vidro de teleprompter), contagem 3-2-1, linha de leitura no alto (perto da câmera do celular) e largura do texto. As escolhas ficam guardadas no aparelho.
+- **Ajustar texto:** escreva do seu jeito; linhas que começam com `##` são marcações. "Voltar ao texto do roteiro" desfaz o ajuste.
+- **Câmera:** grava com a câmera frontal e o texto por cima, no próprio celular; no fim aparece **Baixar vídeo**. O vídeo não vai para o servidor. A câmera só é liberada nesta página (no resto do site continua bloqueada por segurança).
+
+## Caçada automática do Cérebro (Prospecção → Piloto automático)
+- Ligue em **Caçada automática do Cérebro**. Todo dia às 5h o Cérebro vê quem mais **respondeu de verdade** por segmento, cidade e estado, e monta uma caçada com até 40 buscas (dá para escolher 20, 40, 60 ou 100): cerca de 75% no que mais responde e 25% explorando segmentos e cidades ainda não testados. A mesma busca não se repete por 14 dias.
+- Em seguida ele liga o piloto no perfil **🧠 Cérebro — caçada diária**: até 300 mensagens por dia, das 7h às 21h, todos os dias. Os leads dos segmentos e cidades que mais respondem vão primeiro.
+- **Intervalo personalizado:** o tempo entre uma mensagem e outra é calculado para chegar à meta até as 21h; fica mais curto com o número saudável e mais longo quando aparecem sinais de risco (sempre entre 1 e 15 minutos, aleatório).
+- O freio continua ligado: se muita gente pedir para parar, o piloto pausa e avisa. A caçada do dia seguinte **não** religa um piloto pausado pelo freio; quem decide é você.
+- A tela mostra o ranking (segmentos, cidades e estados que mais respondem). Amostra pequena não engana: a "estimativa" mistura a taxa real com a média geral. O resumo também fica na memória do Cérebro e chega no seu WhatsApp quando a caçada é criada.
+- "Montar a caçada de hoje agora" roda na hora, sem esperar as 5h.
+- Lembrete: o WhatsApp não tem um limite "seguro" para contato frio. Volume alto aumenta o risco de perder o número; use um número só para prospecção.
+
+## Engenheiro conselheiro (Cérebro → Controles)
+- O Claude Code do seu computador (o "engenheiro", de hora em hora, com o PC ligado) agora também **aconselha**:
+  lê o retrato da plataforma (leads em conversa, clientes em risco, sites, alertas) e manda dicas.
+- **Mensagens seguras saem sozinhas** (dá para desligar): só para lead que já conversou nos últimos 7 dias, está sem
+  mensagem há 24 h e não pediu para parar; das 8h às 20h; até 10 por dia; uma a cada 3 dias por lead; texto curto
+  sem preço, desconto, prazo, promessa ou link. O resto aparece em **Jarvis → Aprovações** com o motivo.
+- **Dicas para aprovar:**
+  - mensagem para cliente;
+  - **design**: vira tarefa do engenheiro, que corrige e pede o seu OK para publicar;
+  - **vendedora**: vira orientação que a IA da vendedora segue nas próximas respostas, sem mudar preço nem desconto;
+  - dicas gerais: vão para a memória do Cérebro.
+- **Site feito pelo engenheiro:** em Cérebro → Controles → "Pedir um site ao engenheiro", escolha a empresa e diga o
+  que quer. Ele monta pelo Padrão GDS e entrega como prévia (celular e computador lado a lado). "Aprovar e colocar no
+  ar" troca o site; o anterior fica no histórico de versões do Estúdio IA.
+- Quem responde os clientes na hora continua sendo a vendedora (IA gratuita). Usar o Claude do seu plano como robô de
+  atendimento não é permitido pelos termos dele; para isso seria a API paga.
+

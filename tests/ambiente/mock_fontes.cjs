@@ -10,6 +10,8 @@ const rssTrends = (geo) => `<?xml version="1.0"?><!DOCTYPE x [<!ENTITY xxe SYSTE
 const rssNews = `<?xml version="1.0"?><rss version="2.0"><channel><title>News</title>
 <item><title>Pequenos negócios apostam em vendas pelo WhatsApp - E-Commerce Brasil</title><link>https://exemplo.com/whats</link><source url="https://ecb">E-Commerce Brasil</source></item>
 <item><title>Barbearias usam agendamento online para lotar a agenda - Portal X</title><link>https://exemplo.com/barbearia</link></item>
+<item><title>OpenAI lança novo modelo de linguagem que supera benchmarks - Portal Tech</title><link>https://exemplo.com/openai</link></item>
+<item><title>Golpe novo no WhatsApp rouba conta com código de 6 dígitos - Portal Y</title><link>https://exemplo.com/golpe</link></item>
 </channel></rss>`;
 http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
@@ -25,5 +27,7 @@ http.createServer((req, res) => {
   if (u.pathname === '/w/api.php') { const q = u.searchParams.get('search') || ''; return js([q, /santos dumont/i.test(q) ? ['Santos Dumont'] : /xssteste/i.test(q) ? ['XssTeste'] : [], [], []]); }
   if (u.pathname === '/api/rest_v1/page/summary/Santos_Dumont') return js({ type: 'standard', title: 'Santos Dumont', extract: 'Alberto Santos-Dumont (Palmira, 20 de julho de 1873) foi um aeronauta brasileiro. Ele é considerado o pai da aviação no Brasil. Outras frases.' });
   if (u.pathname === '/api/rest_v1/page/summary/XssTeste') return js({ type: 'standard', title: '<img src=x onerror="window.__xss=\'wiki\'">', extract: '<img src=x onerror="window.__xss=\'wiki\'">Texto de teste.' });
+  // IA compatível com OpenAI (testes da IA reserva do cérebro)
+  if (u.pathname === '/openai/v1/chat/completions') return js({ choices: [{ message: { content: 'resposta da IA reserva' }, finish_reason: 'stop' }] });
   res.statusCode = 404; res.end('nao');
 }).listen(+(process.env.PORTA || 8095), '127.0.0.1');

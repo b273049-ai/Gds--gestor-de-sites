@@ -149,6 +149,8 @@ function jq_capacidades() {
 function jq_interpretar($entrada) {
     $p = jarvis_perfil(); $n = jarvis_numeros();
     $mem = array_map(fn($x) => '- ' . $x['texto'], jarvis_memorias(15));
+    require_once __DIR__ . '/cerebro_nucleo.php';
+    foreach (cerebro_conhecimento_contexto(6) as $c) $mem[] = '- (aprendido pelo cérebro) ' . $c;
     $hist = array_map(fn($x) => ($x['papel'] === 'dono' ? 'Dono' : $p['nome']) . ': ' . mb_strimwidth($x['texto'], 0, 300, '…'), array_slice(jarvis_conversa(6), 0, -1));
     $estilo = ['homem_de_ferro' => 'formal, elegante e espirituoso como o J.A.R.V.I.S. do Homem de Ferro', 'parceiro' => 'descontraído e motivador, como um parceiro de trabalho brasileiro', 'consultor' => 'objetivo e direto, com poucas palavras'][$p['personalidade']] ?? 'formal e elegante';
     $prompt = "Você é {$p['nome']}, assistente pessoal (por voz) do dono de uma plataforma que vende sites, agendamento e WhatsApp para pequenos negócios, e controla o notebook dele. "

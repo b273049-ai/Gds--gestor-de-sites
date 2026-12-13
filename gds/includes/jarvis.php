@@ -37,7 +37,7 @@ function jarvis_perfil() {
         'radar_hora' => '07:30',
         'radar_whatsapp' => true,                  // manda o resumo da manhã no WhatsApp de alertas
         'nichos' => null,                          // null = nichos padrão (JARVIS_NICHOS_PADRAO)
-        'publico' => 'donos de pequenos negócios', // para quem o conteúdo é feito (roteiros)
+        'publico' => 'quem usa celular e redes sociais todo dia (público geral, não especialista)', // para quem os roteiros são feitos
         'relatorio' => true,                       // relatório semanal (domingo)
         'whatsapp_comando' => true,                // atende por WhatsApp (texto e áudio) os números de alerta do dono
     ], array_intersect_key($salvo, array_flip(['whatsapp_comando', 'nome', 'tratamento', 'personalidade', 'voz', 'voz_sempre', 'velocidade', 'tom', 'ia', 'limite_ia_dia', 'radar', 'radar_hora', 'radar_whatsapp', 'nichos', 'publico', 'relatorio'])),
@@ -62,7 +62,7 @@ function jarvis_perfil_salvar($dados) {
         'radar_whatsapp' => array_key_exists('radar_hora', $dados) ? !empty($dados['radar_whatsapp']) : $atual['radar_whatsapp'],
         'relatorio' => array_key_exists('radar_hora', $dados) ? !empty($dados['relatorio']) : $atual['relatorio'],
         'whatsapp_comando' => array_key_exists('radar_hora', $dados) ? !empty($dados['whatsapp_comando']) : $atual['whatsapp_comando'],
-        'publico' => mb_substr(trim(strip_tags((string)($dados['publico'] ?? $atual['publico']))), 0, 80) ?: 'donos de pequenos negócios',
+        'publico' => mb_substr(trim(strip_tags((string)($dados['publico'] ?? $atual['publico']))), 0, 80) ?: 'quem usa celular e redes sociais todo dia (público geral, não especialista)',
         'nichos' => array_key_exists('nicho_nome', $dados) ? jarvis_nichos_normalizar((array)$dados['nicho_nome'], (array)($dados['nicho_palavras'] ?? [])) : $atual['nichos'],
     ];
     set_config('jarvis_perfil', json_encode($novo, JSON_UNESCAPED_UNICODE));
@@ -162,9 +162,39 @@ function jarvis_lembrar($texto, $tipo = 'fato') {
     global $pdo;
     $texto = mb_substr(trim(strip_tags($texto)), 0, 500);
     if ($texto === '') return false;
-    $pdo->prepare("INSERT INTO jarvis_memoria (tipo, texto) VALUES (?,?)")->execute([$tipo, $texto]);
+    $st = $pdo->prepare("INSERT INTO jarvis_memoria (tipo, texto) VALUES (?,?) RETURNING id");
+    $st->execute([$tipo, $texto]);
+    $id = (int)$st->fetchColumn();
     jarvis_registrar('memoria', 'Guardou: ' . $texto);
+    // Memória compartilhada: o que o dono mandou guardar vale também para o Cérebro (preferência, confiança 100)
+    require_once __DIR__ . '/cerebro_nucleo.php';
+    cerebro_conhecimento_salvar($texto, ['chave' => 'jarvis_memoria:' . $id, 'categoria' => 'preferencia', 'tipo' => 'preferencia', 'origem' => 'dono', 'confianca' => 100, 'fonte' => 'Dito ao Jarvis pelo dono.']);
     return true;
+}
+
+// Esquecer no Jarvis = expirar na memória compartilhada (fica no histórico de versões, não é usado mais)
+function jarvis_esquecer_compartilhada($ids) {
+    require_once __DIR__ . '/cerebro_nucleo.php';
+    if ($ids === 'todas') {
+        foreach (cerebro_q("SELECT chave FROM cerebro_conhecimento WHERE chave LIKE 'jarvis_memoria:%' AND status <> 'expirado'") as $r) cerebro_conhecimento_status($r['chave'], 'expirado', 'Dono pediu para esquecer tudo.');
+        return;
+    }
+    foreach ((array)$ids as $id) cerebro_conhecimento_status('jarvis_memoria:' . (int)$id, 'expirado', 'Dono pediu para esquecer.');
+}
+
+function jarvis_cmd_cerebro_status($m, $orig) {
+    require_once __DIR__ . '/cerebro_nucleo.php';
+    return ['texto' => cerebro_status_texto(), 'cartoes' => [['titulo' => 'Cérebro', 'itens' => [['texto' => 'Abrir a central do Cérebro', 'link' => 'cerebro.php']]]]];
+}
+
+function jarvis_cmd_cerebro_parar($m, $orig) {
+    require_once __DIR__ . '/cerebro_nucleo.php';
+    $emerg = str_contains(jarvis_normalizar($orig), 'emergencia');
+    if ($emerg) { require_once __DIR__ . '/prospeccao_piloto.php'; cerebro_controle('emergencia', true); }
+    else cerebro_controle('cerebro', true);
+    $t = jarvis_perfil()['tratamento'];
+    return ['texto' => $emerg ? "Parada de emergência acionada, $t. O cérebro, as minhas rotinas automáticas e o piloto da prospecção estão parados. Para retomar, use Admin → Cérebro."
+        : "Cérebro pausado, $t. Para retomar, use Admin → Cérebro."];
 }
 
 // ---------- números do negócio (mesma fonte do Dashboard e da Central de inteligência) ----------
@@ -200,6 +230,9 @@ function jarvis_comandos() {
         ['segunda_via', '/segunda via( (de|do|da|pro|pra|para))?\s+(.{2,80})$/u', 'jarvis_cmd_segunda_via'],
         ['reajuste', '/(e se (eu )?(subir|aumentar|reajustar)|reajust\w*|aumentar (o |os )?(preco|precos|plano|planos)).*?\d+([.,]\d+)?\s*%/u', 'jarvis_cmd_reajuste'],
         ['ajustar_nome', '/^(me|pode me) cham(e|ar) de (.{2,40})$/u', 'jarvis_cmd_ajustar_tratamento'],
+        // cérebro (núcleo, migração 61): pausar é sempre seguro por voz; retomar só pela tela Admin → Cérebro
+        ['cerebro_parar', '/^(jarvis,? )?(acion\w* (a )?parada de emergencia|parada de emergencia|paus\w* (o )?cerebro)$/u', 'jarvis_cmd_cerebro_parar'],
+        ['cerebro_status', '/(o que (o )?cerebro (esta|ta) fazendo|status do cerebro|como (esta|ta|anda) o cerebro|tarefas do cerebro|fila do cerebro)/u', 'jarvis_cmd_cerebro_status'],
         ['lembrar', '/^(lembre(-| )se|lembra|anota|anote|guarda|guarde|memoriza|memorize)( que| isso:?|:)? (.{3,500})$/u', 'jarvis_cmd_lembrar'],
         ['memorias', '/(o que (voce )?sabe (sobre mim|de mim)|suas memorias|minhas preferencias|o que voce lembra)/u', 'jarvis_cmd_memorias'],
         // vendas (etapa 7, jarvis_vendas.php — carregado só quando usado)
@@ -407,7 +440,7 @@ function jarvis_cmd_roteiro($m, $orig) {
     if (!$r['ok']) return ['texto' => $r['erro']];
     $txt = jarvis_roteiro_texto(['tema' => $tema, 'formato' => $formato, 'duracao' => $formato === 'reels' ? '30-60' : null, 'conteudo' => $r['pacote']]);
     return ['texto' => jarvis_frase('ok') . ' Roteiro #' . $r['id'] . ' pronto (' . ($r['fonte'] === 'ia' ? 'com IA' : 'por modelo, sem IA') . "). Aprove na aba Roteiros para entrar no plano de marketing.\n\n" . $txt,
-        'fonte' => $r['fonte'], 'cartoes' => [['titulo' => 'Roteiro #' . $r['id'], 'itens' => [['texto' => 'Abrir para aprovar, recusar ou melhorar', 'link' => 'jarvis.php?aba=roteiros#r' . $r['id']]]]],
+        'fonte' => $r['fonte'], 'cartoes' => [['titulo' => 'Roteiro #' . $r['id'], 'itens' => array_merge($formato !== 'carrossel' ? [['texto' => 'Gravar com o teleprompter', 'link' => 'teleprompter.php?id=' . $r['id']]] : [], [['texto' => 'Abrir para aprovar, recusar ou melhorar', 'link' => 'jarvis.php?aba=roteiros#r' . $r['id']]])]],
         'falar' => jarvis_frase('ok') . ' O roteiro está pronto. O primeiro gancho é: ' . ($r['pacote']['ganchos'][0] ?? '')];
 }
 
@@ -513,6 +546,8 @@ function jarvis_cmd_livre($entrada) {
     }
     $p = jarvis_perfil(); $n = jarvis_numeros();
     $mem = array_map(fn($x) => '- ' . $x['texto'], jarvis_memorias(20));
+    require_once __DIR__ . '/cerebro_nucleo.php';
+    foreach (cerebro_conhecimento_contexto(8) as $c) $mem[] = '- (aprendido pelo cérebro) ' . $c;
     $hist = array_map(fn($x) => ($x['papel'] === 'dono' ? 'Dono' : $p['nome']) . ': ' . mb_strimwidth($x['texto'], 0, 400, '…'), array_slice(jarvis_conversa(8), 0, -1));
     $estilo = ['homem_de_ferro' => 'formal, elegante e espirituoso como o J.A.R.V.I.S. do Homem de Ferro', 'parceiro' => 'descontraído e motivador, como um parceiro de trabalho brasileiro', 'consultor' => 'objetivo e direto, com poucas palavras'][$p['personalidade']];
     $prompt = "Você é {$p['nome']}, o assistente pessoal do dono de uma plataforma que vende sites, agendamento e WhatsApp para pequenos negócios. "

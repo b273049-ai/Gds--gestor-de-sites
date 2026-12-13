@@ -18,6 +18,7 @@ O formato segue o procedimento da Fase 8. Antes e depois: `tests/resultados/segu
 | 2026-12-02 | Regressão | O `connect-src` bloqueava o envio do Google Analytics para `analytics.google.com` (só os subdomínios estavam liberados). Achado nos 9 sites publicados, minutos depois da publicação | `gds/includes/cache_pagina.php` | Checagem nova em `cabecalhos` (`tests/seguranca.cjs`) + Chromium nos sites de produção | 5 violações de CSP por site | 0 violações, 0 erros de JS |
 | 2026-12-03 | Defeito | Entre 23h e 5h, a apresentação falada do Jarvis perdia os números: o cumprimento noturno tinha duas frases e a fala corta em três. Corrigido para uma frase só (o mesmo na primeira apresentação) | `gds/includes/jarvis_conversa.php` | Teste existente "conversa por voz" (`tests/funcional.cjs`), que reprovava de madrugada | reprovado às 00h42 | aprovado |
 | 2026-12-03 | Defeito | "Desfazer" a prorrogação de vencimento de quem não tinha vencimento deixava a data de hoje no lugar do vazio. Agora volta exatamente o valor de antes | `gds/includes/jarvis_poderes.php` | Novo teste "Jarvis Pro" (`tests/funcional.cjs`) | reprovado | aprovado |
+| 2026-12-08 | Alerta Supabase | `function_search_path_mutable` nas funções do cérebro: `cerebro_evt()` e `cerebro_seg_empresa()` passam a ter `search_path = public, pg_temp` (migração 60, só `ALTER FUNCTION`) | `gds/sql/adicional_60_cerebro_search_path.sql`, `gds/includes/migracoes.php` | `get_advisors security` + `pg_proc.proconfig`; atualização 59→60 testada pelo site público | 2 alertas WARN novos depois da migração 59 | `proconfig` com `search_path`; seguranca 39/39, funcional 44/44 |
 
 ## Observação sobre um falso alarme do teste
 Uma rodada da varredura multi-tenant acusou "dados da Empresa B mudaram". A investigação mostrou que, **tabela por
@@ -31,3 +32,19 @@ Isto fica registrado para transparência; o teste não foi afrouxado.
 - Testes novos:
   - `seguranca.cjs`: o V1 abre a apresentação, a proposta e as mensagens com IDs do V2 e não vê nada dele (inclusive o link da prévia, que não é gerado); uma meta sem CSRF não grava; o V1 não consegue gravar a meta do V2.
   - `funcional.cjs`: abas, mensagens preenchidas, mínimo da proposta, apresentação, meta, botões nos leads e objeção no Jarvis; sem rolagem lateral nem erro de JS em 390 e 1366.
+
+## 2026-12-08 — Cérebro do GDS (função nova, migração 59) e teste instável do áudio do Jarvis
+- **Teste instável:** "áudio sem IA deveria ser avisado" reprovou 1 vez em 2 rodadas no notebook. Causa: o Jarvis
+  processa a mensagem depois de responder ao conector e o teste esperava 1,5 s fixos. Correção: `aguardar()` em
+  `tests/lib.cjs` confere a condição a cada 250 ms até 10 s. O que é verificado não mudou (não foi afrouxado).
+- **Cérebro:** tabelas `cerebro_eventos`, `ia_uso`, `cerebro_prompts`, `cerebro_objecoes`, `cerebro_mudancas` (todas
+  com RLS) e coluna `prospects.msg_versao_id`; gatilhos que nunca derrubam a operação original (EXCEPTION → RETURN NEW);
+  `includes/cerebro.php`; tela `admin/cerebro.php` (admin, CSRF, PRG, ação desconhecida = 400); medição e teto de custo
+  em `chamar_ia()`, na comparação de IAs do Comercial e na transcrição de áudio do Jarvis.
+- **`.htaccess`:** bloco de compressão e cache dos arquivos estáticos que existia só na pasta antiga do notebook
+  (commit local 94f3b89, nunca enviado ao GitHub) entrou no Git.
+- Testes novos:
+  - `seguranca.cjs`: o cérebro sem sessão, como empresa e como vendedor não abre nem muda nada; admin sem CSRF não
+    desfaz; ação desconhecida responde 400.
+  - `funcional.cjs`: eventos por gatilho sem dado pessoal; A/B decidido pela venda, registrado e desfeito; sem venda
+    não decide; custo contado por recurso e teto que bloqueia a chamada.

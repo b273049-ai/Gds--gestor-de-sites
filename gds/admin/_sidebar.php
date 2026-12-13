@@ -2,12 +2,13 @@
 <button class="sidebar-toggle" onclick="document.body.classList.toggle('sidebar-aberta')" aria-label="Abrir menu"><?= icone('menu', 20) ?></button>
 <div class="sidebar-overlay" onclick="document.body.classList.remove('sidebar-aberta')"></div>
 <aside class="sidebar">
-    <div class="sidebar-brand"><span class="brand-logo">G</span><div><strong>GDS</strong><small>Painel Admin</small></div></div>
+    <div class="sidebar-brand"><span class="brand-logo">G</span><div><strong>GDS</strong><small>Painel Admin</small></div><?= sidebar_recolher_botao() ?></div>
     <nav>
         <div class="sidebar-grupo">Visão geral</div>
         <?= menu_item('/admin/jarvis.php', 'jarvis.php', 'estrela', (json_decode((string)get_config('jarvis_perfil', ''), true)['nome'] ?? '') ?: 'Jarvis') ?>
         <?= menu_item('/admin/index.php', 'index.php', 'dashboard', 'Dashboard') ?>
         <?= menu_item('/admin/relatorios.php', 'relatorios.php', 'grafico', 'Relatórios') ?>
+        <?= menu_item('/admin/cerebro.php', 'cerebro.php', 'brilho', 'Cérebro') ?>
         <div class="sidebar-grupo">Clientes da plataforma</div>
         <?= menu_item('/admin/empresas.php', 'empresas.php', 'predio', 'Empresas') ?>
         <?= menu_item('/admin/financeiro.php', 'financeiro.php', 'dinheiro', 'Financeiro') ?>
@@ -32,3 +33,4 @@
         <a href="/logout.php" class="logout"><?= icone('sair') ?><span>Sair</span></a>
     </div>
 </aside>
+<?= painel_topo('Admin') ?>

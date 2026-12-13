@@ -6,10 +6,19 @@ set -euo pipefail
 AQUI="$(cd "$(dirname "$0")" && pwd)"; RAIZ="$(cd "$AQUI/../.." && pwd)"
 . "$AQUI/env.sh"
 PGBIN=$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1)
-DADOS=/var/lib/postgresql/gds_teste_dados
-if [ ! -d "$DADOS" ]; then mkdir -p "$DADOS" && chown postgres:postgres "$DADOS" && su postgres -c "$PGBIN/initdb -D $DADOS -A trust -U postgres" >/dev/null; fi
-if ! su postgres -c "$PGBIN/pg_ctl -D $DADOS status" >/dev/null 2>&1; then
-  rm -f "$DADOS/postmaster.pid"; su postgres -c "$PGBIN/pg_ctl -D $DADOS -l /tmp/gds_teste_pg.log -o '-k /tmp -p $GDS_DB_PORT' start" >/dev/null; sleep 2
+if [ "$(id -u)" = "0" ]; then
+  DADOS=/var/lib/postgresql/gds_teste_dados
+  if [ ! -d "$DADOS" ]; then mkdir -p "$DADOS" && chown postgres:postgres "$DADOS" && su postgres -c "$PGBIN/initdb -D $DADOS -A trust -U postgres" >/dev/null; fi
+  if ! su postgres -c "$PGBIN/pg_ctl -D $DADOS status" >/dev/null 2>&1; then
+    rm -f "$DADOS/postmaster.pid"; su postgres -c "$PGBIN/pg_ctl -D $DADOS -l /tmp/gds_teste_pg.log -o '-k /tmp -p $GDS_DB_PORT' start" >/dev/null; sleep 2
+  fi
+else
+  # Sem root (computador do dono, engenheiro agendado): banco de teste na pasta do usuário
+  DADOS="${GDS_TESTE_DADOS:-$HOME/.cache/gds-teste/pgdados}"
+  if [ ! -d "$DADOS" ]; then mkdir -p "$(dirname "$DADOS")" && "$PGBIN/initdb" -D "$DADOS" -A trust -U postgres >/dev/null; fi
+  if ! "$PGBIN/pg_ctl" -D "$DADOS" status >/dev/null 2>&1; then
+    rm -f "$DADOS/postmaster.pid"; "$PGBIN/pg_ctl" -D "$DADOS" -l "$(dirname "$DADOS")/pg.log" -o "-k /tmp -p $GDS_DB_PORT" start >/dev/null; sleep 2
+  fi
 fi
 PSQL="psql -h /tmp -p $GDS_DB_PORT -U postgres -v ON_ERROR_STOP=0 -q"
 $PSQL -c "DROP DATABASE IF EXISTS $GDS_DB_NAME" >/dev/null; $PSQL -c "CREATE DATABASE $GDS_DB_NAME" >/dev/null
