@@ -439,6 +439,7 @@ td.acoes > * { vertical-align: middle; }
 .passos-dominio { display: grid; gap: 8px; margin: 12px 0; padding: 0; list-style: none; }
 .passos-dominio li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: var(--surface-3); }
 .passos-dominio li .ico { width: 22px; flex: none; text-align: center; }
+.passos-dominio li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 
 /* Fotos geradas por IA no Estúdio */
 .fotos-ia { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; margin-bottom: 8px; }

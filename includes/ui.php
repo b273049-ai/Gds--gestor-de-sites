@@ -109,7 +109,7 @@ function painel_head($titulo) {
          . '<script>try{if(localStorage.getItem("gds-sidebar")==="1")document.documentElement.classList.add("sidebar-recolhida")}catch(e){}</script>'
          . '<title>' . e($titulo) . '</title>'
          . '<link rel="preload" href="/assets/fontes/inter-latin.woff2" as="font" type="font/woff2" crossorigin>'
-         . '<link rel="stylesheet" href="/assets/css/style.css?v=12"><script src="/assets/js/gds-painel-editores.js?v=2" defer></script>'
+         . '<link rel="stylesheet" href="/assets/css/style.css?v=13"><script src="/assets/js/gds-painel-editores.js?v=2" defer></script>'
          . '<link rel="manifest" href="/app/manifest.php"><meta name="theme-color" content="#0b0d18">'
          . '<link rel="icon" type="image/png" sizes="192x192" href="/assets/img/app/icone-192.png?v=1"><link rel="apple-touch-icon" href="/assets/img/app/apple-touch-180.png?v=1">'
          . '<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="GDS">'

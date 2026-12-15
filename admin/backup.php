@@ -55,7 +55,7 @@ $tam = fn($b) => $b >= 1048576 ? number_format($b / 1048576, 1, ',', '.') . ' MB
 <?php include '_sidebar.php'; ?>
 <main class="content">
     <div class="page-header"><div><h1>Backup do banco</h1><p class="subtitulo">Cópia diária de todos os dados da plataforma, feita às <?= BKP_HORA ?>h e guardada fora da área pública do site. Ficam as <?= BKP_RETENCAO ?> mais recentes.</p></div>
-        <form method="post"><?= csrf_campo() ?><input type="hidden" name="acao" value="agora"><button type="submit"><?= icone('atualizar', 16) ?> Fazer backup agora</button></form></div>
+        <form method="post"><?= csrf_campo() ?><input type="hidden" name="acao" value="agora"><button type="submit" class="btn"><?= icone('atualizar', 16) ?> Fazer backup agora</button></form></div>
     <?= flash_render() ?>
     <div class="alert <?= $saude['ok'] ? 'alert-sucesso' : 'alert-erro' ?>" role="status"><strong><?= $saude['ok'] ? 'Backup em dia.' : 'Atenção:' ?></strong> <?= e($saude['msg']) ?></div>
     <?php if (!$pasta): ?><div class="alert alert-erro">Nenhuma pasta gravável foi encontrada para guardar os backups.</div>
@@ -88,7 +88,7 @@ $tam = fn($b) => $b >= 1048576 ? number_format($b / 1048576, 1, ',', '.') . ' MB
             <h3>Backup automático</h3>
             <form method="post"<?= $auto ? ' onsubmit="return confirm(\'Desligar o backup automático? A plataforma fica sem cópia diária.\')"' : '' ?>><?= csrf_campo() ?><input type="hidden" name="acao" value="auto">
                 <p><?= $auto ? 'Ligado: o cron faz uma cópia por dia.' : 'Desligado: só cópias feitas pelo botão.' ?></p>
-                <button type="submit" name="valor" value="<?= $auto ? '0' : '1' ?>" class="<?= $auto ? 'btn-secundario' : '' ?>"><?= $auto ? 'Desligar' : 'Ligar' ?></button>
+                <button type="submit" name="valor" value="<?= $auto ? '0' : '1' ?>" class="btn<?= $auto ? ' btn-ghost' : '' ?>"><?= $auto ? 'Desligar' : 'Ligar' ?></button>
             </form>
         </section>
         <section class="form-box largo">
