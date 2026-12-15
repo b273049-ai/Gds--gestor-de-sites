@@ -150,6 +150,20 @@ function prosp_rampa_indicadores() {
     return ['nivel' => $s['nivel'], 'quedas_24h' => $quedas, 'falhas_24h' => (int)$r['err'], 'enviados_24h' => (int)$r['env']];
 }
 
+// Proposta de subida do teto: uma pergunta pendente por vez no Cérebro (Aprovar → aplica o degrau novo)
+function prosp_rampa_propor($de, $para, $motivo) {
+    if (!function_exists('cerebro_mudanca') || !function_exists('cerebro_q')) return false;
+    if (cerebro_q("SELECT 1 FROM cerebro_mudancas WHERE status='pendente' AND tipo='prosp_rampa' LIMIT 1")) return false;
+    $id = cerebro_mudanca('prosp_rampa', 'Subir o teto diário da prospecção de ' . PROSP_RAMPA[$de] . ' para ' . PROSP_RAMPA[$para] . ' mensagens? Motivo: ' . $motivo . '. Se não aprovar, continua em ' . PROSP_RAMPA[$de] . '.',
+        ['prosp_rampa_estagio' => (string)$de], ['prosp_rampa_estagio' => (string)$para], 'pendente', 'sistema');
+    if ($id) prosp_alertar('📈 Prospecção pronta para subir de ' . PROSP_RAMPA[$de] . ' para ' . PROSP_RAMPA[$para] . ' mensagens/dia. Aprove em Admin → Cérebro (só sobe com o seu OK).');
+    return (bool)$id;
+}
+function prosp_rampa_retirar_propostas($porque) {
+    global $pdo;
+    try { $pdo->prepare("UPDATE cerebro_mudancas SET status='recusada', descricao = descricao || ? WHERE status='pendente' AND tipo='prosp_rampa'")->execute([' (retirada: ' . $porque . ')']); } catch (Throwable $e) {}
+}
+
 // Roda no máximo uma vez por dia (dentro da rotina do piloto)
 function prosp_rampa_avaliar($forcar = false) {
     $est = prosp_rampa_estado();
@@ -159,6 +173,10 @@ function prosp_rampa_avaliar($forcar = false) {
     $ind = prosp_rampa_indicadores();
     $d = prosp_rampa_decidir($est['estagio'], intdiv(max(0, time() - $est['desde']), 86400), $ind);
     set_config('prosp_rampa_motivo', mb_substr($d['motivo'], 0, 200));
+    // Sessão 10, decisão 9: SUBIR o volume depende do dono. A rampa só propõe (pergunta no Cérebro, aprovar aplica);
+    // DESCER continua automático, porque é proteção do número.
+    if ($d['acao'] === 'subiu') { prosp_rampa_propor($est['estagio'], $d['estagio'], $d['motivo']); return prosp_rampa_estado(); }
+    if ($d['estagio'] < $est['estagio']) prosp_rampa_retirar_propostas('o teto desceu por proteção');
     if ($d['estagio'] !== $est['estagio']) {
         set_config('prosp_rampa_estagio', (string)$d['estagio']);
         set_config('prosp_rampa_em', (string)time());

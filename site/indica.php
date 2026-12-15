@@ -38,13 +38,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     else {
         if (strlen($wa) <= 11) $wa = '55' . $wa;
         try {
-            $pdo->prepare("INSERT INTO prospects (origem_id, fonte, nome, categoria, cidade, telefone, whatsapp, status, pontuacao, segmento_slug, tem_site, observacoes, indicado_por, token)
-                VALUES (?, 'indicacao', ?, ?, ?, ?, ?, 'respondeu', 95, ?, false, ?, ?, ?)
+            // A primeira indicação vale (ON CONFLICT não troca quem indicou); a checagem antifraude define se dá prêmio
+            $valid = prosp_indica_validar((int)$quem['id'], $wa);
+            $pdo->prepare("INSERT INTO prospects (origem_id, fonte, nome, categoria, cidade, telefone, whatsapp, status, pontuacao, segmento_slug, tem_site, observacoes, indicado_por, token, indica_validacao)
+                VALUES (?, 'indicacao', ?, ?, ?, ?, ?, 'respondeu', 95, ?, false, ?, ?, ?, ?)
                 ON CONFLICT (origem_id) DO UPDATE SET atualizado_em=NOW()")
                 ->execute(['ind:' . $wa, $negocio, $segOk['nome'] ?? 'Indicação', $cidade ?: null, $wa, $wa, $segOk['slug'] ?? null,
-                    '🎁 Indicado por ' . $quem['nome'] . ($nome ? " · falar com $nome" : ''), (int)$quem['id'], bin2hex(random_bytes(10))]);
+                    '🎁 Indicado por ' . $quem['nome'] . ($nome ? " · falar com $nome" : ''), (int)$quem['id'], bin2hex(random_bytes(10)), $valid]);
             $ok = true;
-            prosp_alertar("🎁 Indicação nova de {$quem['nome']}: $negocio" . ($cidade ? " ($cidade)" : '') . ($nome ? " · $nome" : '') . "\nWhatsApp: https://wa.me/$wa\nJá está na Prospecção como lead quente. Chama agora!");
+            prosp_alertar("🎁 Indicação nova de {$quem['nome']}: $negocio" . ($cidade ? " ($cidade)" : '') . ($nome ? " · $nome" : '') . "\nWhatsApp: https://wa.me/$wa\n"
+                . ($valid === 'valida' ? 'Já está na Prospecção como lead quente. Chama agora! O prêmio de quem indicou sai no primeiro pagamento.' : '⚠ Não conta para prêmio: ' . prosp_indica_motivo($valid) . '.'));
         } catch (Throwable $e) { error_log('GDS indicação: ' . $e->getMessage()); $erro = 'Não deu para enviar agora. Tente de novo.'; }
     }
 }

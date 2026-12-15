@@ -218,10 +218,16 @@ function cerebro_mudanca($tipo, $descricao, $antes, $depois, $status = 'aplicada
 }
 
 // Chaves de configuração que o cérebro pode mexer (lista fechada: nada de preço, plano, envio em massa ou dado de cliente)
-const CEREBRO_CONFIG_PERMITIDA = ['prosp_ab_vencedora'];
+// prosp_rampa_estagio: só entra por aprovação do dono (pergunta pendente) ou desfazer; nenhuma rotina aplica sozinha.
+const CEREBRO_CONFIG_PERMITIDA = ['prosp_ab_vencedora', 'prosp_rampa_estagio'];
 
 function cerebro_aplicar_config($chave, $valor) {
     if (!in_array($chave, CEREBRO_CONFIG_PERMITIDA, true)) return false;
+    if ($chave === 'prosp_rampa_estagio') {
+        require_once __DIR__ . '/prospeccao_piloto.php';
+        if (!defined('PROSP_RAMPA') || !ctype_digit((string)$valor) || (int)$valor >= count(PROSP_RAMPA)) return false;
+        set_config('prosp_rampa_em', (string)time());   // o degrau novo conta os dias a partir de agora
+    }
     set_config($chave, (string)$valor);
     return true;
 }

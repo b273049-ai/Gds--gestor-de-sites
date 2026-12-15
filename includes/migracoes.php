@@ -5,7 +5,7 @@
 // de repetir). Assim ninguém precisa lembrar de colar SQL no Supabase
 // depois de atualizar os arquivos da plataforma.
 // ============================================================
-const GDS_SCHEMA_VERSAO = 65;
+const GDS_SCHEMA_VERSAO = 66;
 
 // versão => [arquivo, consulta que diz se ela já está aplicada]
 function gds_migracoes() {
@@ -67,6 +67,7 @@ function gds_migracoes() {
         63 => ['adicional_63_preco_lead.sql', $coluna('prospects', 'preco_criacao') . ' AND ' . $coluna('prospects', 'preco_mensal') . ' AND ' . $coluna('prospects', 'preco_obs') . ' AND ' . $coluna('prospects', 'preco_definido_em')],
         64 => ['adicional_64_pisos_comerciais.sql', "to_regclass('public.comercial_excecoes_preco') IS NOT NULL AND EXISTS (SELECT 1 FROM pg_class WHERE relname='comercial_excecoes_preco' AND relrowsecurity)"],
         65 => ['adicional_65_financeiro_ciclo.sql', "to_regclass('public.pagamentos_eventos') IS NOT NULL AND EXISTS (SELECT 1 FROM pg_class WHERE relname='pagamentos_eventos' AND relrowsecurity) AND " . $coluna('pagamentos_assinaturas', 'mp_payment_id') . ' AND ' . $coluna('pagamentos_assinaturas', 'estornado_em')],
+        66 => ['adicional_66_indicacoes_gds.sql', $coluna('prospects', 'indica_validacao') . ' AND ' . $coluna('prospects', 'indica_premiado_em')],
     ];
 }
 

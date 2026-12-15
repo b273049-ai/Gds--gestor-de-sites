@@ -426,8 +426,16 @@ Admin → Cérebro reúne os números da plataforma, sempre tirados do banco:
 - **🧪 Tom testado**: cada lead recebe um tom (vizinho que ajuda, consultor ou direto); depois de 8 leads por tom a IA
   usa mais o que mais fecha e segue testando 20% das vezes. O placar aparece no Piloto.
 - **🎁 Indique e ganhe**: cada cliente tem um link (`/indica/CODIGO`) no painel dele, com botão para mandar no
-  WhatsApp. O indicado preenche e vira lead quente na Prospecção ("🎁 Indicação de …"); se fechar, quem indicou ganha
-  **+1 mês grátis** automático e recebe o aviso no WhatsApp.
+  WhatsApp. O indicado preenche e vira lead quente na Prospecção ("🎁 Indicação de …"). Quando o indicado faz o
+  **primeiro pagamento confirmado** (Mercado Pago ou "Marcar pago" no Financeiro), quem indicou ganha **+1 mês grátis**
+  automático, uma vez só, e recebe o aviso no WhatsApp. Não contam para prêmio: o número da própria empresa, número que já
+  é cliente e número com quem o GDS já tinha falado (aparece "sem prêmio: …" no lead). Quem indicou e foi cancelado ou
+  suspenso não ganha.
+- **Financeiro → Conciliar**: cobranças vencidas há mais de 3 dias aparecem num quadro. O GDS não presume pagamento:
+  dê baixa no que foi pago por fora ou cancele o que não será cobrado. A baixa manual é à prova de clique duplo e fica
+  registrada no histórico financeiro.
+- **Rampa da prospecção com o seu OK**: o teto diário (30 → 60 → 120 → 200) só **sobe** quando você aprova a pergunta em
+  Admin → Cérebro; **desce** sozinho quando há recusas, quedas do conector ou falhas.
 - **🎉 Fechou! Virar cliente** (no cartão do lead e na conversa): em 1 clique cria a empresa com o que o Google trouxe
   (nome, ramo, WhatsApp, telefone, endereço, horário de funcionamento → agenda, logo/cor, fotos e avaliações reais), o
   acesso do dono (login e senha provisória para mandar no WhatsApp), os serviços do ramo e o site publicado com a mesma

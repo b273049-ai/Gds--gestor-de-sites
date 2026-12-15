@@ -921,7 +921,7 @@ $webhookUrl = $aWa['tipo'] !== 'ponte' ? prosp_url_base() . '/api/whatsapp_receb
                         <?php if ($p['site']): ?><span>🔗 <a class="link" href="<?= e(preg_match('#^https?://#', $p['site']) ? $p['site'] : 'https://' . $p['site']) ?>" target="_blank" rel="noopener"><?= e(mb_strimwidth(preg_replace('#^https?://(www\.)?#', '', $p['site']), 0, 34, '…')) ?></a></span><?php endif; ?>
                     </div>
                     <div class="chips-m">
-                        <?php if (($p['fonte'] ?? '') === 'indicacao'): ?><span class="hot">🎁 Indicação<?= !empty($p['observacoes']) && preg_match('/Indicado por ([^·]+)/u', $p['observacoes'], $mi) ? ' de ' . e(trim($mi[1])) : '' ?></span><?php endif; ?>
+                        <?php if (($p['fonte'] ?? '') === 'indicacao'): ?><span class="hot">🎁 Indicação<?= !empty($p['observacoes']) && preg_match('/Indicado por ([^·]+)/u', $p['observacoes'], $mi) ? ' de ' . e(trim($mi[1])) : '' ?><?= !empty($p['indica_validacao']) && $p['indica_validacao'] !== 'valida' && function_exists('prosp_indica_motivo') ? ' · sem prêmio: ' . e(prosp_indica_motivo($p['indica_validacao'])) : '' ?></span><?php endif; ?>
                         <?php if ($p['previa_aberta_em']): ?><span class="hot">👀 Abriu a prévia <?= (int)$p['previa_visitas'] ?>x · <?= date('d/m H:i', strtotime($p['previa_aberta_em'])) ?></span><?php endif; ?>
                         <?php if ($p['quer_site_em']): ?><span class="hot">🙋 Clicou "Quero este site"</span><?php endif; ?>
                         <?php if ($p['respondeu_em']): ?><span class="hot">💬 Respondeu</span><?php endif; ?>
