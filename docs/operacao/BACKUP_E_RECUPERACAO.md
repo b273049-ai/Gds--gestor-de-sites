@@ -1,45 +1,83 @@
 # Backup e recuperação do GDS
 
-Atualizado em 2026-12-15 (missão definitiva, fase J). Fonte: plano lido da organização no Supabase (`free`) e a
-documentação oficial <https://supabase.com/docs/guides/platform/backups>.
+Atualizado em 2026-12-15 (missão de conclusão). Fontes: plano da organização no Supabase (`free`), documentação
+oficial <https://supabase.com/docs/guides/platform/backups> e o teste automatizado `tests/unidade/backup.php`.
 
-## Situação real hoje
+## Situação real
 
-| Item | Situação | Consequência |
+| Item | Como está protegido | Observação |
 |---|---|---|
-| Banco (Supabase, projeto `nmaevrantsvvtjwgvzvn`, sa-east-1, Postgres 17) | Organização no **plano Free** | **Sem backup diário automático e sem PITR.** O Supabase só guarda backups diários a partir do plano Pro (7 dias); PITR é um adicional pago do Pro. |
-| Código (`gds/`) | No Git (GitHub) | Recuperável a qualquer momento, desde que tudo esteja no Git (regra V-05). |
-| Arquivos enviados (`gds/uploads/`) | Só na Hostinger | Dependem do backup da hospedagem (Hostinger → Arquivos → Backups). |
-| Configuração com segredo (`gds/config/local.php`) | Só na Hostinger | Fora do Git de propósito. Guarde uma cópia offline segura. |
+| Banco (Supabase `nmaevrantsvvtjwgvzvn`, Postgres 17, plano **Free**) | **Backup diário feito pela própria plataforma** (`includes/backup_banco.php`), às 3h, pelo `cron.php` | O Supabase Free não tem backup nem PITR. O backup da plataforma cobre os **dados**; a **estrutura** é recriada a partir do Git. |
+| Código (`gds/`) | Git (GitHub) | Tudo o que roda em produção precisa estar no Git (regra V-05). |
+| Arquivos enviados (`gds/uploads/`) | Backup da Hostinger (Arquivos → Backups) | Não entram no backup do banco. |
+| `gds/config/local.php` (segredos) | Só na Hostinger | Guarde uma cópia offline segura. Nunca no Git nem no chat. |
 
-**RPO atual do banco: indefinido (sem backup não existe ponto de recuperação).** Este é o maior risco operacional
-encontrado na missão. Não depende de código: é decisão de plano/procedimento do dono.
+### O backup da plataforma
+- **O que contém:** os dados de todas as tabelas do esquema `public`, em ordem de chave estrangeira, mais o ajuste
+  das sequências. O arquivo é `gds-AAAAMMDD-HHMMSS-xxxxxxxx.sql.gz`, com um registro por linha.
+- **Onde fica:** na pasta-mãe do site, `../gds_backups` (fora de `public_html`). Se ela não aceitar gravação, fica
+  numa pasta de nome aleatório em `uploads/`. Nos dois casos a pasta tem `.htaccess` que nega acesso e o arquivo tem
+  permissão 0600.
+- **Conferência automática** a cada backup:
+  - abre o gzip inteiro e confere o sha256;
+  - exige o marcador de fim;
+  - compara a contagem de registros de cada tabela com a contagem lida do banco.
+  Um arquivo cortado ou alterado é recusado (testado).
+- **Retenção:** os 14 mais recentes, um por dia. Só arquivos com o nome padrão são apagados.
+- **Painel:** Admin → Backup do banco. Lá dá para fazer backup agora, ver as cópias e a conferência de cada uma,
+  baixar e ligar/desligar o backup automático. O download é só do admin, só para nomes do padrão (testado contra
+  `../`).
+- **Saúde:** o aviso fica vermelho se o último backup tiver mais de 50 h ou não tiver passado na conferência.
 
-## O que fazer (escolha uma)
+### RPO e RTO (o que foi comprovado)
+- **RPO (quanto se pode perder):** até 24 h, com o backup diário funcionando. Antes da primeira execução em produção
+  o RPO não está comprovado. A primeira cópia sai na madrugada seguinte à publicação, ou no botão "Fazer backup
+  agora".
+- **RTO (quanto tempo para voltar):** **estimado** em 1–2 h (criar o banco novo, aplicar a estrutura, restaurar,
+  trocar `config/local.php`). Medido só no ambiente local: a restauração do banco de teste leva segundos. Não houve
+  ensaio com o volume de produção (≈ 43 MB).
+- **Risco que continua:** os backups ficam na mesma hospedagem do site. Se a conta da Hostinger for perdida, eles vão
+  junto. Por isso, **baixe uma cópia por semana** para fora (Drive ou HD externo) e guarde no mínimo 4 semanas.
+  Alternativa paga, não contratada: Supabase Pro, US$ 25/mês, com backup diário do próprio Supabase guardado por 7 dias.
 
-1. **Recomendado — Supabase Pro (US$ 25/mês):** backup diário automático com 7 dias de retenção.
-   RPO ≤ 24 h. RTO: alguns minutos a 1 h (restauração pelo painel; o projeto fica fora do ar durante a restauração).
-   PITR (RPO ≈ 2 min) custa ~US$ 100/mês a mais e exige compute Small — não compensa no volume atual.
-2. **Sem custo — dump manual semanal (mínimo aceitável no Free):**
+### Dump completo pelo `pg_dump` (opcional, com a senha do banco)
+Copia estrutura e dados de uma vez. Rode no computador do dono e nunca cole a senha no chat:
+```bash
+pg_dump "postgresql://postgres.nmaevrantsvvtjwgvzvn:SENHA@aws-0-sa-east-1.pooler.supabase.com:5432/postgres" \
+  --no-owner --no-privileges -Fc -f gds-$(date +%F).dump
+```
+
+## Como restaurar (nunca por cima da produção)
+Responsável: o dono (ou quem ele autorizar), com a ajuda de uma sessão do Claude Code.
+
+1. **Banco novo**: crie um projeto Supabase novo, ou um Postgres local para ensaio, e aplique a estrutura do Git
+   na mesma versão do backup. A versão aparece na 2ª linha do arquivo como `schema_versao`.
    ```bash
-   # no computador do dono, com a senha do banco (Supabase → Project Settings → Database). Nunca cole a senha no chat.
-   pg_dump "postgresql://postgres.nmaevrantsvvtjwgvzvn:SENHA@aws-0-sa-east-1.pooler.supabase.com:5432/postgres" \
-     --no-owner --no-privileges -Fc -f gds-$(date +%F).dump
+   psql "$DESTINO" -f gds/sql/schema_postgres.sql
+   for f in $(ls gds/sql/adicional_*.sql | grep -v criacao_site | sort -t_ -k2 -n); do psql "$DESTINO" -f "$f"; done
+   psql "$DESTINO" -f gds/sql/adicional_criacao_site.sql
    ```
-   Guarde o arquivo fora do computador (Drive/HD externo), com pelo menos as 4 últimas semanas.
-   RPO ≤ 7 dias; RTO ≈ 1–2 h.
+2. **Dados**: com as variáveis `GDS_DB_*` apontando para o banco novo:
+   ```bash
+   php ferramentas/restaurar_backup.php gds-AAAAMMDD-HHMMSS-xxxxxxxx.sql.gz --banco-novo
+   ```
+   - A ferramenta **recusa** banco que já tenha empresas, para não sobrescrever a produção.
+   - Ela confere o arquivo antes de gravar e carrega tudo numa transação: se algo falhar, nada fica gravado.
+   - No fim, compara a contagem de cada tabela com a do arquivo.
+3. **Conferência**:
+   - todas as tabelas precisam aparecer como `ok`;
+   - abra o painel apontando para o banco novo;
+   - rode `get_advisors security` e confira 0 `rls_disabled_in_public`.
+4. **Troca**: só com autorização explícita do dono, aponte `config/local.php` da Hostinger para o banco novo.
+5. **WhatsApp**: o conector guarda a sessão no próprio aparelho e não precisa de restauração. Basta abrir o app do
+   conector. Mensagens antigas da fila não são disparadas em massa: a higiene da fila expira as atrasadas
+   (`prosp_fila_higiene`).
 
-## Como restaurar (sem nunca sobrescrever produção às cegas)
-
-1. Restaure **primeiro num banco novo** (outro projeto Supabase ou um Postgres local):
-   `pg_restore --no-owner --no-privileges -d "postgresql://…banco-novo…" gds-AAAA-MM-DD.dump`
-2. Confira contagens das tabelas principais (`empresas`, `usuarios`, `pagamentos_assinaturas`, `prospects`) e abra o
-   painel apontando para esse banco (`GDS_DB_*`).
-3. Só então, com autorização explícita do dono, aponte a produção para o banco restaurado
-   (`config/local.php` na Hostinger) ou restaure pelo painel do Supabase.
-4. Depois: rode `get_advisors security` (0 `rls_disabled_in_public`) e confira que as migrações chegaram a
-   `GDS_SCHEMA_VERSAO`.
+Ensaio automatizado (local): `php tests/unidade.php`, bloco `backup`. Ele gera, adultera, restaura num banco
+`gds_restauro`, confere contagens, texto com quebra de linha, aspas, barra e emoji, e as sequências, e confere que a
+ferramenta recusa banco com dados.
 
 ## Conferência periódica
-- Mensal: testar a restauração do último dump num banco local (`tests/ambiente` mostra como subir um Postgres local).
-- Antes de qualquer migração grande: dump manual.
+- **Semanal:** baixar a cópia mais recente pelo painel e guardar fora da hospedagem.
+- **Mensal:** restaurar uma cópia baixada num Postgres local, com os passos acima, e anotar o tempo gasto (mede o RTO).
+- **Antes de migração grande:** "Fazer backup agora" no painel.

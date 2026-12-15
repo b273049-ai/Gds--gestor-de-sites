@@ -97,6 +97,20 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
     await ea.post('/empresa/servicos.php', { form: { rapido: 'preco', servico_id: A.servico_id, preco: '1,00' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
     exigir(sql(`SELECT preco FROM servicos WHERE id=${A.servico_id}`) === antes, 'preço mudou sem CSRF');
   });
+  await teste('csrf', 'backup do banco: sem CSRF não gera cópia; empresa não baixa; nome fora do padrão dá 404', async () => {
+    const antes = sql("SELECT COALESCE((SELECT valor FROM configuracoes WHERE chave='backup_historico'),'')");
+    const ad = await sessao(FIX.admin.email);
+    const r = await ad.post('/admin/backup.php', { form: { acao: 'agora' }, maxRedirects: 0 });
+    exigir(r.status() === 419 || r.status() === 403 || r.status() === 302, 'POST sem CSRF respondeu ' + r.status());
+    exigir(sql("SELECT COALESCE((SELECT valor FROM configuracoes WHERE chave='backup_historico'),'')") === antes, 'gerou backup sem CSRF');
+    for (const nome of ['../config/local.php', '..%2Fconfig%2Flocal.php', '.htaccess', 'gds-20260101-000000-zzzzzzzz.sql.gz']) {
+      const d = await ad.get('/admin/backup.php?baixar=' + encodeURIComponent(nome), { maxRedirects: 0 });
+      exigir(d.status() === 404, `admin baixar ${nome} = ${d.status()}`);
+    }
+    const ea = await sessao(A.email);
+    const e = await ea.get('/admin/backup.php?baixar=x', { maxRedirects: 0 });
+    exigir(e.status() !== 200, 'empresa abriu o download');
+  });
   await teste('csrf', 'Jarvis (admin): apresentação e conversa sem token são recusadas e a empresa não entra', async () => {
     const ad = await sessao(FIX.admin.email); const antes = sql("SELECT count(*) FROM jarvis_mensagens");
     for (const acao of ['briefing', 'falar']) {

@@ -29,3 +29,4 @@ gds/uploads/
 
 # Resultados dos testes automatizados (regenerados a cada rodada)
 tests/resultados/
+gds_backups/

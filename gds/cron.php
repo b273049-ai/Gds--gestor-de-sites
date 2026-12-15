@@ -49,6 +49,17 @@ register_shutdown_function(function () use (&$res, &$cronFim, $cronTrava) {
         if ($cronTrava) $pdo->prepare("UPDATE configuracoes SET valor='' WHERE chave='cron_trava' AND valor LIKE ?")->execute(['%:' . $cronTrava]);
     } catch (Throwable $e) {}
 });
+// Backup diário do banco (às 3h). Se rodou, esta execução termina aqui para não passar do limite de tempo.
+$bkp = null;
+try { require_once __DIR__ . '/includes/backup_banco.php'; $bkp = bkp_rotina(); } catch (Throwable $e) { $bkp = ['backup' => 'erro']; }
+if ($bkp) {
+    $res = ['ok' => true] + $bkp;
+    try { set_config('cron_ultimo', json_encode(['quando' => time(), 'segundos' => round(microtime(true) - $cronInicio, 1), 'erros' => ($bkp['backup'] ?? '') === 'erro' ? ['backup' => true] : []])); } catch (Throwable $e) {}
+    try { if ($cronTrava) $pdo->prepare("UPDATE configuracoes SET valor='' WHERE chave='cron_trava' AND valor LIKE ?")->execute(['%:' . $cronTrava]); } catch (Throwable $e) {}
+    $cronFim = true;
+    echo json_encode($res);
+    exit;
+}
 $res = ['ok' => true] + wa_rotina(true);
 // Fotos exclusivas por IA para sites sem foto (uma por execução, para não estourar o tempo)
 try { $res += fotos_ia_rotina(); } catch (Throwable $e) { $res['fotos_ia'] = 'erro: ' . mb_substr($e->getMessage(), 0, 160); }
