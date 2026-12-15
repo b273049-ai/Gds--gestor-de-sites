@@ -58,6 +58,22 @@ try {
     $add('Operação', 'Conector do WhatsApp', $pf['conector'] === 'online', $pf['conector'] === 'offline' ? 'Sem sinal do conector. Abra o app do conector no celular.' : 'O conector nunca se conectou.', true);
     $add('Operação', 'Fila da prospecção sem falhas hoje', $pf['falhas_hoje'] === 0, $pf['falhas_hoje'] . ' falha(s) de envio hoje. Veja Prospecção → Piloto.', true);
 } catch (Throwable $e) {}
+// Dependências externas: o que cada integração libera e o que fica parado sem ela (nunca mostra a chave)
+$reserva = get_config('ia_provider_reserva', '');
+$add('Dependências', 'IA de reserva', $reserva !== '' && function_exists('ia_chave') && ia_chave($reserva) !== '', $reserva !== '' ? 'Reserva: ' . $reserva . '. Quando a principal falha ou a cota acaba, a reserva responde.' : 'Sem reserva: se a IA principal ficar sem cota, os textos com IA param até o dia seguinte.', true);
+$disj = (int)get_config('ia_disjuntor_ate', '0');
+if ($disj > time()) $add('Dependências', 'IA principal disponível', false, 'Pausada por falhas seguidas até ' . date('d/m H:i', $disj) . ' (disjuntor). A reserva assume.', true);
+try {
+    require_once __DIR__ . '/../includes/cerebro.php';
+    $teto = (float)str_replace(',', '.', get_config('ia_teto_mensal', '0'));
+    $gasto = function_exists('ia_custo_mes') ? ia_custo_mes() : 0.0;
+    $add('Dependências', 'Custo de IA dentro do teto', $teto > 0 && $gasto < $teto * 0.8, $teto > 0
+        ? 'Gasto estimado no mês: R$ ' . number_format($gasto, 2, ',', '.') . ' de R$ ' . number_format($teto, 2, ',', '.') . '. Ao chegar no teto, cada recurso cai no modo sem IA.'
+        : 'Sem teto mensal definido (Admin → Cérebro). Sem teto, nada impede passar do orçamento.', true);
+} catch (Throwable $e) {}
+$mpOk = get_config('mercadopago_access_token', '') !== '';
+$add('Dependências', 'Mercado Pago (cobrança automática)', $mpOk && get_config('mp_webhook_secret', '') !== '', !$mpOk ? 'Sem o token, as mensalidades não geram link de pagamento e a baixa é manual (Admin → Configurações).' : (get_config('mp_webhook_secret', '') === '' ? 'Falta o segredo do webhook: os avisos de pagamento são recusados por segurança.' : 'Token e segredo do webhook configurados.'), true);
+$add('Dependências', 'Busca de negócios (Google Places)', get_config('google_places_key', get_config('places_api_key', '')) !== '', 'Sem a chave, a prospecção usa só o mapa aberto (menos negócios e sem nota do Google).', true);
 ?>
 <!DOCTYPE html>
 <html lang="pt-br">
