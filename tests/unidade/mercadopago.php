@@ -18,6 +18,8 @@ set_config('mercadopago_access_token', 'TEST-token-de-simulador');
 $alertasAntes = get_config('prosp_alerta_whats', '');
 
 $empresaA = (int)$pdo->query("SELECT id FROM empresas ORDER BY id LIMIT 1")->fetchColumn();
+// Empresa só deste teste (sem cobrança aberta de outras suítes)
+$empresaMp = (int)$pdo->query("INSERT INTO empresas (nome, slug, email, status) VALUES ('MP Teste Unidade', 'mp-teste-" . MP_BASE . "', 'mp" . MP_BASE . "@teste.local', 'pendente') RETURNING id")->fetchColumn();
 $cobranca = function ($valor) use ($pdo, $empresaA) {
     $st = $pdo->prepare("INSERT INTO pagamentos_assinaturas (empresa_id, valor, vencimento, status) VALUES (?, ?, CURRENT_DATE + 3, 'pendente') RETURNING id");
     $st->execute([$empresaA, $valor]); return (int)$st->fetchColumn();
@@ -31,14 +33,13 @@ $eventos = fn($id, $tipo) => (int)$pdo->query("SELECT COUNT(*) FROM pagamentos_e
 $cerebroPag = fn() => (int)$pdo->query("SELECT COUNT(*) FROM cerebro_eventos WHERE tipo='pagamento'")->fetchColumn();
 
 teste('mp: cobrança emitida gera link e NÃO conta como recebido', function () use ($cobranca, $linha, $eventos) {
-    $r = mp_cobranca_nova((int)$GLOBALS['pdo']->query("SELECT id FROM empresas ORDER BY id DESC LIMIT 1")->fetchColumn(), 1000);
+    $r = mp_cobranca_nova($GLOBALS['empresaMp'], 1000);
     if (empty($r['ok'])) return 'sem link: ' . ($r['erro'] ?? '');
     $l = $linha($r['pagamento_id']);
     return ($l['status'] === 'pendente' && $l['pago_em'] === null && $l['link_pagamento'] && $eventos($r['pagamento_id'], 'cobranca_emitida') === 1) ?: json_encode($l);
 });
 teste('mp: cobrança duplicada para a mesma empresa reaproveita a aberta', function () {
-    $e = (int)$GLOBALS['pdo']->query("SELECT id FROM empresas ORDER BY id DESC LIMIT 1")->fetchColumn();
-    $a = mp_cobranca_nova($e, 1000); $b = mp_cobranca_nova($e, 1000);
+    $a = mp_cobranca_nova($GLOBALS['empresaMp'], 1000); $e = $GLOBALS['empresaMp']; $b = mp_cobranca_nova($e, 1000);
     return ($a['pagamento_id'] === $b['pagamento_id']) ?: "$a[pagamento_id] x $b[pagamento_id]";
 });
 $c1 = $cobranca(1000);

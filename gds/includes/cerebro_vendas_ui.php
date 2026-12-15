@@ -40,3 +40,21 @@ $rs = cerebro_vendas_resumo(cv_pronto() ? array_map('cerebro_vendas_pontuar', ce
     </ol>
     <?php endif; ?>
 </div>
+<?php $ciclo = cv_pronto() ? cerebro_ciclo_fila(10) : []; $etapas = cerebro_ciclo_etapas(); ?>
+<div class="form-box largo">
+    <h3>Onde a venda está parada</h3>
+    <p class="dica">Do interesse ao dinheiro na conta: cada etapa mostra quem está parado e o próximo passo. Cobrança emitida só vira receita quando o pagamento é confirmado.</p>
+    <?php foreach ($etapas as $k => $et): $itens = $ciclo[$k] ?? []; ?>
+    <details class="cv-etapa"<?= $itens ? ' open' : '' ?>>
+        <summary><strong><?= e($et['titulo']) ?></strong> · <?= count($itens) ?><?= count($itens) >= 10 ? '+' : '' ?></summary>
+        <?php if (!$itens): ?><p class="cb-vazio">Nada parado aqui.</p>
+        <?php else: ?><p class="cv-acao"><?= e($et['passo']) ?></p>
+        <ul class="cb-itens">
+            <?php foreach ($itens as $it): ?>
+            <li><div class="cb-item-txt"><strong><?= e($it['nome']) ?></strong><small><?= e($it['detalhe']) ?><?= $it['dias'] !== null ? ' · há ' . (int)$it['dias'] . ' dia(s)' : '' ?></small></div>
+                <div class="cb-item-acoes"><a class="btn btn-sm btn-ghost" href="<?= e($it['link']) ?>">Abrir</a></div></li>
+            <?php endforeach; ?>
+        </ul><?php endif; ?>
+    </details>
+    <?php endforeach; ?>
+</div>

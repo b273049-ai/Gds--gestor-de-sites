@@ -48,3 +48,22 @@ Isto fica registrado para transparência; o teste não foi afrouxado.
     desfaz; ação desconhecida responde 400.
   - `funcional.cjs`: eventos por gatilho sem dado pessoal; A/B decidido pela venda, registrado e desfeito; sem venda
     não decide; custo contado por recurso e teto que bloqueia a chamada.
+
+## 2026-12-15 — Missão definitiva (fases A a J)
+- **A — Reconciliação Git × servidor:** `admin/atendimento_ia.php`, `includes/atendimento_respostas.php` e as edições
+  de `includes/redes_sociais.php` que existiam só na Hostinger entraram no Git (tamanhos idênticos). Sementes da
+  migração 47 reconstruídas da tabela de produção (o arquivo do servidor não pôde ser lido pela API).
+- **B — Sessão com banco fora do ar:** antes a validação da sessão seguia em frente (fail-open). Agora há tolerância de
+  10 min desde a última validação; depois disso responde 503. Teste: `tests/unidade.php` (sessão).
+- **C — Pisos comerciais:** R$ 1.000 / R$ 100 centralizados, com exceção auditada (migração 64, RLS). 25 testes.
+- **D — Mercado Pago:** reconferência na API, valor e moeda, idempotência por `mp_payment_id`, estorno, eventos
+  (migração 65, RLS); chave unificada. 13 testes com simulador local (`tests/ambiente/mock_mp.php`).
+- **E — Piloto WhatsApp:** janela 8h–20h global, Agressivo sem 24 h, rampa 30/60/120/200 por saúde, higiene da fila,
+  `wa_processar_fila` respeitando `enviar_apos`, pausa de 24 h após resposta manual. 17 testes.
+- **F/H — Fila do ciclo comercial e funil financeiro** com cobertura; `jd_resumo` deixou de contar estornos. 5 testes.
+- **G — Jarvis:** matriz de risco e auditoria de toda ação executada; crítico nunca pelo WhatsApp. 3 testes.
+- **J — Backup:** confirmado que o Supabase está no plano Free (sem backup/PITR); procedimento em
+  `docs/operacao/BACKUP_E_RECUPERACAO.md`. Documentação corrigida: a Hostinger não puxa o branch `hostinger`.
+- Testes funcionais antigos que fixavam preços abaixo do piso e a janela 7h–21h foram atualizados para a regra nova
+  (o que é verificado continua o mesmo; não foram afrouxados).
+

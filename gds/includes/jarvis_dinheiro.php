@@ -59,10 +59,10 @@ function jd_custo_mensal() {
 // ---------- resumo do caixa ----------
 function jd_resumo() {
     $r = jd_um("SELECT
-        COALESCE(SUM(valor) FILTER (WHERE status='pago' AND pago_em >= date_trunc('week', CURRENT_DATE)),0) AS semana,
-        COALESCE(SUM(valor) FILTER (WHERE status='pago' AND pago_em >= date_trunc('month', CURRENT_DATE)),0) AS mes,
-        COALESCE(SUM(valor) FILTER (WHERE status='pago' AND pago_em >= date_trunc('month', CURRENT_DATE) - INTERVAL '1 month' AND pago_em < date_trunc('month', CURRENT_DATE)),0) AS mes_passado,
-        COALESCE(SUM(valor) FILTER (WHERE status='pago' AND pago_em >= date_trunc('month', CURRENT_DATE) - INTERVAL '1 month' AND pago_em < NOW() - INTERVAL '1 month'),0) AS mes_passado_ate_hoje,
+        COALESCE(SUM(valor) FILTER (WHERE status='pago' AND estornado_em IS NULL AND pago_em >= date_trunc('week', CURRENT_DATE)),0) AS semana,
+        COALESCE(SUM(valor) FILTER (WHERE status='pago' AND estornado_em IS NULL AND pago_em >= date_trunc('month', CURRENT_DATE)),0) AS mes,
+        COALESCE(SUM(valor) FILTER (WHERE status='pago' AND estornado_em IS NULL AND pago_em >= date_trunc('month', CURRENT_DATE) - INTERVAL '1 month' AND pago_em < date_trunc('month', CURRENT_DATE)),0) AS mes_passado,
+        COALESCE(SUM(valor) FILTER (WHERE status='pago' AND estornado_em IS NULL AND pago_em >= date_trunc('month', CURRENT_DATE) - INTERVAL '1 month' AND pago_em < NOW() - INTERVAL '1 month'),0) AS mes_passado_ate_hoje,
         COALESCE(SUM(valor) FILTER (WHERE status IN ('pendente','atrasado') AND vencimento BETWEEN CURRENT_DATE AND CURRENT_DATE + 7),0) AS receber_semana,
         COALESCE(SUM(valor) FILTER (WHERE status IN ('pendente','atrasado') AND vencimento >= CURRENT_DATE AND vencimento < date_trunc('month', CURRENT_DATE) + INTERVAL '1 month'),0) AS receber_mes,
         COALESCE(SUM(valor) FILTER (WHERE status IN ('pendente','atrasado') AND vencimento < CURRENT_DATE),0) AS atrasado,
@@ -334,4 +334,49 @@ function jarvis_cmd_reajuste($m, $orig) {
         . 'Pela saúde dos clientes, estimo perder ≈ ' . jd_real($s['perda_estimada']) . ' com cancelamentos; o saldo fica em ' . ($s['saldo'] >= 0 ? '+' : '') . jd_real($s['saldo']) . ' por mês.'
         . ($s['quem_pode_sair'] ? ' Quem mais pode sair: ' . implode(', ', array_slice(array_column($s['quem_pode_sair'], 'nome'), 0, 4)) . '.' : ''),
         'cartoes' => [['titulo' => 'Simulador de reajuste', 'itens' => [['texto' => 'Ver os detalhes', 'link' => 'jarvis.php?aba=dinheiro&reajuste=' . rawurlencode((string)$s['pct']) . '#reajuste']]]]];
+}
+
+// ============================================================
+// Funil financeiro (missão 2026-12, fase H): proposto → contratado → cobrado → recebido, com MRR, despesas e margem.
+// Regras: cobrança emitida NÃO é dinheiro recebido; recebido = pago e não estornado. Cada número diz desde quando
+// há dado ("cobertura"), para não comparar mês com mês sem registro. CAC só aparece com dado suficiente.
+// ============================================================
+function jd_funil($ym = '') {
+    $ini = preg_match('/^\d{4}-\d{2}$/', (string)$ym) ? $ym . '-01' : date('Y-m-01');
+    $p = [$ini, $ini];
+    $pr = jd_um("SELECT COUNT(*) n, COALESCE(SUM(valor),0) v FROM comercial_propostas WHERE criado_em >= ?::date AND criado_em < ?::date + INTERVAL '1 month'", $p);
+    $ct = jd_um("SELECT COUNT(*) n, COALESCE(SUM(valor),0) v FROM comercial_propostas WHERE aceita_em >= ?::date AND aceita_em < ?::date + INTERVAL '1 month'", $p);
+    $cb = jd_um("SELECT COUNT(*) n, COALESCE(SUM(valor),0) v FROM pagamentos_assinaturas WHERE criado_em >= ?::date AND criado_em < ?::date + INTERVAL '1 month'", $p);
+    $rc = jd_um("SELECT COUNT(*) n, COALESCE(SUM(COALESCE(valor_pago, valor)),0) v FROM pagamentos_assinaturas WHERE status='pago' AND estornado_em IS NULL AND pago_em >= ?::date AND pago_em < ?::date + INTERVAL '1 month'", $p);
+    $es = jd_um("SELECT COUNT(*) n, COALESCE(SUM(COALESCE(valor_pago, valor)),0) v FROM pagamentos_assinaturas WHERE estornado_em >= ?::date AND estornado_em < ?::date + INTERVAL '1 month'", $p);
+    $mrr = jd_um("SELECT COUNT(*) n, COALESCE(SUM(pl.valor / CASE WHEN pl.ciclo='anual' THEN 12 ELSE 1 END),0) v FROM empresas e JOIN planos pl ON pl.id = e.plano_id WHERE e.status='ativo'");
+    $desp = jd_tem_despesas() ? (float)(jd_um('SELECT ' . jd_sql_despesa_mes("?::date") . ' AS v', [$ini])['v'] ?? 0) : 0.0;
+    $despAds = jd_tem_despesas() ? (float)(jd_um("SELECT COALESCE(SUM(valor),0) v FROM jarvis_despesas WHERE categoria='anuncio' AND data >= ?::date AND data < ?::date + INTERVAL '1 month'", $p)['v'] ?? 0) : 0.0;
+    $novos = (int)(jd_um("SELECT COUNT(DISTINCT empresa_id) n FROM pagamentos_assinaturas pa WHERE status='pago' AND estornado_em IS NULL AND pago_em >= ?::date AND pago_em < ?::date + INTERVAL '1 month'
+        AND NOT EXISTS (SELECT 1 FROM pagamentos_assinaturas x WHERE x.empresa_id = pa.empresa_id AND x.status='pago' AND x.pago_em < ?::date)", [$ini, $ini, $ini])['n'] ?? 0);
+    $desde = fn($sql) => ($d = jd_um($sql)['d'] ?? null) ? date('d/m/Y', strtotime($d)) : null;
+    $cob = [
+        'proposto' => $desde("SELECT MIN(criado_em) d FROM comercial_propostas"),
+        'cobrado' => $desde("SELECT MIN(criado_em) d FROM pagamentos_assinaturas"),
+        'recebido' => $desde("SELECT MIN(pago_em) d FROM pagamentos_assinaturas WHERE status='pago'"),
+        'eventos_mp' => $desde("SELECT MIN(criado_em) d FROM pagamentos_eventos"),
+        'despesas' => jd_tem_despesas() ? $desde("SELECT MIN(data) d FROM jarvis_despesas") : null,
+    ];
+    $recebido = round((float)($rc['v'] ?? 0), 2);
+    // CAC: só com despesa de anúncio registrada e pelo menos 3 clientes novos pagantes no mês (menos que isso é ruído)
+    $cac = ($despAds > 0 && $novos >= 3) ? round($despAds / $novos, 2) : null;
+    return [
+        'mes' => substr($ini, 0, 7),
+        'proposto' => ['n' => (int)($pr['n'] ?? 0), 'valor' => round((float)($pr['v'] ?? 0), 2)],
+        'contratado' => ['n' => (int)($ct['n'] ?? 0), 'valor' => round((float)($ct['v'] ?? 0), 2)],
+        'cobrado' => ['n' => (int)($cb['n'] ?? 0), 'valor' => round((float)($cb['v'] ?? 0), 2)],
+        'recebido' => ['n' => (int)($rc['n'] ?? 0), 'valor' => $recebido],
+        'estornado' => ['n' => (int)($es['n'] ?? 0), 'valor' => round((float)($es['v'] ?? 0), 2)],
+        'mrr' => ['clientes' => (int)($mrr['n'] ?? 0), 'valor' => round((float)($mrr['v'] ?? 0), 2)],
+        'despesas' => round($desp, 2),
+        'margem' => round($recebido - $desp, 2),
+        'margem_pct' => $recebido > 0 ? round(($recebido - $desp) / $recebido * 100, 1) : null,
+        'cac' => $cac, 'cac_motivo' => $cac === null ? ($despAds <= 0 ? 'sem despesa de anúncio registrada no mês' : "só $novos cliente(s) novo(s) pagante(s) no mês (mínimo 3)") : '',
+        'cobertura' => $cob,
+    ];
 }

@@ -267,5 +267,8 @@ alterá-los** (a hospedagem guarda cache agressivo).
 - **Design dos sites:** um elemento marcante por página; sem rótulos em CAIXA ALTA acima de cada título, sem
   "01/02/03" onde não é sequência, sem seta em todo botão; fotos de banco só se combinarem com o ramo.
 - **Deploy:** push com mudanças em `gds/**` para `main`/`master`/branch de trabalho dispara
-  `.github/workflows/hostinger.yml`, que faz `git subtree split` de `gds/` para o branch `hostinger` que a Hostinger
-  puxa. Envio direto de arquivos à Hostinger nunca pode tocar `config/local.php` nem `uploads/`.
+  `.github/workflows/hostinger.yml`, que faz `git subtree split` de `gds/` para o branch `hostinger`. **A Hostinger NÃO
+  puxa esse branch sozinha** (conferido em 2026-12-15: não há deploy por Git configurado): a publicação é o envio de
+  arquivos da regra 11 (`publicar-hostinger.sh`). Envio direto nunca pode tocar `config/local.php` nem `uploads/`.
+- **Backup:** o Supabase está no plano Free (sem backup automático nem PITR). Procedimento e RPO/RTO em
+  `docs/operacao/BACKUP_E_RECUPERACAO.md`.
