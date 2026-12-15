@@ -236,5 +236,5 @@ function bkp_saude(): array {
     $h = (time() - (int)$u['quando']) / 3600;
     if (empty($u['verificado'])) return ['ok' => false, 'msg' => 'O último backup não passou na verificação.'];
     if ($h > 50) return ['ok' => false, 'msg' => 'Último backup tem ' . (int)$h . ' horas.'];
-    return ['ok' => true, 'msg' => 'Último backup há ' . max(1, (int)$h) . ' h, ' . number_format((int)$u['linhas'], 0, ',', '.') . ' linhas.'];
+    return ['ok' => true, 'msg' => 'Último backup ' . ($h < 1 ? 'há menos de 1 hora' : 'há ' . (int)$h . ' h') . ', com ' . number_format((int)$u['linhas'], 0, ',', '.') . ' registros conferidos.'];
 }

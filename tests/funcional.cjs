@@ -226,6 +226,22 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     const rot = JSON.parse(sql('SELECT conteudo FROM jarvis_roteiros ORDER BY id DESC LIMIT 1'));
     exigir(rot.cenas[0].tempo === '0-2s' && /sem "oi, gente"/.test(rot.cenas[0].visual) && /manda esse vídeo para quem precisa ver/i.test(rot.cta) && rot.hashtags.includes('#viral') && !rot.hashtags.includes('#empreendedorismo'), 'roteiro não seguiu a estrutura viral: ' + JSON.stringify(rot).slice(0, 300));
   });
+  await teste('cron', 'backup diário: a 1ª execução do dia (depois das 3h) faz só o backup conferido; a seguinte roda as rotinas', async () => {
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('cron_chave', 'chave-teste-cron') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor");
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('backup_pasta', '/tmp/gds_bkp_funcional') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor");
+    sql("DELETE FROM configuracoes WHERE chave IN ('backup_dia','cron_trava')");
+    const ctx = await L.request.newContext({ baseURL: BASE });
+    const cron = async () => JSON.parse(await (await ctx.get('/cron.php?chave=chave-teste-cron')).text());
+    const hora = +sql("SELECT extract(hour from now() at time zone 'America/Sao_Paulo')::int");
+    const r1 = await cron();
+    if (hora >= 3) {
+      exigir(r1.backup === 'ok' && r1.backup_linhas > 0 && !('jarvis_radar' in r1), '1ª execução: ' + JSON.stringify(r1));
+      exigir(/"verificado":true/.test(sql("SELECT valor FROM configuracoes WHERE chave='backup_ultimo'")), 'backup sem conferência');
+    }
+    const r2 = await cron();
+    exigir(!('backup' in r2) && ('cerebro_tarefas' in r2), '2ª execução não rodou as rotinas: ' + JSON.stringify(Object.keys(r2)));
+    return { detalhe: hora >= 3 ? `backup de ${r1.backup_linhas} registros` : 'antes das 3h: só conferida a execução normal' };
+  });
   await teste('jarvis', 'rotina da manhã: respeita o horário, roda uma vez por dia e guarda o resumo na conversa', async () => {
     sql("DELETE FROM configuracoes WHERE chave IN ('jarvis_radar_dia')");
     sql(`INSERT INTO configuracoes (chave, valor) VALUES ('jarvis_perfil', '{"radar":true,"radar_hora":"23:59","radar_whatsapp":false}') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor`);

@@ -1376,6 +1376,16 @@ a IA só decide onde eles ficam. No Estúdio IA, "Cor dos botões" troca a cor d
 - **Jarvis — matriz de risco:** toda ação é baixo/médio/alto/crítico. Alto avisa antes de confirmar; crítico
   (suspender/cancelar cliente, apagar toda a memória, devolver a carteira de um vendedor, desligar o computador) só
   pelo painel, nunca pelo WhatsApp. Toda ação executada fica registrada (Cérebro → mudanças, origem "jarvis").
-- **Backup:** o banco está no plano Free do Supabase, que **não faz backup automático**. Veja
-  `docs/operacao/BACKUP_E_RECUPERACAO.md` (dump semanal ou plano Pro).
+- **Backup do banco (Admin → Backup do banco):** o Supabase Free não faz backup, então a própria plataforma faz
+  um por dia às 3h. A cópia fica fora da área pública do site, é conferida (registros por tabela e sha256) e são
+  guardadas as 14 mais recentes. Pelo painel dá para fazer uma agora e baixar. **Baixe uma por semana e guarde fora
+  da hospedagem.** A restauração é sempre num banco novo (`ferramentas/restaurar_backup.php`, passo a passo em
+  `docs/operacao/BACKUP_E_RECUPERACAO.md`).
+- **Prospecção → Piloto → fila e conector:** conector ligado/desligado (e quedas em 24 h), mensagens na fila agora
+  e agendadas para a próxima janela, enviadas, falhas e respostas de hoje, pedidos para parar e recusas da semana.
+  Mensagem automática atrasada é descartada, nunca disparada em massa quando o conector volta.
+- **Diagnóstico → Operação:** saúde do backup, do cron (última execução, rotinas com erro, interrupções), do
+  conector e da fila, num lugar só.
+- **Planos antigos:** planos abaixo de R$ 100/mês continuam valendo para quem já os tem, mas aparecem desativados
+  ("só contratos antigos") para cliente novo.
 

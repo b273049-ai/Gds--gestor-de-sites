@@ -67,3 +67,28 @@ Isto fica registrado para transparência; o teste não foi afrouxado.
 - Testes funcionais antigos que fixavam preços abaixo do piso e a janela 7h–21h foram atualizados para a regra nova
   (o que é verificado continua o mesmo; não foram afrouxados).
 
+
+## 2026-12-15 — Missão de conclusão (backup, oferta, fila do WhatsApp, saúde)
+- **Backup do banco pela plataforma** (o Supabase Free não tem backup): `includes/backup_banco.php`, `admin/backup.php`,
+  `cron.php` (às 3h), `ferramentas/restaurar_backup.php`. Teste: `tests/unidade/backup.php` gera, adultera (é recusado),
+  restaura num banco novo e confere cada tabela, texto difícil e sequências. Segurança: download só do admin, só
+  nomes do padrão (`../config/local.php` dá 404), POST sem CSRF não gera cópia.
+- **Oferta abaixo dos pisos corrigida em produção** (autorizado pelo dono no adendo da missão). SQL executado numa
+  transação:
+  ```sql
+  UPDATE configuracoes SET valor='Site profissional no ar com painel, agendamento ou pedidos online e botão de WhatsApp. Criação R$ 1.000 + R$ 149,90/mês com domínio e suporte.'
+    WHERE chave='prosp_oferta' AND valor LIKE 'Criação de R$ 1.000 por R$ 500%';
+  UPDATE configuracoes SET valor='1000.00' WHERE chave='prosp_oferta_valor' AND valor='500.00';
+  UPDATE planos SET nome='Taxa de criação do site' WHERE id=8 AND nome LIKE 'taxa de criação com um pagamento de 1000 por 500%';
+  ```
+  Para reverter (só se o dono pedir): voltar `prosp_oferta` para "Criação de R$ 1.000 por R$ 500 até 31/12/2026.
+  Depois R$ 99,90/mês: site no ar, agendamento online, domínio e suporte.", `prosp_oferta_valor` para `500.00` e o
+  nome do plano 8 para "taxa de criação com um pagamento de 1000 por 500🔥". Os contratos existentes não foram
+  tocados (os planos de R$ 69,90, R$ 89,90 e R$ 99,90 continuam nas empresas que os têm). Para cliente novo, eles
+  aparecem desativados ("só contratos antigos").
+- **Painel da fila e do conector** (`prosp_painel_fila()`), com conector, fila, enviadas, falhas, expiradas,
+  respostas, opt-out e recusas. Mais a **saúde central no Diagnóstico** (backup, cron, conector, falhas).
+- **Régua de cobrança** (D-3, D0, D+3, D+7, negociação): já existia (`jd_regua_gerar`, só sugere e o dono aprova).
+  Ganhou testes que faltavam.
+- **UI:** a lista do Diagnóstico causava rolagem lateral no celular (nomes longos de arquivo). Corrigido em
+  `style.css` (`?v=13`).

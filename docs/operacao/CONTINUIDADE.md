@@ -1,0 +1,35 @@
+# Ponto de retomada da missão de conclusão (GDS)
+
+Atualizado em 2026-12-15. Serve para uma próxima sessão continuar sem repetir trabalho.
+
+## Feito e publicado
+- Branch de trabalho: `claude/platform-analysis-improvements-4icwxs`.
+- Commits da 1ª rodada: eba3a6a, 5c105f9, a1dbd17, 87a6e8a e c7d6dbd. Cobriram reconciliação, sessão, pisos,
+  Mercado Pago, piloto, ciclo, funil, risco do Jarvis e docs.
+- 2ª rodada (adendo com autorização ampla):
+  - backup diário do banco: 19c3f1c;
+  - oferta dentro dos pisos e painel da fila do WhatsApp: 4a78743;
+  - régua testada, saúde central no Diagnóstico e documentação: commit seguinte.
+- Produção:
+  - banco na versão 65;
+  - `prosp_oferta` corrigida (SQL e reversão em `docs/auditoria/HISTORICO_DE_CORRECOES.md`);
+  - os arquivos de cada commit enviados pela regra 11.
+
+## Pendências (com motivo)
+| Item | Estado | O que falta |
+|---|---|---|
+| Mercado Pago | PREPARADO, AGUARDANDO CREDENCIAL | O dono cola `mercadopago_access_token` e `mp_webhook_secret` em Admin → Configurações |
+| Cópia do backup fora da hospedagem | PENDENTE (dono) | Baixar 1 por semana em Admin → Backup do banco |
+| RTO real | PENDENTE | Restaurar uma cópia de produção num Postgres local e medir o tempo |
+| Indicações da plataforma (GDS indica GDS) | NÃO IMPLEMENTADO | Desenho: código por empresa cliente, atribuição na criação, benefício só depois de pagamento confirmado |
+| Onboarding/checklist de implantação do cliente | PARCIAL | Existe a etapa "implantação" na fila do ciclo (Cérebro); falta checklist por cliente |
+| LTV e churn com histórico | PARCIAL | O funil mostra MRR e estornos; churn e LTV dependem de meses de dados |
+| Arquivos `*bak47*` no servidor | PENDENTE | Avaliar e apagar só com cópia segura |
+
+## Como verificar
+```bash
+tests/ambiente/subir.sh && source tests/ambiente/env.sh
+php tests/unidade.php        # 78/78 em 2026-12-15
+node tests/seguranca.cjs     # 45/45
+node tests/funcional.cjs     # 62/62 (rode num ambiente recém-criado: a suíte não é idempotente)
+```

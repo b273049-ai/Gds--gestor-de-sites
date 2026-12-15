@@ -25,3 +25,15 @@
 | Média | Arquivo `sql/adicional_47_atendimento.sql` do servidor (1682 bytes) difere do Git e não pôde ser lido pela API | A Hostinger recusa o conteúdo como sensível | Não reenviar a 47 (já aplicada); comparar manualmente pelo Gerenciador de Arquivos se necessário |
 | Baixa | Arquivos `bak47_*` na pasta `includes/` do servidor | Apagar arquivo no servidor exige autorização (estão bloqueados pelo `.htaccess`) | Apagar pelo Gerenciador de Arquivos |
 
+
+## Atualização 2026-12-15 (missão de conclusão)
+- **Backup do banco:** resolvido com o backup diário feito pela plataforma (Admin → Backup do banco). **Continua
+  pendente:** cópia fora da hospedagem. O dono baixa uma por semana e guarda no Drive ou num HD. Também falta medir o
+  RTO real com o volume de produção, restaurando uma cópia baixada num Postgres local.
+- **Oferta abaixo do piso (`prosp_oferta`):** resolvido em produção. A mensalidade da oferta passou a ser a do plano
+  ativo que respeita o piso (Premium, R$ 149,90). **Decisão do dono:** se quiser vender entre R$ 100 e R$ 149,90, crie
+  em Admin → Planos um plano novo nessa faixa e ajuste a oferta. O sistema aceita qualquer valor de R$ 100 para cima.
+- **Mercado Pago:** continua **preparado, aguardando credencial**. Cole `mercadopago_access_token` e
+  `mp_webhook_secret` em Admin → Configurações → Mercado Pago. Validação em produção só com uma cobrança legítima.
+- **Indicações entre clientes do GDS** (indique e ganhe para a plataforma): não implementado nesta rodada. Existe só
+  a indicação dos clientes de cada empresa (`site/indica.php`).

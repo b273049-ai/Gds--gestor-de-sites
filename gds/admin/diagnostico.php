@@ -43,6 +43,21 @@ $add('Configurações', 'Endereço da plataforma', get_config('plataforma_url', 
 $ultimaRotina = (int)get_config('wa_rotina_ultima', '0');
 $add('Configurações', 'Rotina automática (lembretes)', $ultimaRotina > time() - 86400, $ultimaRotina ? 'Última execução: ' . date('d/m/Y H:i', $ultimaRotina) : 'Nunca rodou.', true);
 $add('Configurações', 'Fotos profissionais (Pexels)', get_config('pexels_api_key', '') !== '', 'Opcional: Configurações → Fotos (deixa os sites gerados mais bonitos).', true);
+// Operação: backup, cron e WhatsApp (visão central de saúde)
+try { require_once __DIR__ . '/../includes/backup_banco.php'; $bs = bkp_saude(); $add('Operação', 'Backup do banco', $bs['ok'], $bs['msg'] . ' Admin → Backup do banco.'); } catch (Throwable $e) { $add('Operação', 'Backup do banco', false, 'Não foi possível ler o estado do backup.'); }
+$cu = json_decode((string)get_config('cron_ultimo', ''), true);
+$cronOk = is_array($cu) && (int)($cu['quando'] ?? 0) > time() - 1800;
+$add('Operação', 'Cron (rotina a cada 5 min)', $cronOk && empty($cu['erros']), is_array($cu) && !empty($cu['quando'])
+    ? 'Última execução ' . date('d/m H:i', (int)$cu['quando']) . ' (' . ($cu['segundos'] ?? '?') . ' s)' . (!empty($cu['erros']) ? '; rotinas com erro: ' . implode(', ', array_keys((array)$cu['erros'])) : '') . '.'
+    : 'O cron nunca registrou execução. Configure em Hostinger → Avançado → Cron Jobs.');
+$ci = json_decode((string)get_config('cron_interrompido', ''), true);
+if (is_array($ci) && (int)($ci['quando'] ?? 0) > time() - 86400) $add('Operação', 'Cron sem interrupção nas últimas 24 h', false, 'Parou depois de: ' . ($ci['depois_de'] ?? '?') . '.', true);
+try {
+    require_once __DIR__ . '/../includes/prospeccao_piloto.php';
+    $pf = prosp_painel_fila();
+    $add('Operação', 'Conector do WhatsApp', $pf['conector'] === 'online', $pf['conector'] === 'offline' ? 'Sem sinal do conector. Abra o app do conector no celular.' : 'O conector nunca se conectou.', true);
+    $add('Operação', 'Fila da prospecção sem falhas hoje', $pf['falhas_hoje'] === 0, $pf['falhas_hoje'] . ' falha(s) de envio hoje. Veja Prospecção → Piloto.', true);
+} catch (Throwable $e) {}
 ?>
 <!DOCTYPE html>
 <html lang="pt-br">
