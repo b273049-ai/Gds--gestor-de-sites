@@ -17,6 +17,7 @@
 //  - Tudo vai para o histórico do Jarvis, e a última ação reversível pode ser desfeita ("desfazer").
 // ============================================================
 require_once __DIR__ . '/jarvis.php';
+require_once __DIR__ . '/comercial_pisos.php';
 
 function jp_pode_agir() { return ($_SESSION['role'] ?? '') === 'admin' || !empty($GLOBALS['jarvis_canal_whatsapp']); }
 function jp_t() { return jarvis_perfil()['tratamento']; }
@@ -133,9 +134,10 @@ function jp_numeros_cfg() {
         'meta' => ['meta de vendas do mês', 'jarvis_meta_vendas', 0, 10000, false, '/\bmeta( de vendas)?( do mes)?\b/u'],
         'limite_piloto' => ['limite diário do piloto', 'prosp_auto_max', 5, 300, false, '/\blimite (diario )?(do|de) piloto\b|\bpiloto (para|pra) \d+ (por dia|mensagens)\b/u'],
         'limite_ia' => ['limite diário de IA', 'perfil:limite_ia_dia', 0, 500, false, '/\blimite (diario )?(de|da) ia\b/u'],
-        'preco_minimo' => ['preço mínimo de venda', 'jarvis_preco_minimo', 0, 100000, true, '/\bpreco minimo\b/u'],
-        'taxa_minima' => ['taxa mínima de criação dos vendedores', 'vend_taxa_minima', 0, 100000, true, '/\btaxa minima\b/u'],
-        'plano_minimo' => ['plano mínimo dos vendedores', 'vend_plano_minimo', 0, 100000, true, '/\bplano minimo\b/u'],
+        // Pisos comerciais (fase C): o Jarvis só consegue SUBIR o mínimo; baixar do piso exige exceção do admin por lead
+        'preco_minimo' => ['preço mínimo de venda', 'jarvis_preco_minimo', GDS_PISO_MENSAL, 100000, true, '/\bpreco minimo\b/u'],
+        'taxa_minima' => ['taxa mínima de criação dos vendedores', 'vend_taxa_minima', GDS_PISO_CRIACAO, 100000, true, '/\btaxa minima\b/u'],
+        'plano_minimo' => ['plano mínimo dos vendedores', 'vend_plano_minimo', GDS_PISO_MENSAL, 100000, true, '/\bplano minimo\b/u'],
         'comissao' => ['comissão padrão dos vendedores (%)', 'vend_comissao_pct', 0, 100, true, '/\bcomissao (padrao )?(dos vendedores|da equipe|padrao)\b/u'],
         'buscas_vendedor' => ['buscas por dia de cada vendedor', 'vend_buscas_dia', 0, 200, false, '/\bbuscas (por dia )?(dos|de cada) vendedor\w*\b/u'],
         'alerta_queda' => ['alerta de queda de receita (%)', 'jarvis_queda_pct', 5, 90, false, '/\balerta de queda\b/u'],

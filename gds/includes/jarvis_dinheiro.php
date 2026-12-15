@@ -192,7 +192,8 @@ function jd_preco_por($por = 'nicho', $limite = 10) {
         FROM empresas e JOIN planos p ON p.id = e.plano_id LEFT JOIN segmentos s ON s.id = e.segmento_id
         LEFT JOIN LATERAL (SELECT cidade FROM prospects WHERE empresa_id = e.id ORDER BY id DESC LIMIT 1) pr ON true
         WHERE e.status = 'ativo' AND p.valor > 0 GROUP BY 1 ORDER BY clientes DESC, media DESC LIMIT " . max(1, min(30, (int)$limite)));
-    $min = (float)str_replace(',', '.', (string)get_config('jarvis_preco_minimo', '0'));
+    require_once __DIR__ . '/comercial_pisos.php';
+    $min = comercial_pisos()['mensal'];
     return array_map(fn($r) => ['grupo' => $r['grupo'], 'clientes' => (int)$r['clientes'], 'media' => round((float)$r['media'], 2), 'minimo' => round((float)$r['minimo'], 2),
         'maximo' => round((float)$r['maximo'], 2), 'sugerido' => max($min, jd_preco_redondo((float)$r['media']))], $rs);
 }

@@ -9,6 +9,7 @@
 // • O vendedor não vê o financeiro da plataforma: só os números dele.
 // ============================================================
 require_once __DIR__ . '/prospeccao.php';
+require_once __DIR__ . '/comercial_pisos.php';
 
 const VEND_STATUS_LEAD = ['novo' => 'Novo', 'contatado' => 'Chamei', 'respondeu' => 'Respondeu', 'negociando' => 'Negociando', 'fechado' => 'Fechado', 'descartado' => 'Descartado'];
 const VEND_STATUS_VENDA = ['aguardando' => 'Aguardando o cliente pagar', 'pago' => 'Comissão a receber', 'comissao_paga' => 'Comissão recebida', 'cancelada' => 'Cancelada'];
@@ -16,8 +17,9 @@ const VEND_STATUS_VENDA = ['aguardando' => 'Aguardando o cliente pagar', 'pago' 
 function vend_config() {
     $n = fn($chave, $padrao) => ($v = (float)str_replace(',', '.', (string)get_config($chave, ''))) > 0 ? $v : $padrao;
     return [
-        'taxa_minima' => $n('vend_taxa_minima', 500.0),
-        'plano_minimo' => $n('vend_plano_minimo', 69.90),
+        // Nunca abaixo dos pisos comerciais (R$ 1.000 de criação e R$ 100/mês): a configuração só pode subir
+        'taxa_minima' => comercial_pisos()['criacao'],
+        'plano_minimo' => comercial_pisos()['mensal'],
         'comissao_pct' => min(100, $n('vend_comissao_pct', 50.0)),
         'buscas_dia' => (int)$n('vend_buscas_dia', 15),
     ];

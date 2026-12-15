@@ -19,8 +19,9 @@ if ($pronto && $_SERVER['REQUEST_METHOD'] === 'POST') {
     switch ($acao) {
         case 'config':
             $num = fn($c, $min, $max) => max($min, min($max, valor_decimal($_POST[$c] ?? '0')));
-            set_config('vend_taxa_minima', number_format($num('taxa_minima', 1, 100000), 2, '.', ''));
-            set_config('vend_plano_minimo', number_format($num('plano_minimo', 1, 10000), 2, '.', ''));
+            require_once __DIR__ . '/../includes/comercial_pisos.php';
+            set_config('vend_taxa_minima', number_format($num('taxa_minima', GDS_PISO_CRIACAO, 100000), 2, '.', ''));
+            set_config('vend_plano_minimo', number_format($num('plano_minimo', GDS_PISO_MENSAL, 10000), 2, '.', ''));
             set_config('vend_comissao_pct', number_format($num('comissao_pct', 1, 100), 2, '.', ''));
             set_config('vend_buscas_dia', (string)(int)$num('buscas_dia', 1, 200));
             flash('sucesso', 'Regras de venda salvas.');
@@ -181,11 +182,11 @@ td small { color: var(--text-dim); } .tabela-wrap { position: relative; } /* sr-
                 <label for="vTel">WhatsApp (opcional)<input type="tel" id="vTel" name="telefone" maxlength="20" inputmode="tel"></label>
                 <button class="btn" type="submit">Criar acesso</button>
             </form></section>
-        <section class="card" id="regras"><h2 style="margin:0 0 4px;font-size:17px">Regras de venda</h2><p class="muted" style="margin:0 0 12px">O vendedor não consegue registrar venda abaixo desses valores. A comissão é sobre a criação; a mensalidade é sua.</p>
+        <section class="card" id="regras"><h2 style="margin:0 0 4px;font-size:17px">Regras de venda</h2><p class="muted" style="margin:0 0 12px">O vendedor não consegue registrar venda abaixo desses valores. Os pisos da plataforma (R$ 1.000 de criação e R$ 100/mês) não podem ser reduzidos aqui. A comissão é sobre a criação; a mensalidade é sua.</p>
             <form method="post" class="vs-form"><?= csrf_campo() ?><input type="hidden" name="acao" value="config">
                 <div class="vs-campos">
-                    <label for="rTaxa">Taxa mínima de criação (R$)<input type="number" id="rTaxa" name="taxa_minima" min="1" step="0.01" value="<?= e(number_format($cfg['taxa_minima'], 2, '.', '')) ?>"></label>
-                    <label for="rPlano">Plano mínimo (R$/mês)<input type="number" id="rPlano" name="plano_minimo" min="1" step="0.01" value="<?= e(number_format($cfg['plano_minimo'], 2, '.', '')) ?>"></label>
+                    <label for="rTaxa">Taxa mínima de criação (R$)<input type="number" id="rTaxa" name="taxa_minima" min="<?= (int)GDS_PISO_CRIACAO ?>" step="0.01" value="<?= e(number_format($cfg['taxa_minima'], 2, '.', '')) ?>"></label>
+                    <label for="rPlano">Plano mínimo (R$/mês)<input type="number" id="rPlano" name="plano_minimo" min="<?= (int)GDS_PISO_MENSAL ?>" step="0.01" value="<?= e(number_format($cfg['plano_minimo'], 2, '.', '')) ?>"></label>
                     <label for="rPct">Comissão do vendedor (%)<input type="number" id="rPct" name="comissao_pct" min="1" max="100" step="0.5" value="<?= e((string)$cfg['comissao_pct']) ?>"></label>
                     <label for="rBuscas">Buscas por dia, por vendedor<input type="number" id="rBuscas" name="buscas_dia" min="1" max="200" value="<?= (int)$cfg['buscas_dia'] ?>"></label>
                 </div>

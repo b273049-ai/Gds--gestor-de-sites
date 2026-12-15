@@ -28,6 +28,17 @@ function com_preco_lead($p) {
     return implode(', ', $partes) . ($obs !== '' ? " ($obs)" : '');
 }
 
+// O preço gravado no lead respeita os pisos (ou tem exceção autorizada)? Fase C.
+function com_preco_lead_no_piso($p) {
+    require_once __DIR__ . '/comercial_pisos.php';
+    foreach (['criacao', 'mensal'] as $t) {
+        $v = $p['preco_' . $t] ?? null;
+        if ($v === null || $v === '') continue;
+        if (!comercial_validar_preco($t, $v, (int)($p['id'] ?? 0))['ok']) return false;
+    }
+    return true;
+}
+
 function com_inclui_txt() {
     return trim((string)get_config('prosp_inclui', '')) ?: COM_INCLUI_PADRAO;
 }
@@ -57,7 +68,7 @@ function com_resposta_roteiro($p, $intencao) {
             return "Oi! Aqui é a assistente virtual da $marca" . ($resp !== 'o responsável' ? ", eu ajudo $resp no atendimento" : '') . ". A gente monta sites para negócios da região, e preparei uma demonstração com o nome de vocês: $link\nQuer que eu explique como funciona?";
         case 'preco':
             $preco = com_preco_lead($p);
-            if ($preco === null) return null;
+            if ($preco === null || !com_preco_lead_no_piso($p)) return null; // abaixo do piso sem exceção: o dono decide
             return $ola . "Para a {$p['nome']}: $preco. Já vem com " . com_inclui_txt() . ". Olha como fica o de vocês: $link\nSe quiser seguir, " . com_responsavel() . " te chama para combinar os detalhes. Pode ser?";
         case 'inclui':
             return $ola . 'Já vem com ' . com_inclui_txt() . ". Dá uma olhada em como fica o de vocês: $link\nQuer saber mais alguma coisa?";

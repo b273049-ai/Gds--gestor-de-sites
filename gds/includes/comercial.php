@@ -236,6 +236,10 @@ function com_gerar_proposta($p, $planoId, $obs = '') {
     $plano = null;
     foreach (com_planos() as $pl) if ((int)$pl['id'] === (int)$planoId) $plano = $pl;
     if (!$plano) return ['ok' => false, 'erro' => 'Escolha um plano cadastrado (Admin → Planos).'];
+    // Piso (fase C): proposta para cliente novo não sai com plano abaixo de R$ 100/mês sem exceção do lead
+    require_once __DIR__ . '/comercial_pisos.php';
+    $chk = comercial_validar_preco('mensal', comercial_mensal_do_plano($plano['valor'], $plano['ciclo'] ?? 'mensal'), (int)$p['id']);
+    if (!$chk['ok']) return ['ok' => false, 'erro' => 'Plano abaixo do piso. ' . $chk['erro']];
     $an = json_decode((string)($p['analise_site'] ?? ''), true);
     $prompt = "Escreva uma PROPOSTA COMERCIAL curta e profissional, em português do Brasil, para \"" . $p['nome'] . "\".\n"
         . "O que vendemos: site profissional da empresa, com agendamento/pedido online (conforme o ramo), WhatsApp automático (confirmação, lembrete, avaliação), painel para o dono e marketing com IA.\n"

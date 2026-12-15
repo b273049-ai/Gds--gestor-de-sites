@@ -90,7 +90,8 @@ if ($pronto && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['ac
                 header('Location: jarvis.php?aba=vendas'); exit;
             case 'vendas_config':
                 $meta = max(0, min(10000, (int)($_POST['meta'] ?? 0)));
-                $minimo = max(0, min(100000, (float)str_replace(',', '.', (string)($_POST['preco_minimo'] ?? '0'))));
+                require_once __DIR__ . '/../includes/comercial_pisos.php';
+                $minimo = max(GDS_PISO_MENSAL, min(100000, (float)str_replace(',', '.', (string)($_POST['preco_minimo'] ?? '0'))));
                 $termos = mb_substr(trim(strip_tags(str_replace("\r\n", "\n", (string)($_POST['termos'] ?? '')))), 0, 6000);
                 set_config('jarvis_meta_vendas', (string)$meta);
                 set_config('jarvis_preco_minimo', $minimo > 0 ? number_format($minimo, 2, '.', '') : '0');
@@ -417,7 +418,7 @@ $hud = $n ? [
         <form method="post" class="jv-form" style="max-width:none"><?= csrf_campo() ?><input type="hidden" name="acao" value="vendas_config">
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">
             <label>Meta de vendas do mês<input type="number" name="meta" min="0" max="10000" value="<?= (int)get_config('jarvis_meta_vendas', '0') ?>"></label>
-            <label>Preço mínimo por mês (R$)<input type="number" name="preco_minimo" min="0" step="0.01" value="<?= e((float)get_config('jarvis_preco_minimo', '0') ?: '') ?>"></label></div>
+            <label>Preço mínimo por mês (R$, nunca abaixo de R$ 100)<input type="number" name="preco_minimo" min="100" step="0.01" value="<?= e((float)get_config('jarvis_preco_minimo', '0') ?: '') ?>"></label></div>
             <label>Termos do serviço<textarea name="termos" rows="8" maxlength="6000"><?= e(trim((string)get_config('com_termos', '')) ?: com_termos_padrao()) ?></textarea></label>
             <button class="btn" type="submit">Salvar</button></form></section>
 <?php elseif ($aba === 'dinheiro'): $rd = jd_resumo(); $se = jd_serie(6); $p3 = jd_previsao_3m(); $lc = jd_lucro_clientes(); $pl = jd_planos_lucro();
