@@ -38,7 +38,7 @@ function painel_jarvis() {
         'IA principal (' . (function_exists('ia_nome_provedor') ? ia_nome_provedor(get_config('ia_provider', 'gemini')) : get_config('ia_provider', 'gemini')) . ')' => $temIa,
         'IA reserva' => get_config('ia_provider_reserva', '') !== '',
         'WhatsApp da plataforma' => function_exists('wa_plataforma_disponivel') ? wa_plataforma_disponivel() : (get_config('wa_plataforma_ativo', '0') === '1'),
-        'Mercado Pago' => get_config('mp_access_token', '') !== '',
+        'Mercado Pago' => get_config('mercadopago_access_token', '') !== '',
         'Google Places (prospecção)' => get_config('google_places_key', '') !== '' || get_config('places_api_key', '') !== '',
         'Engenheiro (Claude Code)' => get_config('engenheiro_chave_hash', '') !== '',
     ];

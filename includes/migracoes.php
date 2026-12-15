@@ -5,7 +5,7 @@
 // de repetir). Assim ninguém precisa lembrar de colar SQL no Supabase
 // depois de atualizar os arquivos da plataforma.
 // ============================================================
-const GDS_SCHEMA_VERSAO = 64;
+const GDS_SCHEMA_VERSAO = 65;
 
 // versão => [arquivo, consulta que diz se ela já está aplicada]
 function gds_migracoes() {
@@ -66,6 +66,7 @@ function gds_migracoes() {
         62 => ['adicional_62_cerebro_perguntas.sql', "to_regclass('public.cerebro_perguntas') IS NOT NULL AND EXISTS (SELECT 1 FROM pg_class WHERE relname='cerebro_perguntas' AND relrowsecurity)"],
         63 => ['adicional_63_preco_lead.sql', $coluna('prospects', 'preco_criacao') . ' AND ' . $coluna('prospects', 'preco_mensal') . ' AND ' . $coluna('prospects', 'preco_obs') . ' AND ' . $coluna('prospects', 'preco_definido_em')],
         64 => ['adicional_64_pisos_comerciais.sql', "to_regclass('public.comercial_excecoes_preco') IS NOT NULL AND EXISTS (SELECT 1 FROM pg_class WHERE relname='comercial_excecoes_preco' AND relrowsecurity)"],
+        65 => ['adicional_65_financeiro_ciclo.sql', "to_regclass('public.pagamentos_eventos') IS NOT NULL AND EXISTS (SELECT 1 FROM pg_class WHERE relname='pagamentos_eventos' AND relrowsecurity) AND " . $coluna('pagamentos_assinaturas', 'mp_payment_id') . ' AND ' . $coluna('pagamentos_assinaturas', 'estornado_em')],
     ];
 }
 
