@@ -4,6 +4,7 @@ exigir_login('admin');
 require_once __DIR__ . '/../includes/inteligencia.php';
 $saude = intel_saude_empresas();
 $prev = intel_previsao($saude);
+$ciclo = intel_ciclo_vida($saude);
 $contaRisco = ['alto' => 0, 'medio' => 0, 'baixo' => 0]; foreach ($saude as $sx) $contaRisco[$sx['risco']]++;
 $funil = ['vistas' => 0, 'sem_site' => 0, 'contatadas' => 0, 'abriram' => 0, 'responderam' => 0, 'negociando' => 0, 'fechadas' => 0];
 try {
@@ -60,6 +61,16 @@ function barra($rotulo, $valor, $max, $texto = null, $cor = null) {
             <?= barra('Prevista em 90 dias', $prev['mes3'], max(1, $prev['mes3'], $prev['mrr']), intel_dinheiro($prev['mes3']), 'var(--ok)') ?>
             <?= barra('Em risco (clientes desanimados)', $prev['em_risco'], max(1, $prev['mrr']), intel_dinheiro($prev['em_risco']) . '/mês', 'var(--danger)') ?>
             <p class="dica" style="margin-top:10px">Clientes: <strong style="color:#ff8a8a"><?= $contaRisco['alto'] ?> risco alto</strong> · <strong style="color:#f5c26b"><?= $contaRisco['medio'] ?> atenção</strong> · <strong style="color:#6be3a0"><?= $contaRisco['baixo'] ?> saudáveis</strong> — <a class="link" href="empresas.php?saude=alto">ver quem está em risco</a></p>
+        </div>
+        <div class="form-box largo" id="cicloVida"><h3>Ciclo de vida dos clientes</h3>
+            <p class="dica">Implantação (primeiros 30 dias com passo faltando) → ativo → em risco → inadimplente (cobrança vencida há mais de 3 dias) → suspenso. Suspender continua sendo decisão sua.</p><br>
+            <?php $rotCiclo = ['implantacao' => 'Em implantação', 'ativo' => 'Ativos e saudáveis', 'em_risco' => 'Em risco de cancelar', 'inadimplente' => 'Inadimplentes', 'suspenso' => 'Suspensos'];
+            $corCiclo = ['implantacao' => 'var(--primary)', 'ativo' => 'var(--ok)', 'em_risco' => 'var(--danger)', 'inadimplente' => 'var(--danger)', 'suspenso' => null];
+            $baseCiclo = max(1, array_sum(array_map('count', $ciclo['estagios'])) + $ciclo['cancelados']); ?>
+            <?php foreach ($rotCiclo as $k => $rot): ?><?= barra($rot, count($ciclo['estagios'][$k]), $baseCiclo, null, $corCiclo[$k]) ?><?php endforeach; ?>
+            <?= barra('Cancelados', $ciclo['cancelados'], $baseCiclo) ?>
+            <p class="dica" style="margin-top:10px">Valor médio já pago por cliente (LTV): <strong><?= intel_dinheiro($ciclo['ltv_medio']) ?></strong> em <?= (int)$ciclo['pagantes'] ?> cliente(s) que já pagaram · total recebido <?= intel_dinheiro($ciclo['ltv_total']) ?> · cancelamento acumulado <?= e(number_format($ciclo['taxa_cancelamento'], 1, ',', '.')) ?>%</p>
+            <p class="dica">Quem chamar agora (implantação, cobrança e risco, cliente por cliente) fica na fila do ciclo: <a class="link" href="cerebro.php?aba=vendas">Cérebro → Vendas (ciclo do cliente)</a>.</p>
         </div>
         <div class="form-box largo"><h3>Receita de assinaturas (6 meses)</h3><br>
             <?php foreach ($receitaMensal as $r): ?><?= barra($r['mes'], (float)$r['total'], $maxReceita, 'R$ ' . number_format($r['total'], 2, ',', '.')) ?><?php endforeach; ?>

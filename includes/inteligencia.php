@@ -156,3 +156,73 @@ function intel_briefing($acoes, $prev, $saude, $forcar = false) {
     set_config('intel_briefing', json_encode($res, JSON_UNESCAPED_UNICODE));
     return $res;
 }
+
+// ============================================================
+// CICLO DE VIDA DO CLIENTE DO GDS (implantação → ativo → em risco → inadimplente → suspenso/cancelado)
+// Reaproveita a saúde (intel_saude_empresas) e soma o que já foi pago (LTV). Não grava nada: é leitura.
+// ============================================================
+function intel_ciclo_estagio(array $s, array $extra) {
+    if (($s['status'] ?? '') === 'suspenso') return 'suspenso';
+    if (($s['status'] ?? '') === 'pendente' || !empty($extra['implantacao_aberta'])) return 'implantacao';
+    if ((int)($extra['atrasadas'] ?? 0) > 0) return 'inadimplente';
+    if (($s['risco'] ?? '') === 'alto') return 'em_risco';
+    return 'ativo';
+}
+
+function intel_ciclo_vida($saude = null) {
+    global $pdo;
+    $saude = $saude ?? intel_saude_empresas();
+    $extra = [];
+    try {
+        $rs = $pdo->query("SELECT e.id, e.criado_em,
+                COALESCE(s.publicado, false) publicado,
+                EXISTS (SELECT 1 FROM usuarios u WHERE u.empresa_id = e.id AND u.ultimo_login IS NOT NULL) entrou,
+                (SELECT COUNT(*) FROM servicos sv WHERE sv.empresa_id = e.id) servicos,
+                (SELECT COUNT(*) FROM pagamentos_assinaturas pa WHERE pa.empresa_id = e.id AND pa.status IN ('pendente','atrasado') AND pa.vencimento < CURRENT_DATE - 3) atrasadas,
+                (SELECT COALESCE(SUM(pa.valor),0) FROM pagamentos_assinaturas pa WHERE pa.empresa_id = e.id AND pa.status = 'pago' AND pa.estornado_em IS NULL) pago,
+                (SELECT COUNT(*) FROM pagamentos_assinaturas pa WHERE pa.empresa_id = e.id AND pa.status = 'pago' AND pa.estornado_em IS NULL) pagamentos
+            FROM empresas e LEFT JOIN sites s ON s.empresa_id = e.id")->fetchAll();
+    } catch (PDOException $e) {
+        // Banco sem a coluna estornado_em (migração 65 ainda não rodou): mesma conta sem ela
+        try {
+            $rs = $pdo->query("SELECT e.id, e.criado_em, COALESCE(s.publicado, false) publicado,
+                    EXISTS (SELECT 1 FROM usuarios u WHERE u.empresa_id = e.id AND u.ultimo_login IS NOT NULL) entrou,
+                    (SELECT COUNT(*) FROM servicos sv WHERE sv.empresa_id = e.id) servicos,
+                    (SELECT COUNT(*) FROM pagamentos_assinaturas pa WHERE pa.empresa_id = e.id AND pa.status IN ('pendente','atrasado') AND pa.vencimento < CURRENT_DATE - 3) atrasadas,
+                    (SELECT COALESCE(SUM(pa.valor),0) FROM pagamentos_assinaturas pa WHERE pa.empresa_id = e.id AND pa.status = 'pago') pago,
+                    (SELECT COUNT(*) FROM pagamentos_assinaturas pa WHERE pa.empresa_id = e.id AND pa.status = 'pago') pagamentos
+                FROM empresas e LEFT JOIN sites s ON s.empresa_id = e.id")->fetchAll();
+        } catch (PDOException $e2) { $rs = []; }
+    }
+    foreach ($rs as $r) $extra[(int)$r['id']] = $r;
+
+    $estagios = ['implantacao' => [], 'ativo' => [], 'em_risco' => [], 'inadimplente' => [], 'suspenso' => []];
+    $ltvSoma = 0.0; $ltvN = 0;
+    foreach ($saude as $s) {
+        $x = $extra[(int)$s['id']] ?? [];
+        // Implantação: os 4 passos que fazem o cliente ver valor nos primeiros 30 dias
+        $passos = [
+            'Site publicado' => pg_bool($x['publicado'] ?? false),
+            'Primeiro acesso ao painel' => pg_bool($x['entrou'] ?? false),
+            'Serviços ou produtos cadastrados' => (int)($x['servicos'] ?? 0) > 0,
+            'Primeiro resultado pelo site' => (int)($s['resultados'] ?? 0) > 0,
+        ];
+        $faltam = array_keys(array_filter($passos, fn($ok) => !$ok));
+        $idade = !empty($x['criado_em']) ? (int)floor((time() - strtotime($x['criado_em'])) / 86400) : 999;
+        $x['implantacao_aberta'] = $idade <= 30 && count($faltam) > 0 && $s['status'] !== 'suspenso';
+        $est = intel_ciclo_estagio($s, $x);
+        $pago = (float)($x['pago'] ?? 0);
+        if ($pago > 0) { $ltvSoma += $pago; $ltvN++; }
+        $estagios[$est][] = ['id' => (int)$s['id'], 'nome' => $s['nome'], 'mensal' => (float)$s['mensal'], 'risco' => $s['risco'],
+            'idade_dias' => $idade, 'pago' => round($pago, 2), 'pagamentos' => (int)($x['pagamentos'] ?? 0),
+            'faltam' => $faltam, 'motivos' => array_slice((array)$s['ruim'], 0, 2)];
+    }
+    try {
+        $c = $pdo->query("SELECT COUNT(*) c FROM empresas WHERE status = 'cancelado'")->fetch();
+        $cancelados = (int)($c['c'] ?? 0);
+    } catch (PDOException $e) { $cancelados = 0; }
+    $base = array_sum(array_map('count', $estagios));
+    return ['estagios' => $estagios, 'cancelados' => $cancelados,
+        'ltv_medio' => $ltvN ? round($ltvSoma / $ltvN, 2) : 0.0, 'ltv_total' => round($ltvSoma, 2), 'pagantes' => $ltvN,
+        'taxa_cancelamento' => ($base + $cancelados) ? round(100 * $cancelados / ($base + $cancelados), 1) : 0.0];
+}
