@@ -187,7 +187,8 @@ function jv_fechar($prospectId) {
 // ---------- simulador de preço ----------
 function jv_simular_preco($preco, $descontoPct = 0, $meses = 12) {
     $preco = max(0, round((float)$preco, 2)); $desc = max(0, min(90, (float)$descontoPct)); $meses = max(1, min(60, (int)$meses));
-    $minimo = (float)str_replace(',', '.', (string)get_config('jarvis_preco_minimo', '0'));
+    require_once __DIR__ . '/comercial_pisos.php';
+    $minimo = comercial_pisos()['mensal'];
     $final = round($preco * (1 - $desc / 100), 2);
     $ativos = (int)(jv_um("SELECT COUNT(*) AS n FROM empresas WHERE status = 'ativo'")['n'] ?? 0);
     return ['preco' => $preco, 'desconto' => $desc, 'final' => $final, 'meses' => $meses, 'total' => round($final * $meses, 2),

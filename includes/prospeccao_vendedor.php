@@ -51,8 +51,13 @@ function prosp_tom_do_lead($p) {
     return $tom;
 }
 
+// Oferta geral em texto. Se anunciar valor abaixo dos pisos comerciais (fase C), não é usada em nenhuma mensagem.
 function prosp_oferta_txt() {
-    return trim(get_config('prosp_oferta', '')) ?: trim(get_config('mkt_preco', ''));
+    require_once __DIR__ . '/comercial_pisos.php';
+    foreach ([trim(get_config('prosp_oferta', '')), trim(get_config('mkt_preco', ''))] as $t) {
+        if ($t !== '' && !comercial_texto_viola_pisos($t)) return $t;
+    }
+    return '';
 }
 
 // Prompt da vendedora (usado na leitura de cada resposta do lead)
@@ -115,6 +120,12 @@ function prosp_ia_fechar($p, $email = '') {
     // Link de pagamento do Mercado Pago (Pix, cartão ou boleto) que ativa o site sozinho quando pago
     $valor = isset($p['preco_criacao']) && $p['preco_criacao'] !== null && $p['preco_criacao'] !== '' ? (float)$p['preco_criacao']
         : (float)str_replace(',', '.', get_config('prosp_oferta_valor', ''));
+    // Piso (fase C): cobrança de criação abaixo de R$ 1.000 só com exceção autorizada para este lead
+    require_once __DIR__ . '/comercial_pisos.php';
+    if ($valor > 0 && !comercial_validar_preco('criacao', $valor, (int)$p['id'])['ok']) {
+        prosp_alertar("⚠ {$p['nome']}: não gerei a cobrança de " . com_dinheiro($valor) . ' porque está abaixo do piso de criação. Defina o preço do lead ou autorize uma exceção.');
+        $valor = 0;
+    }
     if ($valor > 0) {
         require_once __DIR__ . '/mp_assinaturas.php';
         $mp = mp_cobranca_nova((int)$r['empresa_id'], $valor);

@@ -65,8 +65,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao'])) {
             set_config('prosp_alerta_respostas', ($_POST['alertas'] ?? '1') === '1' ? '1' : '0');
             set_config('prosp_optout_responder', ($_POST['optout_resp'] ?? '1') === '1' ? '1' : '0');
             if (isset($_POST['inclui'])) set_config('prosp_inclui', mb_substr(trim(strip_tags((string)$_POST['inclui'])), 0, 200));
-            if (isset($_POST['oferta'])) set_config('prosp_oferta', mb_substr(trim((string)$_POST['oferta']), 0, 160));
-            if (isset($_POST['oferta_valor'])) { $v = (float)str_replace(',', '.', preg_replace('/[^\d,.]/', '', (string)$_POST['oferta_valor'])); set_config('prosp_oferta_valor', $v > 0 ? number_format($v, 2, '.', '') : ''); }
+            // Oferta geral e 1ª cobrança respeitam os pisos (fase C): o texto não pode anunciar valor abaixo
+            require_once __DIR__ . '/../includes/comercial_pisos.php';
+            if (isset($_POST['oferta'])) {
+                $oferta = mb_substr(trim((string)$_POST['oferta']), 0, 160);
+                if ($probs = comercial_texto_viola_pisos($oferta)) responder_json(['ok' => false, 'erro' => 'A oferta fica abaixo dos pisos: ' . implode('; ', $probs) . '. Ajuste o texto (exceções são por lead, no preço de cada conversa).']);
+                set_config('prosp_oferta', $oferta);
+            }
+            if (isset($_POST['oferta_valor'])) {
+                $v = comercial_num(preg_replace('/[^\d,.]/', '', (string)$_POST['oferta_valor'])) ?? 0;
+                if ($v > 0 && $v + 0.001 < comercial_pisos()['criacao']) responder_json(['ok' => false, 'erro' => 'A 1ª cobrança (criação do site) não pode ser menor que R$ ' . number_format(comercial_pisos()['criacao'], 2, ',', '.') . '.']);
+                set_config('prosp_oferta_valor', $v > 0 ? number_format($v, 2, '.', '') : '');
+            }
             if (isset($_POST['pagamento'])) set_config('prosp_pagamento', mb_substr(trim((string)$_POST['pagamento']), 0, 200));
             if (isset($_POST['ia_max'])) set_config('prosp_ia_max', (string)max(2, min(30, (int)$_POST['ia_max'])));
             responder_json(['ok' => true, 'piloto' => prosp_piloto_status()]);
@@ -124,6 +134,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao'])) {
             $cri = $num('criacao'); $men = $num('mensal');
             if ($cri === false || $men === false) responder_json(['ok' => false, 'erro' => 'Valor inválido (de 0 a 100.000).']);
             $obs = mb_substr(trim(strip_tags((string)($_POST['obs'] ?? ''))), 0, 160);
+            // Pisos comerciais (fase C): abaixo de R$ 1.000 de criação ou R$ 100/mês só com exceção registrada (motivo obrigatório)
+            require_once __DIR__ . '/../includes/comercial_pisos.php';
+            $anterior = $lead($id);
+            foreach (['criacao' => $cri, 'mensal' => $men] as $tipoP => $valP) {
+                if ($valP === null) continue;
+                $chk = comercial_validar_preco($tipoP, $valP, $id);
+                if ($chk['ok']) continue;
+                if (($_POST['excecao'] ?? '0') !== '1') responder_json(['ok' => false, 'abaixo_piso' => true, 'erro' => $chk['erro'] . ' Para vender abaixo, marque "Autorizar exceção" e escreva o motivo.']);
+                $ex = comercial_autorizar_excecao($tipoP, $valP, $id, (string)($_POST['excecao_motivo'] ?? ''), $anterior['preco_' . $tipoP] ?? null);
+                if (!$ex['ok']) responder_json(['ok' => false, 'abaixo_piso' => true, 'erro' => $ex['erro']]);
+            }
             try {
                 $pdo->prepare("UPDATE prospects SET preco_criacao=?, preco_mensal=?, preco_obs=?, preco_definido_em=CASE WHEN ?::numeric IS NULL AND ?::numeric IS NULL THEN NULL ELSE NOW() END WHERE id=?")
                     ->execute([$cri, $men, $obs !== '' ? $obs : null, $cri, $men, $id]);
@@ -192,6 +213,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao'])) {
             require_once __DIR__ . '/../includes/prospeccao_cliente.php';
             session_write_close();
             @set_time_limit(120);
+            // Piso (fase C): cliente NOVO não entra num plano abaixo de R$ 100/mês sem exceção autorizada para este lead
+            if ((int)($_POST['plano_id'] ?? 0)) {
+                require_once __DIR__ . '/../includes/comercial_pisos.php';
+                $pv0 = $pdo->prepare("SELECT valor, ciclo FROM planos WHERE id=?"); $pv0->execute([(int)$_POST['plano_id']]); $pl0 = $pv0->fetch();
+                if ($pl0 && (float)$pl0['valor'] > 0) {
+                    $chk0 = comercial_validar_preco('mensal', comercial_mensal_do_plano($pl0['valor'], $pl0['ciclo'] ?? 'mensal'), $id);
+                    if (!$chk0['ok']) responder_json(['ok' => false, 'erro' => 'Plano abaixo do piso para cliente novo. ' . $chk0['erro']]);
+                }
+            }
             $rv = prosp_virar_cliente($id, ['email' => (string)($_POST['email'] ?? ''), 'plano_id' => (int)($_POST['plano_id'] ?? 0), 'publicar' => ($_POST['publicar'] ?? '1') === '1']);
             // Link de pagamento do Mercado Pago (plano escolhido ou a oferta de entrada)
             if (!empty($rv['ok']) && empty($rv['ja_existia'])) {
@@ -199,6 +229,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao'])) {
                 $valor = 0.0;
                 if ((int)($_POST['plano_id'] ?? 0)) { $pv = $pdo->prepare("SELECT valor FROM planos WHERE id=?"); $pv->execute([(int)$_POST['plano_id']]); $valor = (float)$pv->fetchColumn(); }
                 if ($valor <= 0) $valor = (float)str_replace(',', '.', get_config('prosp_oferta_valor', ''));
+                // Piso (fase C): plano abaixo de R$ 100/mês ou 1ª cobrança abaixo de R$ 1.000 não gera cobrança sem exceção do lead
+                require_once __DIR__ . '/../includes/comercial_pisos.php';
+                $tipoCob = (int)($_POST['plano_id'] ?? 0) ? 'mensal' : 'criacao';
+                $chkCob = $valor > 0 ? comercial_validar_preco($tipoCob, $valor, $id) : ['ok' => true];
+                if (!$chkCob['ok']) { $rv['pagamento_erro'] = 'Cobrança não gerada: ' . $chkCob['erro']; $valor = 0; }
                 if ($valor > 0 && mp_plat_token() !== '') { $mp = mp_cobranca_nova((int)$rv['empresa_id'], $valor, (int)($_POST['plano_id'] ?? 0) ?: null); if (!empty($mp['ok'])) $rv['pagamento'] = $mp['link']; else $rv['pagamento_erro'] = $mp['erro'] ?? ''; }
             }
             responder_json($rv);
@@ -724,9 +759,14 @@ $webhookUrl = $aWa['tipo'] !== 'ponte' ? prosp_url_base() . '/api/whatsapp_receb
                         <summary>💰 Preço deste lead <span class="muted" id="cvPrecoTxt"></span></summary>
                         <p class="dica">Só você define. A IA usa exatamente este valor e nunca dá desconto. Vazio = sem preço (a IA não fala de valor).</p>
                         <div class="form-row">
-                            <div><label for="cvPrecoCri">Criação (R$)</label><input id="cvPrecoCri" inputmode="decimal" maxlength="12" placeholder="500,00"></div>
-                            <div><label for="cvPrecoMen">Mensal (R$)</label><input id="cvPrecoMen" inputmode="decimal" maxlength="12" placeholder="99,90"></div>
+                            <div><label for="cvPrecoCri">Criação (R$)</label><input id="cvPrecoCri" inputmode="decimal" maxlength="12" placeholder="1.000,00"></div>
+                            <div><label for="cvPrecoMen">Mensal (R$)</label><input id="cvPrecoMen" inputmode="decimal" maxlength="12" placeholder="100,00"></div>
                             <div><label for="cvPrecoObs">Observação <small class="muted">(opcional)</small></label><input id="cvPrecoObs" maxlength="160" placeholder="Ex.: sem fidelidade"></div>
+                        </div>
+                        <p class="dica">Pisos: criação a partir de R$ 1.000 e mensalidade a partir de R$ 100. Abaixo disso, só com exceção autorizada por você (fica registrada com o motivo e vale 30 dias para este lead).</p>
+                        <div class="form-row" id="cvExcecaoBox" hidden>
+                            <div><label><input type="checkbox" id="cvExcecao" value="1"> Autorizar exceção ao piso para este lead</label></div>
+                            <div><label for="cvExcecaoMotivo">Motivo da exceção</label><input id="cvExcecaoMotivo" maxlength="300" placeholder="Ex.: parceria, indicação de cliente antigo"></div>
                         </div>
                         <div class="sprint-acoes"><button type="button" class="btn btn-sm" onclick="PR.cvPreco(this, false)">Salvar preço</button>
                             <?php if ($canalPlat): ?><button type="button" class="btn btn-sm btn-wa" id="cvPrecoResp" onclick="PR.cvPreco(this, true)" hidden>Salvar e responder o preço</button><?php endif; ?></div>
@@ -1337,9 +1377,11 @@ const PR = (() => {
     async function cvPreco(btn, responder) {
         if (!cv) return;
         btn.disabled = true;
-        const r = await api({ acao: 'preco_salvar', id: cv.id, criacao: $('cvPrecoCri').value, mensal: $('cvPrecoMen').value, obs: $('cvPrecoObs').value, responder: responder ? '1' : '0' });
+        const r = await api({ acao: 'preco_salvar', id: cv.id, criacao: $('cvPrecoCri').value, mensal: $('cvPrecoMen').value, obs: $('cvPrecoObs').value, responder: responder ? '1' : '0',
+            excecao: $('cvExcecao').checked ? '1' : '0', excecao_motivo: $('cvExcecaoMotivo').value });
         btn.disabled = false;
-        if (!r.ok) { toast(r.erro, 'erro'); return; }
+        if (!r.ok) { if (r.abaixo_piso) $('cvExcecaoBox').hidden = false; toast(r.erro, 'erro'); return; }
+        $('cvExcecao').checked = false; $('cvExcecaoMotivo').value = ''; $('cvExcecaoBox').hidden = true;
         $('cvPrecoTxt').textContent = r.preco ? '· definido' : '· não definido';
         toast(r.enviou ? 'Preço salvo e resposta enviada.' : (r.preco ? 'Preço salvo: ' + r.preco : 'Preço apagado: a IA não fala de valor com este lead.'), 'sucesso');
         if (r.enviou) setTimeout(() => abrirConversa(cv.id, document.querySelector('.conv-item[data-id="' + cv.id + '"]')), 800);

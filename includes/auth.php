@@ -68,6 +68,13 @@ function gds_cabecalhos_painel() {
     header('Cache-Control: no-store, private');
 }
 
+// Janela de tolerância quando o banco falha: 10 minutos desde a última validação bem-sucedida.
+const GDS_SESSAO_TOLERANCIA_SEG = 600;
+function gds_sessao_tolerancia_ok($validadaEm, $agora) {
+    $validadaEm = (int)$validadaEm;
+    return $validadaEm > 0 && $agora >= $validadaEm && ($agora - $validadaEm) <= GDS_SESSAO_TOLERANCIA_SEG;
+}
+
 // A sessão aberta continua valendo só enquanto o usuário existir, estiver ativo e com o mesmo papel/empresa.
 // (Antes: suspender a empresa ou desativar o usuário só barrava o PRÓXIMO login.) Uma consulta por tela, pela chave primária.
 function gds_sessao_ainda_valida() {
@@ -76,11 +83,21 @@ function gds_sessao_ainda_valida() {
         $st = $pdo->prepare("SELECT u.ativo, u.role, u.empresa_id, e.status AS empresa_status FROM usuarios u LEFT JOIN empresas e ON e.id = u.empresa_id WHERE u.id = ?");
         $st->execute([(int)$_SESSION['usuario_id']]);
         $u = $st->fetch();
-    } catch (PDOException $e) { return; } // banco instável: não derruba quem está trabalhando
+    } catch (PDOException $e) {
+        // Banco instável: quem foi validado há pouco continua trabalhando (janela curta e documentada);
+        // passado esse tempo sem conseguir conferir, a sessão não vale até o banco voltar (falha segura).
+        if (gds_sessao_tolerancia_ok($_SESSION['gds_validada_em'] ?? 0, time())) return;
+        error_log('GDS sessão: banco indisponível e validação vencida; acesso suspenso até o banco voltar');
+        if (eh_requisicao_ajax()) responder_json(['ok' => false, 'erro' => 'Sistema temporariamente indisponível. Tente de novo em instantes.'], 503);
+        http_response_code(503);
+        header('Retry-After: 60');
+        echo 'Sistema temporariamente indisponível. Tente de novo em instantes.';
+        exit;
+    }
     $valida = $u && pg_bool($u['ativo']) && $u['role'] === ($_SESSION['role'] ?? null)
         && (int)$u['empresa_id'] === (int)($_SESSION['empresa_id'] ?? 0)
         && ($u['role'] === 'admin' || !in_array($u['empresa_status'], ['suspenso', 'cancelado'], true));
-    if ($valida) return;
+    if ($valida) { $_SESSION['gds_validada_em'] = time(); return; }
     $uid = (int)$_SESSION['usuario_id'];
     $_SESSION = [];
     // o "manter conectado" cai junto: deste aparelho e, se o usuário saiu ou foi desativado, de todos
