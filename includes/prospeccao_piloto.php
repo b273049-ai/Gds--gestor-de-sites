@@ -34,10 +34,12 @@ function prosp_piloto_perfis() {
             'desc' => 'Dias úteis em horário comercial, 8 a 15 min entre mensagens, aquecimento de 4 semanas e até 40 por dia. É o que mais se aproxima das boas práticas.'],
         'equilibrado' => ['nome' => '⚖ Equilibrado', 'horario' => 'estendido', 'dias' => [1, 2, 3, 4, 5, 6], 'ritmo' => 'normal', 'max' => 70, 'rampa' => [1 => 15, 2 => 30, 3 => 50], 'freio_recusa' => true,
             'desc' => 'Segunda a sábado das 8h às 19h, 4 a 10 min entre mensagens e até 70 por dia depois do aquecimento.'],
-        'agressivo' => ['nome' => '🔥 Agressivo — 24 horas (risco por minha conta)', 'horario' => '24h', 'dias' => [1, 2, 3, 4, 5, 6, 7], 'ritmo' => 'maximo', 'max' => 300, 'rampa' => [1 => 40, 2 => 100], 'freio_recusa' => false,
-            'desc' => 'Todos os dias, 24 horas, 1 a 2 min entre mensagens e até 300 por dia (40 na 1ª semana, 100 na 2ª). Não pausa por recusas; se os envios falharem seguidos, espera 30 min e tenta de novo. Mensagem de madrugada gera mais bloqueios e denúncias — é o perfil com mais chance de perder o número.'],
-        'cerebro' => ['nome' => '🧠 Cérebro — caçada diária', 'horario' => 'dia', 'dias' => [1, 2, 3, 4, 5, 6, 7], 'ritmo' => 'cerebro', 'max' => 300, 'rampa' => [], 'freio_recusa' => true,
-            'desc' => 'Ligado pela caçada automática das 5h: até 300 mensagens por dia das 7h às 21h, primeiro para os segmentos e cidades que mais respondem. O intervalo entre envios é calculado para chegar à meta, encurta com o número saudável e alonga com sinal de risco. Pausa sozinho se muita gente pedir para parar.'],
+        // Missão 2026-12: o Agressivo não roda mais 24 h nem desliga o freio de recusas (mensagem de madrugada é o que
+        // mais gera denúncia). Ele continua sendo o mais rápido, sempre dentro da janela comercial e da rampa global.
+        'agressivo' => ['nome' => '🔥 Agressivo (mais risco)', 'horario' => 'dia', 'dias' => [1, 2, 3, 4, 5, 6, 7], 'ritmo' => 'rapido', 'max' => 200, 'rampa' => [1 => 40, 2 => 100], 'freio_recusa' => true,
+            'desc' => 'Todos os dias das 8h às 20h, 2 a 5 min entre mensagens, sempre limitado pela rampa de aquecimento (30 → 60 → 120 → 200 por dia, só sobe com o número saudável). Pausa sozinho se muita gente pedir para parar. É o perfil com mais chance de perder o número.'],
+        'cerebro' => ['nome' => '🧠 Cérebro — caçada diária', 'horario' => 'dia', 'dias' => [1, 2, 3, 4, 5, 6, 7], 'ritmo' => 'cerebro', 'max' => 200, 'rampa' => [], 'freio_recusa' => true,
+            'desc' => 'Ligado pela caçada automática das 5h: das 8h às 20h, até o teto da rampa de aquecimento (30 → 60 → 120 → 200 por dia), primeiro para os segmentos e cidades que mais respondem. O intervalo entre envios é calculado para chegar à meta, encurta com o número saudável e alonga com sinal de risco. Pausa sozinho se muita gente pedir para parar.'],
         'personalizado' => ['nome' => '✋ Personalizado', 'desc' => 'Você escolhe cada botão abaixo (horário, dias, ritmo, máximo e freios).'],
     ];
 }
@@ -63,6 +65,7 @@ function prosp_piloto_cfg() {
         'ouvir' => get_config('prosp_ouvir', '1') === '1',
         'pausa' => get_config('prosp_auto_pausa', ''),
     ];
+    if ($c['horario'] === '24h') $c['horario'] = 'dia'; // opção antiga: virou a janela comercial inteira
     if ($efetivo === 'personalizado') {
         // Aquecimento escolhido semana a semana (ex.: "10,18,28,40"); depois da 4ª semana vale o máximo
         $r = array_values(array_filter(array_map('intval', explode(',', get_config('prosp_auto_rampa', ''))), fn($n) => $n > 0));
@@ -77,10 +80,134 @@ function prosp_piloto_cfg() {
 function prosp_piloto_horarios() {
     return ['comercial' => ['nome' => 'Comercial (9h–12h e 14h–18h)', 'faixas' => [[9, 0, 12, 0], [14, 0, 18, 0]]],
             'estendido' => ['nome' => 'Estendido (8h–12h e 13h–19h)', 'faixas' => [[8, 0, 12, 0], [13, 0, 19, 0]]],
-            'dia' => ['nome' => 'Dia todo (7h–21h)', 'faixas' => [[7, 0, 21, 0]]],
+            'dia' => ['nome' => 'Janela comercial inteira (8h–20h)', 'faixas' => [[8, 0, 20, 0]]],
             'manha' => ['nome' => 'Só de manhã (9h–12h)', 'faixas' => [[9, 0, 12, 0]]],
-            'tarde' => ['nome' => 'Só à tarde (14h–18h)', 'faixas' => [[14, 0, 18, 0]]],
-            '24h' => ['nome' => '24 horas (inclusive de madrugada)', 'faixas' => [[0, 0, 24, 0]]]];
+            'tarde' => ['nome' => 'Só à tarde (14h–18h)', 'faixas' => [[14, 0, 18, 0]]]];
+}
+
+// ---------- Janela comercial global (vale para TODO envio automático de prospecção) ----------
+// Começa em 8h–20h (prosp_janela_ini / prosp_janela_fim). Nenhum perfil passa por cima dela.
+function prosp_janela_global() {
+    $ini = max(6, min(12, (int)get_config('prosp_janela_ini', '8')));
+    $fim = max($ini + 4, min(22, (int)get_config('prosp_janela_fim', '20')));
+    return [$ini, $fim];
+}
+
+function prosp_janela_aberta($agora = null) {
+    $agora = $agora ?: time();
+    [$ini, $fim] = prosp_janela_global();
+    $h = (int)date('G', $agora);
+    return $h >= $ini && $h < $fim;
+}
+
+// Quando a janela abre de novo (hoje, se ainda não abriu; senão amanhã)
+function prosp_janela_proxima_abertura($agora = null) {
+    $agora = $agora ?: time();
+    [$ini] = prosp_janela_global();
+    $hoje = strtotime(date('Y-m-d', $agora) . sprintf(' %02d:00:00', $ini));
+    return $agora < $hoje ? $hoje : strtotime('+1 day', $hoje);
+}
+
+// ---------- Rampa global de aquecimento: 30 → 60 → 120 → 200 por dia ----------
+// Só sobe com o número estável (respostas boas, sem falha de envio, sem queda do conector) e depois de pelo menos
+// 3 dias no degrau; desce um degrau com sinal de risco. É um TETO: o perfil e o "só hoje" nunca passam dele.
+const PROSP_RAMPA = [30, 60, 120, 200];
+const PROSP_RAMPA_DIAS_MIN = 3;
+
+// Decisão pura (testável): $ind = ['nivel','quedas_24h','falhas_24h','enviados_24h']
+function prosp_rampa_decidir($estagio, $diasNoEstagio, array $ind) {
+    $estagio = max(0, min(count(PROSP_RAMPA) - 1, (int)$estagio));
+    $nivel = (string)($ind['nivel'] ?? 'pouco');
+    $quedas = (int)($ind['quedas_24h'] ?? 0);
+    $falhas = (int)($ind['falhas_24h'] ?? 0);
+    $env = (int)($ind['enviados_24h'] ?? 0);
+    $taxaFalha = $env > 0 ? $falhas / max(1, $env + $falhas) : ($falhas > 0 ? 1 : 0);
+    if ($nivel === 'ruim' || $quedas >= 6 || ($falhas >= 3 && $taxaFalha >= 0.1)) {
+        return ['estagio' => max(0, $estagio - 1), 'acao' => $estagio > 0 ? 'desceu' : 'manteve',
+                'motivo' => $nivel === 'ruim' ? 'muita gente pedindo para parar ou recusando' : ($quedas >= 6 ? "o conector caiu $quedas vezes em 24 h" : "$falhas envios falharam em 24 h")];
+    }
+    if ($estagio >= count(PROSP_RAMPA) - 1) return ['estagio' => $estagio, 'acao' => 'manteve', 'motivo' => 'já está no teto da rampa'];
+    if ($diasNoEstagio < PROSP_RAMPA_DIAS_MIN) return ['estagio' => $estagio, 'acao' => 'manteve', 'motivo' => 'menos de ' . PROSP_RAMPA_DIAS_MIN . ' dias neste degrau'];
+    if ($nivel !== 'bom') return ['estagio' => $estagio, 'acao' => 'manteve', 'motivo' => $nivel === 'pouco' ? 'poucos envios para avaliar' : 'indicadores em atenção'];
+    if ($quedas >= 3 || $falhas > 0) return ['estagio' => $estagio, 'acao' => 'manteve', 'motivo' => 'conexão instável nas últimas 24 h'];
+    return ['estagio' => $estagio + 1, 'acao' => 'subiu', 'motivo' => 'número saudável e conexão estável'];
+}
+
+function prosp_rampa_estado() {
+    $e = max(0, min(count(PROSP_RAMPA) - 1, (int)get_config('prosp_rampa_estagio', '0')));
+    $em = (int)get_config('prosp_rampa_em', '0');
+    return ['estagio' => $e, 'teto' => PROSP_RAMPA[$e], 'desde' => $em, 'motivo' => get_config('prosp_rampa_motivo', '')];
+}
+
+// Indicadores das últimas 24 h para a rampa
+function prosp_rampa_indicadores() {
+    global $pdo;
+    $s = prosp_piloto_saude();
+    $quedas = 0;
+    if (function_exists('wa_ponte_saude')) { try { $quedas = (int)(wa_ponte_saude()['quedas_24h'] ?? 0); } catch (Throwable $e) { $quedas = 0; } }
+    $r = $pdo->query("SELECT COUNT(*) FILTER (WHERE status='enviado') env, COUNT(*) FILTER (WHERE status='erro') err FROM whatsapp_mensagens
+        WHERE ref_tipo='prospect' AND evento='prosp_cadencia' AND criado_em > NOW() - INTERVAL '1 day'")->fetch();
+    return ['nivel' => $s['nivel'], 'quedas_24h' => $quedas, 'falhas_24h' => (int)$r['err'], 'enviados_24h' => (int)$r['env']];
+}
+
+// Roda no máximo uma vez por dia (dentro da rotina do piloto)
+function prosp_rampa_avaliar($forcar = false) {
+    $est = prosp_rampa_estado();
+    if (!$est['desde']) { set_config('prosp_rampa_em', (string)time()); return $est; }
+    if (!$forcar && time() - (int)get_config('prosp_rampa_avaliada_em', '0') < 86400) return $est;
+    set_config('prosp_rampa_avaliada_em', (string)time());
+    $ind = prosp_rampa_indicadores();
+    $d = prosp_rampa_decidir($est['estagio'], intdiv(max(0, time() - $est['desde']), 86400), $ind);
+    set_config('prosp_rampa_motivo', mb_substr($d['motivo'], 0, 200));
+    if ($d['estagio'] !== $est['estagio']) {
+        set_config('prosp_rampa_estagio', (string)$d['estagio']);
+        set_config('prosp_rampa_em', (string)time());
+        if (function_exists('cerebro_mudanca')) { try { cerebro_mudanca('prosp_rampa', 'Teto diário da prospecção: ' . $d['motivo'], (string)PROSP_RAMPA[$est['estagio']], (string)PROSP_RAMPA[$d['estagio']], 'aplicada', 'sistema'); } catch (Throwable $e) { /* registro opcional */ } }
+        prosp_alertar(($d['acao'] === 'subiu' ? '📈' : '📉') . ' Prospecção: o teto diário ' . ($d['acao'] === 'subiu' ? 'subiu' : 'desceu') . ' para ' . PROSP_RAMPA[$d['estagio']] . ' mensagens (' . $d['motivo'] . ').');
+    }
+    return prosp_rampa_estado();
+}
+
+// ---------- Higiene da fila: nada de mensagem automática atrasada ou fora da janela ----------
+// Cadência parada há mais de 2 h e resposta da IA parada há mais de 12 h não saem mais (chegariam fora de
+// contexto); fora da janela, as automáticas pendentes são reagendadas para a próxima abertura.
+// Mensagem que você mandou (prosp_humano) e o "combinado" de quem pediu para parar não são tocadas.
+const PROSP_VALIDADE_CADENCIA_MIN = 120;
+const PROSP_VALIDADE_IA_MIN = 720;
+
+function prosp_fila_higiene($agora = null) {
+    global $pdo;
+    $agora = $agora ?: time();
+    $res = ['expiradas' => 0, 'reagendadas' => 0];
+    try {
+        $st = $pdo->prepare("UPDATE whatsapp_mensagens SET status='expirado', ponte_em=NULL, erro=?
+            WHERE ref_tipo='prospect' AND status='pendente' AND ((evento='prosp_cadencia' AND criado_em < ?::timestamp - make_interval(mins => ?))
+               OR (evento='prosp_ia' AND criado_em < ?::timestamp - make_interval(mins => ?))) RETURNING id");
+        $quando = date('Y-m-d H:i:s', $agora);
+        $st->execute(['Ficou atrasada na fila; não foi enviada para não chegar fora de hora', $quando, PROSP_VALIDADE_CADENCIA_MIN, $quando, PROSP_VALIDADE_IA_MIN]);
+        $ids = array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
+        if ($ids) $pdo->exec("UPDATE prospects SET envio_msg_id=NULL WHERE envio_msg_id IN (" . implode(',', $ids) . ")");
+        $res['expiradas'] = count($ids);
+        if (!prosp_janela_aberta($agora)) {
+            $abre = date('Y-m-d H:i:s', prosp_janela_proxima_abertura($agora) + random_int(0, 900));
+            $st = $pdo->prepare("UPDATE whatsapp_mensagens SET enviar_apos=? WHERE ref_tipo='prospect' AND status='pendente' AND evento IN ('prosp_cadencia','prosp_ia')
+                AND (enviar_apos IS NULL OR enviar_apos < ?::timestamp - INTERVAL '15 minutes')");
+            $st->execute([$abre, $abre]);
+            $res['reagendadas'] = $st->rowCount();
+        }
+    } catch (PDOException $e) { error_log('GDS higiene da fila da prospecção: ' . $e->getMessage()); }
+    return $res;
+}
+
+// ---------- Você assumiu a conversa: a automação fica quieta ----------
+// Se você respondeu o lead (pelo painel ou direto no celular) nas últimas N horas, a IA não responde nem fecha sozinha.
+const PROSP_PAUSA_MANUAL_HORAS = 24;
+
+function prosp_humano_assumiu($id, $horas = PROSP_PAUSA_MANUAL_HORAS) {
+    global $pdo;
+    $st = $pdo->prepare("SELECT 1 FROM prospect_conversa WHERE prospect_id=? AND direcao='out' AND autor IN ('humano','celular') AND criado_em > NOW() - make_interval(hours => ?) LIMIT 1");
+    $st->execute([(int)$id, max(1, (int)$horas)]);
+    return (bool)$st->fetchColumn();
 }
 
 function prosp_piloto_ritmos() {
@@ -94,9 +221,11 @@ function prosp_piloto_ritmos() {
 // Horas por dia em que o piloto pode mandar (para o limite por hora acompanhar o horário escolhido)
 function prosp_piloto_horas_janela($c) {
     if ($c['horario'] === 'sempre') return 24;
+    [$ini, $fim] = prosp_janela_global();
+    $janela = $fim - $ini;
     $min = 0;
     foreach (prosp_piloto_horarios()[$c['horario']]['faixas'] ?? [] as [$h1, $m1, $h2, $m2]) $min += ($h2 * 60 + $m2) - ($h1 * 60 + $m1);
-    return max(1, $min / 60);
+    return max(1, min($janela, $min / 60));
 }
 
 // Limite de hoje com o aquecimento do perfil (ex.: Seguro: 10/dia na 1ª semana, 18, 28, 40; depois o máximo)
@@ -104,10 +233,11 @@ function prosp_piloto_limite_hoje($c = null) {
     $c = $c ?: prosp_piloto_cfg();
     // Personalizado: "só hoje, N mensagens" vale até a meia-noite
     $hoje = explode(':', get_config('prosp_auto_hoje', ''));
-    if ($c['perfil'] === 'personalizado' && count($hoje) === 2 && $hoje[0] === date('Y-m-d')) return max(0, min(300, (int)$hoje[1]));
-    if ($c['aquecido'] || !$c['inicio']) return $c['max_dia'];
+    $teto = prosp_rampa_estado()['teto'];
+    if ($c['perfil'] === 'personalizado' && count($hoje) === 2 && $hoje[0] === date('Y-m-d')) return max(0, min($teto, (int)$hoje[1]));
+    if ($c['aquecido'] || !$c['inicio']) return min($teto, $c['max_dia']);
     $semana = intdiv(max(0, time() - $c['inicio']), 7 * 86400) + 1;
-    return min($c['max_dia'], $c['rampa'][$semana] ?? $c['max_dia']);
+    return min($teto, $c['max_dia'], $c['rampa'][$semana] ?? $c['max_dia']);
 }
 
 // Modo automático: sobe ou desce de nível pela saúde do número (no máximo uma mudança por dia)
@@ -136,8 +266,8 @@ function prosp_piloto_na_janela($c = null, $agora = null) {
     $c = $c ?: prosp_piloto_cfg();
     $agora = $agora ?: time();
     if ($c['horario'] === 'sempre') return true; // só para testes (não aparece na tela)
+    if (!prosp_janela_aberta($agora)) return false; // janela comercial global: nenhum perfil passa por cima
     if (!in_array((int)date('N', $agora), $c['dias'], true)) return false;
-    if ($c['horario'] === '24h') return true;
     $min = (int)date('G', $agora) * 60 + (int)date('i', $agora);
     foreach (prosp_piloto_horarios()[$c['horario']]['faixas'] ?? prosp_piloto_horarios()['comercial']['faixas'] as [$h1, $m1, $h2, $m2]) {
         if ($min >= $h1 * 60 + $m1 && $min < $h2 * 60 + $m2) return true;
@@ -354,7 +484,9 @@ function prosp_piloto_proximo() {
 function prosp_piloto_rotina() {
     global $pdo;
     prosp_piloto_ajustar_auto();
+    prosp_fila_higiene();
     $c = prosp_piloto_cfg();
+    if ($c['ligado']) prosp_rampa_avaliar();
     if (!$c['ligado'] || $c['pausa'] !== '') return ['piloto' => $c['pausa'] ? 'pausado' : 'desligado'];
     if (!prosp_piloto_na_janela($c)) return ['piloto' => 'fora do horário'];
     if (time() < (int)get_config('prosp_auto_proximo', '0')) return ['piloto' => 'aguardando intervalo'];
@@ -395,7 +527,8 @@ function prosp_piloto_status() {
     $perfis = prosp_piloto_perfis();
     $perfilTxt = $perfis[$c['perfil']]['nome'] . ($c['perfil'] === 'auto' ? ' — agora no ' . $perfis[$c['efetivo']]['nome'] : '');
     return ['perfil' => $c['perfil'], 'perfil_txt' => $perfilTxt, 'ligado' => $c['ligado'], 'pausa' => $c['pausa'], 'situacao' => $situacao, 'hoje' => $n['hoje'], 'limite' => prosp_piloto_limite_hoje($c),
-            'semana' => prosp_piloto_semana($c), 'aquecido' => $c['aquecido'], 'canal' => (bool)$canal, 'saude' => prosp_piloto_saude()];
+            'semana' => prosp_piloto_semana($c), 'aquecido' => $c['aquecido'], 'canal' => (bool)$canal, 'saude' => prosp_piloto_saude(),
+            'rampa' => prosp_rampa_estado(), 'janela' => prosp_janela_global()];
 }
 
 // ---------- Respostas que chegam ----------
@@ -470,8 +603,10 @@ function prosp_analisar_resposta($id, $opc = []) {
     if ($int === 'preco' && com_preco_lead($p) === null) { $semPreco = true; com_pedir_preco_ao_dono($p); }
     // Você já respondeu pelo celular depois da mensagem dele? A IA não responde por cima.
     $jaAtendido = prosp_ultima_eh_nossa($id);
+    // Você assumiu esta conversa nas últimas 24 h? A IA fica quieta (só lê e sugere).
+    $assumiu = prosp_humano_assumiu($id);
     // Mensagem de mais de 3 dias: resposta automática chegaria fora de hora; fica para você decidir (Cérebro → Fechar vendas)
-    if ($modo === 'auto' && !$jaCliente && !$jaAtendido && $atraso < 72 * 3600 && $int !== 'parar' && (int)$p['auto_respostas'] < $max && ($txt = com_resposta_roteiro($p, $int)) !== null) {
+    if ($modo === 'auto' && !$jaCliente && !$jaAtendido && !$assumiu && $atraso < 72 * 3600 && $int !== 'parar' && (int)$p['auto_respostas'] < $max && ($txt = com_resposta_roteiro($p, $int)) !== null) {
         if ($atraso >= 1800) $txt = 'Desculpa a demora para responder! ' . $txt;
         $r = prosp_enviar_plataforma($p, $txt, 'prosp_ia', random_int(45, 150)); // resposta humana não sai em 1 segundo
         if ($r['ok']) { $respondeu = true; $pdo->prepare("UPDATE prospects SET auto_respostas=COALESCE(auto_respostas,0)+1 WHERE id=?")->execute([$id]); }

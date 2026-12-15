@@ -251,6 +251,10 @@ function wa_ponte_sincronizar($dados) {
     // 4) Mensagens para enviar (só pelos números conectados)
     $pdo->exec("UPDATE whatsapp_mensagens SET status='pendente', ponte_em=NULL WHERE status='enviando' AND ponte_em < NOW() - INTERVAL '3 minutes'");
     $mensagens = [];
+    // Prospecção: tira da fila o que ficou atrasado e segura o automático fora da janela comercial (8h–20h)
+    if ($abertas && is_file(__DIR__ . '/prospeccao_piloto.php')) {
+        try { require_once __DIR__ . '/prospeccao_piloto.php'; prosp_fila_higiene(); } catch (Throwable $e) { error_log('GDS higiene prospecção: ' . $e->getMessage()); }
+    }
     if ($abertas) {
         $st = $pdo->query("SELECT m.id, m.empresa_id, m.telefone, m.texto, m.canal FROM whatsapp_mensagens m
             WHERE m.status='pendente' AND m.tentativas < 3 AND m.criado_em > NOW() - INTERVAL '1 day' AND (m.enviar_apos IS NULL OR m.enviar_apos <= NOW()) ORDER BY m.id LIMIT 40");

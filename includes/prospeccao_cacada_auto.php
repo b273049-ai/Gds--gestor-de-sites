@@ -3,7 +3,7 @@
 // CAÇADA AUTOMÁTICA DO CÉREBRO (pedido do dono, 2026-12-09)
 // Todo dia às 5h o Cérebro olha quem RESPONDEU de verdade (por segmento, cidade, estado e pela combinação
 // segmento × cidade), monta uma caçada de até N buscas no que mais responde (e uma parte explorando o que
-// ainda não foi testado) e liga o piloto no perfil "Cérebro": até 300 mensagens por dia das 7h às 21h,
+// ainda não foi testado) e liga o piloto no perfil "Cérebro": até o teto da rampa de aquecimento (30 → 60 → 120 → 200 por dia) das 8h às 20h,
 // com o freio de recusas ligado e o intervalo entre envios calculado pela meta e pela saúde do número.
 // Nada é inventado: sem histórico, ele explora; amostra pequena é suavizada pela média geral.
 // ============================================================
@@ -183,7 +183,7 @@ function pca_rotina($forcar = false) {
         if (get_config('prosp_auto', '0') !== '1' || get_config('prosp_auto_perfil', '') !== 'cerebro') { set_config('prosp_auto', '1'); set_config('prosp_auto_perfil', 'cerebro'); }
         if (!(int)get_config('prosp_auto_inicio', '0')) set_config('prosp_auto_inicio', (string)time());
         $pausa = get_config('prosp_auto_pausa', '');
-        $piloto = $pausa !== '' ? ' O piloto está PAUSADO pelo freio (' . $pausa . '): confira e religue em Prospecção.' : ' Piloto ligado: até 300 mensagens hoje, das 7h às 21h.';
+        $piloto = $pausa !== '' ? ' O piloto está PAUSADO pelo freio (' . $pausa . '): confira e religue em Prospecção.' : ' Piloto ligado: até ' . (function_exists('prosp_piloto_limite_hoje') ? prosp_piloto_limite_hoje() : 30) . ' mensagens hoje, das ' . (function_exists('prosp_janela_global') ? prosp_janela_global()[0] : 8) . 'h às ' . (function_exists('prosp_janela_global') ? prosp_janela_global()[1] : 20) . 'h.';
     }
     if (function_exists('prosp_alertar')) prosp_alertar($res['ok']
         ? "🧠 Caçada automática criada: {$res['total']} buscas ($quentes no que mais responde, " . ($res['total'] - $quentes) . " explorando)." . $piloto . ($txt ? "\n$txt" : '')
@@ -191,11 +191,12 @@ function pca_rotina($forcar = false) {
     return ['cacada_auto' => $res['ok'] ? $res['total'] . ' buscas criadas' : 'erro: ' . $res['erro']];
 }
 
-// Intervalo até a próxima mensagem no perfil "Cérebro": divide o tempo que falta até as 21h pelo que falta da
+// Intervalo até a próxima mensagem no perfil "Cérebro": divide o tempo que falta até o fim da janela comercial (20h) pelo que falta da
 // meta, encurta com o número saudável, alonga com sinal de risco. Sempre aleatório e entre 1 e 15 minutos.
 function pca_intervalo($limite, $enviadasHoje, $saudeNivel, $agora = null) {
     $agora = $agora ?: time();
-    $fim = strtotime(date('Y-m-d 21:00:00', $agora));
+    $fimH = function_exists('prosp_janela_global') ? prosp_janela_global()[1] : 20;
+    $fim = strtotime(date('Y-m-d', $agora) . sprintf(' %02d:00:00', $fimH));
     $falta = max(1, $limite - $enviadasHoje - 1);
     $base = max(60, ($fim - $agora)) / $falta;
     $base *= ['bom' => 0.9, 'pouco' => 1.0, 'atencao' => 1.6, 'ruim' => 2.5][$saudeNivel] ?? 1.0;
