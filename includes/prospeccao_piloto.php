@@ -317,6 +317,35 @@ function prosp_piloto_saude() {
     return $r;
 }
 
+// Retrato da fila e do conector para o painel: o que está esperando, o que saiu, o que falhou e por quê não sobe
+function prosp_painel_fila() {
+    global $pdo;
+    $r = ['pendentes' => 0, 'agendadas' => 0, 'enviadas_hoje' => 0, 'falhas_hoje' => 0, 'expiradas_hoje' => 0, 'respostas_hoje' => 0,
+          'optout_7d' => 0, 'recusas_7d' => 0, 'conector' => 'desconhecido', 'visto_ha' => null, 'quedas_24h' => 0];
+    try {
+        $q = $pdo->query("SELECT
+            COUNT(*) FILTER (WHERE status='pendente' AND (enviar_apos IS NULL OR enviar_apos <= NOW())) pendentes,
+            COUNT(*) FILTER (WHERE status='pendente' AND enviar_apos > NOW()) agendadas,
+            COUNT(*) FILTER (WHERE status='enviado' AND enviado_em >= CURRENT_DATE) enviadas_hoje,
+            COUNT(*) FILTER (WHERE status='erro' AND criado_em >= CURRENT_DATE) falhas_hoje,
+            COUNT(*) FILTER (WHERE status='expirado' AND criado_em >= CURRENT_DATE - INTERVAL '1 day') expiradas_hoje
+            FROM whatsapp_mensagens WHERE ref_tipo='prospect' AND criado_em > NOW() - INTERVAL '8 days'")->fetch();
+        foreach ($q as $k => $v) $r[$k] = (int)$v;
+        $q = $pdo->query("SELECT
+            (SELECT COUNT(*) FROM prospects WHERE ultima_resposta_em >= CURRENT_DATE) respostas_hoje,
+            (SELECT COUNT(*) FROM prospects WHERE optout_em > NOW() - INTERVAL '7 days') optout_7d,
+            (SELECT COUNT(*) FROM prospects WHERE ia_intencao='nao_quer' AND ultima_resposta_em > NOW() - INTERVAL '7 days') recusas_7d")->fetch();
+        foreach ($q as $k => $v) $r[$k] = (int)$v;
+    } catch (PDOException $e) { error_log('GDS painel da fila: ' . $e->getMessage()); }
+    $visto = (int)get_config('wa_ponte_visto', '0');
+    if ($visto) {
+        $r['visto_ha'] = max(0, time() - $visto);
+        $r['conector'] = $r['visto_ha'] < 75 ? 'online' : 'offline';
+    }
+    if (function_exists('wa_ponte_saude')) { try { $r['quedas_24h'] = (int)(wa_ponte_saude()['quedas_24h'] ?? 0); } catch (Throwable $e) {} }
+    return $r;
+}
+
 function prosp_piloto_pausar($motivo) {
     set_config('prosp_auto_pausa', mb_substr($motivo, 0, 240));
     prosp_alertar('⏸ Prospecção automática pausada: ' . $motivo . ' Veja em Admin → Prospecção → Piloto automático.');
