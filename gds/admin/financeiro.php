@@ -18,6 +18,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['conciliar'])) {
     flash($r['ok'] ? (isset($r['aviso']) ? 'aviso' : 'sucesso') : 'erro', $r['ok'] ? ($r['aviso'] ?? 'Registrado: ' . FIN_CATEGORIAS[$r['categoria']][0] . '.') : $r['erro']);
     header('Location: financeiro.php#conciliacao'); exit;
 }
+// Alíquota de imposto (só muda o cálculo do lucro; fica registrada no Cérebro com quem e quando)
+require_once __DIR__ . '/../includes/financeiro_rentabilidade.php';
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['aliquota'])) {
+    $r = fin_definir_aliquota((string)$_POST['aliquota'], $_SESSION['nome'] ?? 'admin');
+    flash($r['ok'] ? 'sucesso' : 'erro', $r['ok'] ? (!empty($r['igual']) ? 'A alíquota já era essa.' : 'Alíquota registrada. O lucro passa a descontar o imposto.') : $r['erro']);
+    header('Location: financeiro.php#lucro'); exit;
+}
 // Link de pagamento do Mercado Pago (Pix, cartão ou boleto): quando pagar, dá baixa sozinho
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['gerar_link'])) {
     require_once __DIR__ . '/../includes/mp_assinaturas.php';
@@ -133,6 +140,48 @@ $estados = fin_estados_resumo();
             <?php endforeach; ?>
             </tbody>
         </table></div>
+    </section>
+    <?php $lucro = fin_lucro_mes(); $canais = fin_rentabilidade_canais(12); $vends = fin_rentabilidade_vendedores(12);
+          $rs = fn($v) => $v === null ? '<span class="mini">dados insuficientes</span>' : 'R$ ' . number_format((float)$v, 2, ',', '.'); ?>
+    <section class="form-box largo" id="lucro" aria-labelledby="tituloLucro">
+        <h3 id="tituloLucro">Lucro e rentabilidade</h3>
+        <p class="dica">Só entra o que foi <strong>recebido</strong> (pago e sem estorno). Comissão conta no mês em que o cliente pagou. O lucro só aparece quando a alíquota e as despesas são conhecidas.</p>
+        <div class="tabela-wrap"><table>
+            <thead><tr><th>Este mês (<?= e($lucro['mes']) ?>)</th><th>Valor</th></tr></thead>
+            <tbody>
+                <tr><td>Recebido (<?= (int)$lucro['pagamentos'] ?> pagamento(s))</td><td><?= $rs($lucro['recebido']) ?></td></tr>
+                <tr><td>Imposto<?= $lucro['aliquota'] !== null ? ' (' . number_format($lucro['aliquota'], 2, ',', '.') . '%)' : '' ?></td><td><?= $rs($lucro['imposto']) ?></td></tr>
+                <tr><td>Comissões de vendedores</td><td><?= $rs($lucro['comissoes']) ?></td></tr>
+                <tr><td>Despesas</td><td><?= $rs($lucro['despesas']) ?></td></tr>
+                <tr><td><strong>Lucro conhecido</strong></td><td><strong><?= $rs($lucro['lucro']) ?></strong><?= $lucro['margem_pct'] !== null ? '<span class="mini">margem ' . number_format($lucro['margem_pct'], 1, ',', '.') . '%</span>' : '' ?></td></tr>
+            </tbody>
+        </table></div>
+        <?php if ($lucro['falta']): ?><p class="dica">Para calcular o lucro falta: <?= e(implode('; ', $lucro['falta'])) ?>.</p><?php endif; ?>
+        <form method="post" class="form-linha" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
+            <?= csrf_campo() ?>
+            <div><label for="aliquota">Alíquota de imposto sobre o recebido (%)</label>
+                <input id="aliquota" name="aliquota" inputmode="decimal" maxlength="6" style="max-width:120px" value="<?= $lucro['aliquota'] !== null ? e(number_format($lucro['aliquota'], 2, ',', '')) : '' ?>" placeholder="ex.: 6"></div>
+            <button class="btn btn-sm" type="submit">Salvar alíquota</button>
+        </form>
+        <p class="mini">Confira a alíquota com o seu contador (no Simples Nacional, a do seu anexo e faixa). Fica registrado no Cérebro quem mudou e quando.</p>
+
+        <h4 style="margin-top:20px">Por canal (últimos 12 meses)</h4>
+        <?php if (!$canais['suficiente']): ?><p class="dica">Dados insuficientes: menos de 3 pagamentos confirmados no período. Os números abaixo ainda não dizem qual canal rende mais.</p><?php endif; ?>
+        <div class="tabela-wrap"><table>
+            <thead><tr><th>Canal</th><th>Clientes</th><th>Recebido</th><th>Comissões</th><th>Líquido (após imposto)</th></tr></thead>
+            <tbody><?php foreach ($canais['canais'] as $c): ?>
+                <tr><td><?= e($c['rotulo']) ?></td><td><?= (int)$c['clientes'] ?></td><td><?= $rs($c['recebido']) ?></td><td><?= $rs($c['comissoes']) ?></td><td><?= $rs($c['liquido']) ?></td></tr>
+            <?php endforeach; ?></tbody>
+        </table></div>
+        <?php if ($vends): ?>
+        <h4 style="margin-top:20px">Por vendedor (últimos 12 meses)</h4>
+        <div class="tabela-wrap"><table>
+            <thead><tr><th>Vendedor</th><th>Vendas</th><th>Recebido dos clientes</th><th>Comissão a pagar</th><th>Comissão paga</th><th>Líquido</th></tr></thead>
+            <tbody><?php foreach ($vends as $v): ?>
+                <tr><td><?= e($v['nome']) ?></td><td><?= (int)$v['vendas'] ?><?= $v['canceladas'] ? '<span class="mini">' . (int)$v['canceladas'] . ' cancelada(s)</span>' : '' ?></td><td><?= $rs($v['recebido']) ?></td><td><?= $rs($v['comissao_a_pagar']) ?></td><td><?= $rs($v['comissao_paga']) ?></td><td><?= $rs($v['liquido']) ?></td></tr>
+            <?php endforeach; ?></tbody>
+        </table></div>
+        <?php endif; ?>
     </section>
     <div class="toolbar">
         <?php foreach (['abertos' => 'Em aberto', 'pago' => 'Pagos', 'todos' => 'Todos'] as $v => $l): ?>

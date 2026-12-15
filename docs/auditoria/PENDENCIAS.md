@@ -50,3 +50,12 @@
 | Média | Estorno manual (fora do MP) não é registrável no painel | Exige fluxo novo de devolução; não foi pedido | Por ora, registrar como nota na conciliação |
 | Média | Ligar a pesquisa de satisfação | Decisão do dono (contato com clientes) | Relatórios → "ver a demonstração" → "Ligar a pesquisa" |
 | Média | Cópia do backup fora da hospedagem | Manual (Supabase Free) | Baixar 1 por semana em Admin → Backup do banco |
+
+## Atualização 2026-12-15 (ciclo 2 da missão mestra)
+| Prioridade | Pendência | Motivo | Próximo passo |
+|---|---|---|---|
+| **Alta** | Informar a alíquota de imposto | Só o contador do dono sabe a faixa do Simples | Financeiro → Lucro e rentabilidade → "Alíquota de imposto" |
+| **Alta** | Lançar as despesas do mês | Sem despesas o lucro fica como "dados insuficientes" (de propósito) | Jarvis → Dinheiro → lançar despesa (ou dizer "gastei R$ X com Y") |
+| Média | Rentabilidade por canal ainda sem base | Menos de 3 pagamentos confirmados no período; a tela avisa | Cresce sozinha com as baixas |
+| Média | Ensaio de RTO com cópia **real** de produção | Ler dados pessoais de produção não está autorizado; o ensaio foi com volume sintético (6,3 s técnicos, local) | Dono baixa a cópia no painel e roda o roteiro de `BACKUP_E_RECUPERACAO.md` num Postgres local |
+| Baixa | Comissão já marcada como "comissão paga" não é desfeita no estorno | Dinheiro já saiu para o vendedor; desfazer sozinho seria cobrar o vendedor por suposição | O GDS só avisa o dono (alerta); o acerto é humano |

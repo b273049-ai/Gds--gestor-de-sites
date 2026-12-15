@@ -74,6 +74,9 @@ function mp_cobranca_nova($empresaId, $valor, $planoId = null, $dias = 3) {
 function mp_depois_da_baixa($empresaId) {
     try { require_once __DIR__ . '/prospeccao_vendedor.php'; prosp_indica_ao_pagar((int)$empresaId); }
     catch (Throwable $e) { error_log('GDS pós-baixa: ' . $e->getMessage()); }
+    // Comissão do vendedor só é liberada com recebimento confirmado (o mesmo evento que vale para a indicação)
+    try { require_once __DIR__ . '/financeiro_rentabilidade.php'; fin_comissao_ao_pagar((int)$empresaId); }
+    catch (Throwable $e) { error_log('GDS pós-baixa (comissão): ' . mb_substr($e->getMessage(), 0, 200)); }
 }
 
 // Dá baixa: pago, empresa ativa, vencimento avança 1 ciclo (mesma regra do Financeiro)
@@ -128,6 +131,7 @@ function mp_processar_pagamento($mpPaymentId) {
         if (mp_evento('estorno', $pagId, (int)$info['empresa_id'], ['valor' => $info['valor'], 'valor_pago' => $pago, 'mp_status' => $status], $chave) === false) return ['ok' => true, 'repetido' => true];
         try { $pdo->prepare("UPDATE pagamentos_assinaturas SET estornado_em=COALESCE(estornado_em, NOW()) WHERE id=? AND mp_payment_id=?")->execute([$pagId, (string)$p['id']]); } catch (PDOException $e) {}
         try { require_once __DIR__ . '/financeiro_conciliacao.php'; fin_indicacao_apos_estorno((int)$info['empresa_id']); } catch (Throwable $e) {}
+        try { require_once __DIR__ . '/financeiro_rentabilidade.php'; fin_comissao_apos_estorno((int)$info['empresa_id']); } catch (Throwable $e) {}
         if ($info['pa_status'] === 'pago') {
             if (!function_exists('prosp_alertar') && is_file(__DIR__ . '/prospeccao.php')) require_once __DIR__ . '/prospeccao.php';
             if (function_exists('prosp_alertar')) prosp_alertar("⚠ Pagamento de {$info['nome']} voltou no Mercado Pago ($status). Não conta mais como recebido: confira em Admin → Financeiro.");

@@ -65,15 +65,11 @@ if ($pronto && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $ir('#equipe');
         case 'venda':
             $para = (string)($_POST['para'] ?? '');
-            $de = ['pago' => ['aguardando'], 'comissao_paga' => ['pago'], 'cancelada' => ['aguardando', 'pago'], 'aguardando' => ['cancelada']][$para] ?? null;
-            if (!$de) { http_response_code(400); exit('Ação desconhecida.'); }
-            $marc = implode(',', array_fill(0, count($de), '?'));
-            $st = $pdo->prepare("UPDATE vendas_vendedor SET status=?,
-                    pago_em = CASE WHEN ?='pago' THEN NOW() ELSE pago_em END,
-                    comissao_paga_em = CASE WHEN ?='comissao_paga' THEN NOW() ELSE comissao_paga_em END
-                WHERE id=? AND status IN ($marc)");
-            $st->execute(array_merge([$para, $para, $para, $id], $de));
-            flash($st->rowCount() ? 'sucesso' : 'erro', $st->rowCount() ? ['pago' => 'Pagamento confirmado: a comissão foi liberada para o vendedor.', 'comissao_paga' => 'Comissão marcada como paga.', 'cancelada' => 'Venda cancelada.', 'aguardando' => 'Venda reaberta.'][$para] : 'Essa venda já mudou de situação.');
+            if (!in_array($para, ['pago', 'comissao_paga', 'cancelada', 'aguardando'], true)) { http_response_code(400); exit('Ação desconhecida.'); }
+            // "pago" libera a comissão: só com recebimento confirmado do cliente (financeiro_rentabilidade.php)
+            require_once __DIR__ . '/../includes/financeiro_rentabilidade.php';
+            $r = fin_venda_mudar($id, null, $para);
+            flash($r['ok'] ? 'sucesso' : 'erro', $r['ok'] ? ['pago' => 'Pagamento confirmado: a comissão foi liberada para o vendedor.', 'comissao_paga' => 'Comissão marcada como paga.', 'cancelada' => 'Venda cancelada.', 'aguardando' => 'Venda reaberta.'][$para] : $r['erro']);
             $ir('#vendas');
         default:
             http_response_code(400); exit('Ação desconhecida.');

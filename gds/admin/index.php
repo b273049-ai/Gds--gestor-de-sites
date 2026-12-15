@@ -30,6 +30,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'briefin
 $briefing = intel_briefing($acoes, $prev, $saude);
 $riscos = array_slice(array_values(array_filter($saude, fn($s) => $s['risco'] !== 'baixo')), 0, 5);
 $contaRisco = ['alto' => 0, 'medio' => 0, 'baixo' => 0]; foreach ($saude as $s) $contaRisco[$s['risco']]++;
+require_once __DIR__ . '/../includes/painel_central.php';
+$pc = pc_dados($saude);
 $semSite = $pdo->query("SELECT e.id, e.nome FROM empresas e JOIN sites s ON s.empresa_id=e.id WHERE COALESCE(s.html_gerado,'')='' AND s.publicado=false ORDER BY e.criado_em DESC LIMIT 5")->fetchAll();
 ?>
 <!DOCTYPE html>
@@ -57,6 +59,20 @@ $semSite = $pdo->query("SELECT e.id, e.nome FROM empresas e JOIN sites s ON s.em
 .intel-cliente { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
 .intel-cliente > div { flex: 1; min-width: 0; }
 .intel-cliente .nota { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 14px; border: 2px solid; }
+.pc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-bottom: 16px; }
+.pc-grid .form-box { margin: 0; }
+.pc-lista { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; }
+.pc-lista li { position: relative; display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid var(--border); font-size: 13.5px; }
+.pc-lista li:first-child { border-top: 0; }
+.pc-lista .pc-r { min-width: 0; }
+.pc-lista small { display: block; color: var(--text-dim); font-size: 12px; }
+.pc-lista .pc-v { font-weight: 700; text-align: right; white-space: nowrap; }
+.pc-lista a { color: inherit; }
+.pc-sem { font-weight: 500; font-size: 12px; color: var(--text-dim); white-space: normal; }
+.pc-n-ruim .pc-v { color: #ff8a8a; } .pc-n-atencao .pc-v { color: #f5c26b; }
+.pc-ponto { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #6be3a0; vertical-align: middle; }
+.pc-n-ruim .pc-ponto { background: #ff8a8a; } .pc-n-atencao .pc-ponto { background: #f5c26b; } .pc-n-sem_dado .pc-ponto { background: var(--border); }
+.pc-alertas { margin: 0 0 16px; }
 .r-alto { color: #ff8a8a; border-color: #ff8a8a; } .r-medio { color: #f5c26b; border-color: #f5c26b; } .r-baixo { color: #6be3a0; border-color: #6be3a0; }
 </style></head>
 <body>
@@ -75,6 +91,36 @@ $semSite = $pdo->query("SELECT e.id, e.nome FROM empresas e JOIN sites s ON s.em
         <div class="card"><div class="label"><?= icone('globo', 16) ?> Sites publicados</div><div class="value"><?= $sitesPublicados ?><span class="muted" style="font-size:15px">/<?= $totalSites ?></span></div><div class="sub"><?= $sitesIA ?> com design IA</div></div>
         <div class="card"><div class="label"><?= icone('dinheiro', 16) ?> Recebido no mês</div><div class="value">R$ <?= number_format($receitaMes, 2, ',', '.') ?></div><div class="sub">Receita recorrente: R$ <?= number_format($mrr, 2, ',', '.') ?>/mês</div></div>
         <div class="card"><div class="label"><?= icone('cartao', 16) ?> A receber</div><div class="value">R$ <?= number_format($pend['v'], 2, ',', '.') ?></div><div class="sub" style="color:<?= $vencidas ? 'var(--danger)' : 'var(--ok)' ?>"><?= $pend['c'] ?> cobranças · <?= $vencidas ?> vencidas</div></div>
+    </div>
+
+    <?php
+    $pcBloco = function ($titulo, $itens, $id, $saude = false) {
+        echo '<section class="form-box largo" aria-labelledby="' . $id . '"><h3 id="' . $id . '">' . e($titulo) . '</h3>';
+        if ($itens === null) { echo '<p class="dica">Indisponível agora (o módulo não respondeu). O resto do painel continua.</p></section>'; return; }
+        echo '<ul class="pc-lista">';
+        foreach ($itens as $i) {
+            $rot = e($i['rotulo']); if ($i['link']) $rot = '<a href="' . e($i['link']) . '">' . $rot . '</a>';
+            echo '<li class="pc-n-' . e($i['nivel']) . '"><span class="pc-r">' . ($saude ? '<span class="pc-ponto" aria-hidden="true"></span>' : '') . $rot
+                . ($i['detalhe'] !== '' ? '<small>' . e($i['detalhe']) . '</small>' : '') . '</span><span class="pc-v">' . pc_valor($i)
+                . ($saude && $i['nivel'] !== 'ok' ? '<span class="sr-only"> (' . e(['ruim' => 'problema', 'atencao' => 'atenção', 'sem_dado' => 'sem dado'][$i['nivel']] ?? '') . ')</span>' : '') . '</span></li>';
+        }
+        echo '</ul></section>';
+    };
+    ?>
+    <h2 style="margin:8px 0 12px">Painel central</h2>
+    <?php if ($pc['alertas']): ?><div class="pc-alertas" role="status"><?= alerta('erro', count($pc['alertas']) . ' ponto(s) pedindo atenção: ' . implode(' · ', array_map(fn($a) => $a['rotulo'] . ($a['detalhe'] ? ' (' . $a['detalhe'] . ')' : ''), array_slice($pc['alertas'], 0, 4)))) ?></div><?php endif; ?>
+    <div class="pc-grid">
+        <?php $pcBloco('Vendas (30 dias)', $pc['comercial'], 'pcCom'); ?>
+        <?php $pcBloco('Dinheiro (este mês)', $pc['dinheiro'], 'pcDin'); ?>
+        <?php $pcBloco('Clientes', $pc['clientes'], 'pcCli'); ?>
+        <?php $pcBloco('Saúde da operação', $pc['saude'], 'pcSau', true); ?>
+        <section class="form-box largo" aria-labelledby="pcApr"><div class="intel-topo"><h3 id="pcApr">Aprovações pendentes</h3><a class="link" href="cerebro.php">abrir</a></div>
+            <?php if ($pc['aprovacoes'] === null): ?><p class="dica">Indisponível agora.</p>
+            <?php elseif (!$pc['aprovacoes']['total']): ?><p class="dica">Nada esperando sua decisão.</p>
+            <?php else: ?><ul class="pc-lista"><?php foreach ($pc['aprovacoes']['itens'] as $a): ?>
+                <li><span class="pc-r"><?= e(mb_strimwidth((string)$a['descricao'], 0, 90, '…')) ?><small>risco <?= e($a['risco']) ?> · <?= date('d/m H:i', strtotime($a['criado_em'])) ?></small></span></li>
+            <?php endforeach; ?></ul><?php if ($pc['aprovacoes']['total'] > 5): ?><p class="dica">e mais <?= (int)$pc['aprovacoes']['total'] - 5 ?>.</p><?php endif; ?><?php endif; ?>
+        </section>
     </div>
 
     <div class="intel-grid">

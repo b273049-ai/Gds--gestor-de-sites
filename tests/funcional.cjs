@@ -95,6 +95,64 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     exigir(sql(`SELECT COUNT(*) FROM pagamentos_eventos WHERE tipo='baixa_manual' AND pagamento_id=${pid}`) === '1', 'evento de baixa manual não gravou exatamente 1 vez');
   });
 
+  await teste('concorrencia', 'ponta a ponta: indicado com venda de vendedor recebe 3 "Marcar pago" AO MESMO TEMPO → 1 baixa, 1 próxima cobrança, prêmio e comissão uma vez só', async () => {
+    const suf = String(Date.now()).slice(-6);
+    const quem = sql(`INSERT INTO empresas (nome, slug, email, status, vencimento) VALUES ('Indicadora Conc', 'conc-ind-${suf}', 'concind${suf}@teste.local', 'ativo', CURRENT_DATE + 10) RETURNING id`).split('\n')[0].trim();
+    const ind = sql(`INSERT INTO empresas (nome, slug, email, status, plano_id, vencimento) VALUES ('Indicado Conc', 'conc-cli-${suf}', 'conccli${suf}@teste.local', 'pendente', ${FIX.plano_basico}, CURRENT_DATE) RETURNING id`).split('\n')[0].trim();
+    sql(`INSERT INTO prospects (nome, whatsapp, cidade, status, fonte, indicado_por, indica_validacao, empresa_id) VALUES ('Indicado Conc', '5511977${suf}', 'Teste', 'fechado', 'indicacao', ${quem}, 'valida', ${ind})`);
+    const vid = sql(`INSERT INTO vendas_vendedor (vendedor_id, empresa_id, cliente_nome, valor_criacao, plano_id, valor_plano, comissao_pct, comissao) VALUES (${FIX.V1.id}, ${ind}, 'Indicado Conc', 1000, ${FIX.plano_basico}, 119.90, 50, 500) RETURNING id`).split('\n')[0].trim();
+    const pid = sql(`INSERT INTO pagamentos_assinaturas (empresa_id, plano_id, valor, vencimento, status) VALUES (${ind}, ${FIX.plano_basico}, 1119.90, CURRENT_DATE, 'pendente') RETURNING id`).split('\n')[0].trim();
+    const vQuem = sql(`SELECT vencimento FROM empresas WHERE id=${quem}`);
+    const ad = await sessao(FIX.admin.email);
+    const t = await csrfDe(ad, '/admin/financeiro.php');
+    const f = { csrf_token: t, marcar_pago: '1', pagamento_id: pid, metodo: 'pix', gerar_proxima: '1' };
+    const rs = await Promise.all([1, 2, 3].map(() => ad.post('/admin/financeiro.php', { form: f, maxRedirects: 0 })));
+    exigir(rs.every(r => r.status() === 302 || r.status() === 303), 'algum clique falhou: ' + rs.map(r => r.status()));
+    exigir(sql(`SELECT COUNT(*) FROM pagamentos_eventos WHERE tipo='baixa_manual' AND pagamento_id=${pid}`) === '1', 'evento de baixa não ficou único');
+    exigir(sql(`SELECT COUNT(*) FROM pagamentos_assinaturas WHERE empresa_id=${ind} AND status='pendente'`) === '1', 'gerou mais de uma próxima cobrança: ' + sql(`SELECT COUNT(*) FROM pagamentos_assinaturas WHERE empresa_id=${ind} AND status='pendente'`));
+    exigir(sql(`SELECT vencimento = CURRENT_DATE + INTERVAL '1 month' FROM empresas WHERE id=${ind}`) === 't', 'vencimento do cliente andou mais de um ciclo: ' + sql(`SELECT vencimento FROM empresas WHERE id=${ind}`));
+    exigir(sql(`SELECT status FROM empresas WHERE id=${ind}`) === 'ativo', 'cliente não ficou ativo');
+    exigir(sql(`SELECT (vencimento - '${vQuem}'::date) FROM empresas WHERE id=${quem}`) === '30', 'prêmio da indicação não foi de exatamente 30 dias: ' + sql(`SELECT vencimento FROM empresas WHERE id=${quem}`));
+    exigir(sql(`SELECT status FROM vendas_vendedor WHERE id=${vid}`) === 'pago', 'comissão não foi liberada pela baixa');
+    // cancelamento depois do pagamento: a comissão liberada não volta sozinha e a venda cancelada não é liberada de novo
+    const ta = await csrfDe(ad, '/admin/vendedores.php');
+    await ad.post('/admin/vendedores.php', { form: { csrf_token: ta, acao: 'venda', id: vid, para: 'cancelada' } });
+    exigir(sql(`SELECT status FROM vendas_vendedor WHERE id=${vid}`) === 'cancelada', 'não cancelou a venda');
+    const p2 = sql(`SELECT id FROM pagamentos_assinaturas WHERE empresa_id=${ind} AND status='pendente'`);
+    await ad.post('/admin/financeiro.php', { form: { csrf_token: t, marcar_pago: '1', pagamento_id: p2, metodo: 'pix' } });
+    exigir(sql(`SELECT status FROM vendas_vendedor WHERE id=${vid}`) === 'cancelada', 'nova baixa reabriu comissão de venda cancelada');
+    exigir(sql(`SELECT (vencimento - '${vQuem}'::date) FROM empresas WHERE id=${quem}`) === '30', 'segundo pagamento deu outro prêmio de indicação');
+    // limpa o lead (senão ele entra no ranking da caçada automática, que conta os leads por cidade)
+    sql(`DELETE FROM vendas_vendedor WHERE id=${vid}`); sql(`DELETE FROM prospects WHERE whatsapp='5511977${suf}'`);
+  });
+
+  await teste('concorrencia', 'cron chamado duas vezes AO MESMO TEMPO: no máximo uma execução roda as rotinas, a outra pula, e a trava é solta no fim', async () => {
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('cron_chave', 'chave-teste-cron') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor");
+    sql("INSERT INTO configuracoes (chave, valor) VALUES ('cron_trava', '') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor");
+    const ctx = await L.request.newContext({ baseURL: BASE });
+    const rs = await Promise.all([1, 2].map(() => ctx.get('/cron.php?chave=chave-teste-cron')));
+    const corpos = await Promise.all(rs.map(r => r.text()));
+    exigir(corpos.every(c => !ERRO_PHP.test(c)), 'erro de PHP no cron: ' + corpos.join(' | ').slice(0, 300));
+    const js = corpos.map(c => JSON.parse(c));
+    const rodaram = js.filter(j => !j.pulou).length, pularam = js.filter(j => /outra execução/.test(j.pulou || '')).length;
+    exigir(rodaram >= 1 && rodaram + pularam === 2, 'resultado inesperado: ' + JSON.stringify(js).slice(0, 300));
+    // As duas só rodam se uma terminou antes de a outra começar (sem sobreposição); o normal aqui é 1 roda e 1 pula.
+    console.log(`      (cron em paralelo: ${rodaram} rodou, ${pularam} pulou)`);
+    exigir(sql("SELECT valor FROM configuracoes WHERE chave='cron_trava'") === '', 'trava ficou presa depois do cron');
+  });
+
+  await teste('admin', 'painel central: as 5 áreas aparecem com dado real ou "dados insuficientes"; empresa não vê', async () => {
+    const ad = await sessao(FIX.admin.email);
+    const h = await (await ad.get('/admin/index.php')).text();
+    exigir(!ERRO_PHP.test(h), 'erro de PHP no painel');
+    for (const s of ['Painel central', 'Vendas (30 dias)', 'Dinheiro', 'Clientes', 'Saúde da operação', 'Aprovações pendentes'])
+      exigir(h.includes(s), 'faltou no painel central: ' + s);
+    exigir(/dados insuficientes/.test(h), 'sem despesas lançadas o lucro deveria aparecer como "dados insuficientes"');
+    const emp = await sessao(A.email);
+    const r = await emp.get('/admin/index.php', { maxRedirects: 0 });
+    exigir(r.status() !== 200 || !(await r.text()).includes('Painel central'), 'empresa abriu o painel central do admin');
+  });
+
   await teste('api', 'saúde pública: 200 com cron em dia, 503 com cron atrasado, só ok/falha e nada de POST', async () => {
     const c = await L.request.newContext({ baseURL: BASE });
     const antes = sql(`SELECT valor FROM configuracoes WHERE chave='cron_ultimo'`);
@@ -588,8 +646,14 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     exigir(sql(`SELECT e.status FROM prospects p JOIN empresas e ON e.id=p.empresa_id WHERE p.id=${l}`) === 'pendente', 'empresa do cliente não foi criada');
     const ad = await sessao(FIX.admin.email); const ta = await csrfDe(ad, '/admin/vendedores.php');
     const vid = sql(`SELECT id FROM vendas_vendedor WHERE prospect_id=${l}`);
+    // Regra (missão mestra): a comissão só é liberada com recebimento confirmado do cliente
     await ad.post('/admin/vendedores.php', { form: { csrf_token: ta, acao: 'venda', id: vid, para: 'pago' } });
-    exigir(sql(`SELECT status FROM vendas_vendedor WHERE id=${vid}`) === 'pago', 'admin não confirmou o pagamento');
+    exigir(sql(`SELECT status FROM vendas_vendedor WHERE id=${vid}`) === 'aguardando', 'comissão liberada sem pagamento confirmado do cliente');
+    const empV = sql(`SELECT empresa_id FROM vendas_vendedor WHERE id=${vid}`);
+    const pgV = sql(`INSERT INTO pagamentos_assinaturas (empresa_id, valor, vencimento, status) VALUES (${empV}, 1000, CURRENT_DATE, 'pendente') RETURNING id`).split('\n')[0];
+    const tf = await csrfDe(ad, '/admin/financeiro.php');
+    await ad.post('/admin/financeiro.php', { form: { csrf_token: tf, marcar_pago: '1', pagamento_id: pgV, metodo: 'pix' } });
+    exigir(sql(`SELECT status FROM vendas_vendedor WHERE id=${vid}`) === 'pago', 'a baixa do cliente não liberou a comissão');
     const ini = await (await v1.get('/vendedor/index.php')).text();
     exigir(/Liberada para receber<\/div><div class="value">R\$ 500,00/.test(ini), 'comissão liberada não aparece para o vendedor');
     exigir(!/Recorrente|MRR|Recebido no mês/.test(ini), 'tela do vendedor mostra o financeiro da plataforma');

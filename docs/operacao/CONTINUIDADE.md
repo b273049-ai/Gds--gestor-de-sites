@@ -19,13 +19,17 @@ Atualizado em 2026-12-15. Serve para uma próxima sessão continuar sem repetir 
   pequeno ao religar), `api/saude.php` para monitor externo, conciliação por categoria e estados financeiros,
   risco único e registro completo das aprovações (migração 67), pesquisa de satisfação desligada (migração 68).
   Mapa: `docs/operacao/MAPA_ARQUITETURA.md`.
+- 4ª rodada (ciclo 2 da missão mestra, 2026-12-15): lucro conhecido e imposto (`financeiro_rentabilidade.php`),
+  comissão liberada só com recebimento, Painel central no Dashboard (`painel_central.php`), correção do funil que
+  ignorava despesas, testes de concorrência e ensaio de RTO sintético (`tests/ambiente/ensaio_rto.sh`). Sem migração.
 
 ## Pendências (com motivo)
 | Item | Estado | O que falta |
 |---|---|---|
 | Mercado Pago | PREPARADO, AGUARDANDO CREDENCIAL | O dono cola `mercadopago_access_token` e `mp_webhook_secret` em Admin → Configurações |
 | Cópia do backup fora da hospedagem | PENDENTE (dono) | Baixar 1 por semana em Admin → Backup do banco |
-| RTO real | PENDENTE | Restaurar uma cópia de produção num Postgres local e medir o tempo |
+| RTO real | PARCIAL | Ensaio sintético com volume de produção: 6,3 s técnicos (local). Falta restaurar uma cópia **real** (dono) num Postgres local |
+| Alíquota de imposto e despesas | PENDENTE (dono) | Sem elas o lucro aparece como "dados insuficientes" |
 | Indicações da plataforma (GDS indica GDS) | IMPLEMENTADO, TESTADO LOCALMENTE | Migração 66: antifraude (autoindicação, já cliente, já prospect) e +1 mês só no 1º pagamento confirmado, uma vez |
 | Onboarding/checklist de implantação do cliente | IMPLEMENTADO | Fila do ciclo (Cérebro → Vendas) mostra o que falta por cliente; Relatórios → Ciclo de vida mostra os estágios |
 | Conciliação das 7 cobranças vencidas | BLOQUEADO (dono) | Financeiro → "Conciliar": marcar pago o que foi recebido por fora, cancelar o que não será cobrado |

@@ -25,7 +25,8 @@ Monitor externo ─► api/saude.php (200/503, só ok/falha)
 | Sites e prévias | `site_render.php`, `site_limpo.php`, `site_fragmentos.php`, `site/previa.php` | `sites`, `servicos`, `agendamentos`, `pedidos` |
 | Prospecção e piloto | `prospeccao*.php`, `prospeccao_piloto.php` (rampa 30/60/120/200, janela 8–20 h) | `prospects`, `prosp_*` |
 | WhatsApp | `whatsapp.php` (fila), `whatsapp_ponte.php` (ponte, eventos, saúde, lote de envio), `whatsapp-conector/server.js` 1.6.0 | `whatsapp_mensagens`, `wa_ponte_eventos` |
-| Cobrança da plataforma | `mp_assinaturas.php`, `mercadopago_helper.php`, `financeiro_conciliacao.php` | `pagamentos_assinaturas`, `pagamentos_eventos` |
+| Cobrança da plataforma | `mp_assinaturas.php`, `mercadopago_helper.php`, `financeiro_conciliacao.php`, `financeiro_rentabilidade.php` (imposto, lucro, comissão por recebimento, canais e vendedores) | `pagamentos_assinaturas`, `pagamentos_eventos`, `vendas_vendedor`, `jarvis_despesas` |
+| Painel central | `painel_central.php` → `admin/index.php` | leitura de várias tabelas, cada bloco isolado |
 | Cérebro e aprovações | `cerebro.php` (`cerebro_mudanca`, `cerebro_responder`, `gds_risco`), `jarvis_poderes.php` | `cerebro_mudancas` (risco, decidido_em/por, resultado) |
 | Retenção | `inteligencia.php` (`intel_saude_empresas`, `intel_ciclo_vida`), `satisfacao.php` | `satisfacao_respostas` |
 | Indicações | `prospeccao_vendedor.php` (`prosp_indica_*`), `fin_indicacao_apos_estorno` | `prospects.indica_validacao` |

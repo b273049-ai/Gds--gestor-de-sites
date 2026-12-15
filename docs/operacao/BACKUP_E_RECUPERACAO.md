@@ -34,8 +34,16 @@ oficial <https://supabase.com/docs/guides/platform/backups> e o teste automatiza
   o RPO não está comprovado. A primeira cópia sai na madrugada seguinte à publicação, ou no botão "Fazer backup
   agora".
 - **RTO (quanto tempo para voltar):** **estimado** em 1–2 h (criar o banco novo, aplicar a estrutura, restaurar,
-  trocar `config/local.php`). Medido só no ambiente local: a restauração do banco de teste leva segundos. Não houve
-  ensaio com o volume de produção (≈ 43 MB).
+  trocar `config/local.php`). O tempo é quase todo de passos humanos (criar o projeto Supabase, trocar a config).
+- **Ensaio com volume de produção (2026-12-15, sintético):** `tests/ambiente/ensaio_rto.sh` monta um banco com
+  volume copiado só dos **metadados** de produção (≈ 7,3 mil prospects, 2,7 mil tarefas, 1,9 mil mensagens, 1,5 mil
+  conversas, versões de site com HTML grande; 23.789 linhas, 28 MB no Postgres) e mede no Postgres local:
+  backup pela plataforma **0,8 s** (arquivo de 701 KB, conferido) · estrutura do Git num banco novo **3,8 s** ·
+  restauração conferida tabela a tabela **1,7 s** · parte técnica total **6,3 s**.
+  - Limites honestos: os dados sintéticos comprimem mais que os reais; o ensaio é local (sem a rede até o Supabase,
+    que deve multiplicar o tempo da restauração por algumas vezes); o ensaio com uma cópia **real** de produção não foi
+    feito, porque ler dados pessoais de produção não está autorizado. Ele fica para o dono, com a cópia baixada pelo
+    painel e o mesmo roteiro (conferência mensal, abaixo).
 - **Risco que continua:** os backups ficam na mesma hospedagem do site. Se a conta da Hostinger for perdida, eles vão
   junto. Por isso, **baixe uma cópia por semana** para fora (Drive ou HD externo) e guarde no mínimo 4 semanas.
   Alternativa paga, não contratada: Supabase Pro, US$ 25/mês, com backup diário do próprio Supabase guardado por 7 dias.
@@ -80,6 +88,7 @@ ferramenta recusa banco com dados.
 ## Conferência periódica
 - **Semanal:** baixar a cópia mais recente pelo painel e guardar fora da hospedagem.
 - **Mensal:** restaurar uma cópia baixada num Postgres local, com os passos acima, e anotar o tempo gasto (mede o RTO).
+  Para medir só a parte técnica com volume sintético: `source tests/ambiente/env.sh && tests/ambiente/ensaio_rto.sh`.
 - **Antes de migração grande:** "Fazer backup agora" no painel.
 
 ## Monitoramento externo (2026-12-15)

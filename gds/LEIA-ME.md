@@ -1426,3 +1426,26 @@ a IA só decide onde eles ficam. No Estúdio IA, "Cor dos botões" troca a cor d
   pesquisa"** (fica registrado). Antes, veja como o cliente recebe em "ver a demonstração" (não grava nada). Nota de
   0 a 6 avisa você e marca o cliente como **risco alto de cancelamento** na Inteligência. O NPS só aparece com 3 ou
   mais respostas.
+
+## Ciclo 2 da missão mestra (2026-12-15): lucro, comissão segura e painel central
+
+- **Dashboard do admin → Painel central:** num lugar só, as vendas dos últimos 30 dias (captados, contatados,
+  responderam, querem site, negociando, opt-out, propostas e contratos), o dinheiro do mês (recebido, imposto,
+  comissões, despesas, lucro, MRR e vencidos), os clientes (ativos, pendentes, risco alto, suspensos, cancelados,
+  indicações), a **saúde da operação** (banco, cron, backup, WhatsApp, Mercado Pago, custo de IA × teto) e as
+  **aprovações pendentes** por risco. Pontos com problema aparecem num aviso no topo. Quando falta dado (ex.: o
+  conector nunca mandou sinal, nenhuma despesa lançada), aparece **"dados insuficientes"**, nunca um número inventado.
+- **Financeiro → Lucro e rentabilidade:** lucro conhecido do mês = recebido − imposto − comissões − despesas.
+  Informe a **alíquota de imposto** (a do seu anexo/faixa do Simples, confira com o contador): fica registrada no
+  Cérebro com quem mudou e quando. Sem a alíquota ou sem despesas lançadas, o lucro mostra "dados insuficientes" e
+  diz o que falta. Mostra também quanto cada **canal** (indicação, vendedor, prospecção, direto) e cada **vendedor**
+  trouxe nos últimos 12 meses; com menos de 3 pagamentos a tela avisa que ainda não dá para comparar.
+- **Comissão de vendedor só com dinheiro recebido:** a venda fica "aguardando" até o cliente pagar. A baixa no
+  Financeiro ou o pagamento confirmado no Mercado Pago libera a comissão sozinha; se o pagamento for estornado, volta
+  para "aguardando". Marcar "pago" na mão sem pagamento do cliente é recusado com explicação. Comissão já paga ao
+  vendedor não é desfeita sozinha (o GDS avisa você).
+- **Correção:** o funil de dinheiro do Jarvis ignorava as despesas lançadas (mostrava margem maior que a real).
+- **Testes de concorrência:** cliques simultâneos em "Marcar pago" geram uma única baixa, uma próxima cobrança, um
+  prêmio de indicação e uma liberação de comissão; dois crons ao mesmo tempo não rodam em dobro.
+- **Ensaio de recuperação:** com volume parecido com o de produção (sintético), a parte técnica da restauração do
+  backup levou 6,3 s no ensaio local (`tests/ambiente/ensaio_rto.sh`).

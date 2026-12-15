@@ -342,7 +342,7 @@ function jarvis_cmd_reajuste($m, $orig) {
 // há dado ("cobertura"), para não comparar mês com mês sem registro. CAC só aparece com dado suficiente.
 // ============================================================
 function jd_funil($ym = '') {
-    $ini = preg_match('/^\d{4}-\d{2}$/', (string)$ym) ? $ym . '-01' : date('Y-m-01');
+    $ini = preg_match('/^\d{4}-\d{2}\z/', (string)$ym) ? $ym . '-01' : date('Y-m-01');
     $p = [$ini, $ini];
     $pr = jd_um("SELECT COUNT(*) n, COALESCE(SUM(valor),0) v FROM comercial_propostas WHERE criado_em >= ?::date AND criado_em < ?::date + INTERVAL '1 month'", $p);
     $ct = jd_um("SELECT COUNT(*) n, COALESCE(SUM(valor),0) v FROM comercial_propostas WHERE aceita_em >= ?::date AND aceita_em < ?::date + INTERVAL '1 month'", $p);
@@ -350,7 +350,9 @@ function jd_funil($ym = '') {
     $rc = jd_um("SELECT COUNT(*) n, COALESCE(SUM(COALESCE(valor_pago, valor)),0) v FROM pagamentos_assinaturas WHERE status='pago' AND estornado_em IS NULL AND pago_em >= ?::date AND pago_em < ?::date + INTERVAL '1 month'", $p);
     $es = jd_um("SELECT COUNT(*) n, COALESCE(SUM(COALESCE(valor_pago, valor)),0) v FROM pagamentos_assinaturas WHERE estornado_em >= ?::date AND estornado_em < ?::date + INTERVAL '1 month'", $p);
     $mrr = jd_um("SELECT COUNT(*) n, COALESCE(SUM(pl.valor / CASE WHEN pl.ciclo='anual' THEN 12 ELSE 1 END),0) v FROM empresas e JOIN planos pl ON pl.id = e.plano_id WHERE e.status='ativo'");
-    $desp = jd_tem_despesas() ? (float)(jd_um('SELECT ' . jd_sql_despesa_mes("?::date") . ' AS v', [$ini])['v'] ?? 0) : 0.0;
+    // $ini já passou pela regex acima (AAAA-MM-01): vai literal, porque a expressão repete a data 5 vezes e um único
+    // "?" com 1 parâmetro dava erro engolido por jd_um() — a despesa saía 0 e a margem do funil ficava inflada.
+    $desp = jd_tem_despesas() ? (float)(jd_um('SELECT ' . jd_sql_despesa_mes("'$ini'::date") . ' AS v')['v'] ?? 0) : 0.0;
     $despAds = jd_tem_despesas() ? (float)(jd_um("SELECT COALESCE(SUM(valor),0) v FROM jarvis_despesas WHERE categoria='anuncio' AND data >= ?::date AND data < ?::date + INTERVAL '1 month'", $p)['v'] ?? 0) : 0.0;
     $novos = (int)(jd_um("SELECT COUNT(DISTINCT empresa_id) n FROM pagamentos_assinaturas pa WHERE status='pago' AND estornado_em IS NULL AND pago_em >= ?::date AND pago_em < ?::date + INTERVAL '1 month'
         AND NOT EXISTS (SELECT 1 FROM pagamentos_assinaturas x WHERE x.empresa_id = pa.empresa_id AND x.status='pago' AND x.pago_em < ?::date)", [$ini, $ini, $ini])['n'] ?? 0);

@@ -118,3 +118,15 @@ SQL de produção: só a migração 66, aditiva (2 colunas, 1 índice e 2 UPDATE
 | Satisfação do cliente do GDS não era medida | Não existia coleta | Cancelamento sem aviso | Migração 68 (`satisfacao_respostas`, RLS), pesquisa **desligada** até o admin ligar, nota ≤ 6 vira risco alto | `tests/unidade/satisfacao.php` (6) + funcional "pesquisa de satisfação" |
 
 SQL de produção: migrações 67 (4 colunas em `cerebro_mudancas`) e 68 (tabela nova com RLS), ambas aditivas. Nenhum dado foi alterado.
+
+## 2026-12-15 — Ciclo 2 da missão mestra: lucro, comissão por recebimento, painel central, concorrência e RTO
+
+| Problema | Causa raiz | Risco | Correção | Teste (reprova antes / passa depois) |
+|---|---|---|---|---|
+| O funil de dinheiro do Jarvis mostrava despesas R$ 0 e margem inflada, mesmo com despesas lançadas | `jd_funil` montava `jd_sql_despesa_mes("?::date")` com 1 parâmetro para 5 marcadores; o erro era engolido por `jd_q` | Decisão com lucro errado | Data literal já validada (`'AAAA-MM-01'::date`) e regex do mês com `\z` | `tests/unidade/rentabilidade.php` "funil despesa": reprovou no código antigo (funil 0 × resumo 37,5) e passa |
+| A comissão do vendedor podia ser liberada ("pago") sem o cliente ter pagado | `admin/vendedores.php` e o Jarvis mudavam o status direto | Pagar comissão de venda que não entrou dinheiro | `fin_venda_mudar()` exige recebimento confirmado; a baixa (manual ou MP) libera sozinha; o estorno volta para "aguardando" | Unidade "cadeia da comissão" e funcional "vendedores" (antes liberava sem pagamento) |
+| Não havia lucro nem imposto: só recebido | Sem alíquota registrada | Margem fictícia | `financeiro_rentabilidade.php`: alíquota registrada (auditada no Cérebro), lucro conhecido com "dados insuficientes" | Unidade rentabilidade (9 testes) |
+| Não havia painel único da operação | Números espalhados em várias telas | Problema sem ninguém ver | `painel_central.php` no Dashboard do admin; WhatsApp sem sinal mostra "dados insuficientes" (antes mostraria "100% no ar") | Funcional "painel central" |
+
+Testes novos de concorrência (sem defeito encontrado): 3 "Marcar pago" simultâneos geram 1 baixa, 1 próxima cobrança, 1 prêmio de indicação e 1 liberação de comissão; 2 crons simultâneos → 1 roda e 1 pula, trava solta. RTO: `tests/ambiente/ensaio_rto.sh`.
+SQL de produção: nenhum (sem migração neste ciclo).
