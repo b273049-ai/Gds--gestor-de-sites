@@ -258,10 +258,26 @@ if ($a['tipo'] === 'ponte') {
             <div class="card"><div class="label"><?= icone('chat', 16) ?> WhatsApp da plataforma</div>
                 <div class="value" style="font-size:18px"><span class="pill <?= $platEstado[1] ?>"><?= e($platEstado[0]) ?></span></div>
                 <div class="dica"><?= $plat && $plat['numero'] ? '+' . e($plat['numero']) : 'Número ainda não lido' ?></div></div>
-            <div class="card"><div class="label"><?= icone('historico', 16) ?> Quedas em 24 h</div>
+            <div class="card"><div class="label"><?= icone('historico', 16) ?> Quedas reais em 24 h</div>
                 <div class="value"><?= (int)$saude['quedas_24h'] ?></div>
-                <div class="dica"><?= $saude['fora_24h'] > 0 ? 'Fora do ar no total: ' . e(wa_ponte_duracao($saude['fora_24h'])) : 'Sem tempo fora do ar registrado' ?></div></div>
+                <div class="dica"><?= $saude['fora_24h'] > 0 ? 'Fora do ar no total: ' . e(wa_ponte_duracao($saude['fora_24h'])) . ' · no ar ' . e(number_format((float)$saude['disponibilidade'], 1, ',', '')) . '%' : 'Sem tempo fora do ar registrado' ?></div></div>
+            <div class="card"><div class="label"><?= icone('chat', 16) ?> Religações automáticas</div>
+                <div class="value"><?= (int)$saude['religacoes_24h'] ?></div>
+                <div class="dica">Caiu e voltou sozinho em até <?= (int)WA_RELIGACAO_RAPIDA_SEG ?> s (não para os envios)<?= $saude['falhas_site_24h'] ? ' · ' . (int)$saude['falhas_site_24h'] . ($saude['falhas_site_24h'] === 1 ? ' falha' : ' falhas') . ' ao falar com o site' : '' ?></div></div>
+            <?php $fila = $saude['fila']; ?>
+            <div class="card"><div class="label"><?= icone('celular', 16) ?> Fila de envio</div>
+                <div class="value"><?= (int)$fila['pendentes'] ?></div>
+                <div class="dica"><?= $fila['presa'] ? '<strong>Fila parada:</strong> a mais antiga espera há ' . e(wa_ponte_duracao($fila['mais_velha_seg'])) : ($fila['pendentes'] ? 'Mais antiga há ' . e(wa_ponte_duracao((int)$fila['mais_velha_seg'])) : 'Nada esperando') ?><?= $fila['ultimo_envio_seg'] !== null ? ' · último envio há ' . e(wa_ponte_duracao($fila['ultimo_envio_seg'])) : '' ?><?= !empty($info['ult_recebida']) ? ' · última recebida há ' . e(wa_ponte_duracao(time() - (int)$info['ult_recebida'])) : '' ?></div></div>
         </div>
+        <?php if ($saude['tempestade']): ?>
+        <div class="alert alert-aviso" role="status"><strong>Rajada de quedas:</strong> a conexão caiu <?= (int)$saude['tempestade'] ?> vezes em 15 minutos. O conector 1.6 pausa as religações nesses casos (em vez de insistir a cada 2 s, o que o WhatsApp vê como robô). Confira a internet do aparelho e se não há outro WhatsApp Web aberto com o mesmo número.</div>
+        <?php endif; ?>
+        <?php if ($saude['periodica']): $pp = $saude['periodica']; ?>
+        <div class="alert alert-info" role="status"><strong>Padrão repetido:</strong> “<?= e($pp['det'] ?: 'queda') ?>”<?= $pp['codigo'] ? ' (código ' . (int)$pp['codigo'] . ')' : '' ?> a cada ~<?= (int)$pp['min'] ?> min (<?= (int)$pp['n'] ?>× em 24 h), sempre voltando em segundos. É o próprio WhatsApp encerrando a sessão em intervalo fixo; não derruba envios e não conta como queda real.</div>
+        <?php endif; ?>
+        <?php if ($fila['presa']): ?>
+        <div class="alert alert-erro" role="status"><strong>Mensagens paradas na fila.</strong> O conector está ligado, mas há mensagem esperando há mais de 15 minutos. Confira se o número está conectado (quadro acima) e se a prospecção não está fora da janela comercial.</div>
+        <?php endif; ?>
         <?php if ($saude['desatualizado']): ?>
         <div class="alert alert-aviso" role="status"><strong>Atualize o conector para a versão <?= e(WA_CONECTOR_VERSAO) ?>.</strong>
             <?= $saude['versao'] !== '' ? 'O seu está na ' . e($saude['versao']) . '.' : 'O seu é de uma versão antiga e não conta o motivo das quedas.' ?>
@@ -269,10 +285,10 @@ if ($a['tipo'] === 'ponte') {
         <?php endif; ?>
         <?php if ($saude['grupos']): $g = $saude['grupos'][0]; ?>
         <div class="alert <?= $g['motivo'][3] === 'grave' ? 'alert-erro' : ($g['motivo'][3] === 'aviso' ? 'alert-aviso' : 'alert-info') ?>" role="status">
-            <strong>O que mais derrubou: <?= e($g['motivo'][0]) ?></strong> (<?= (int)$g['n'] ?>× nas últimas 24 h)<br>
+            <strong>O que mais atrapalhou: <?= e($g['motivo'][0]) ?></strong> (<?= (int)$g['n'] ?>× nas últimas 24 h)<br>
             <?= e($g['motivo'][1]) ?><?php if ($g['motivo'][2] !== ''): ?><br><strong>O que fazer:</strong> <?= e($g['motivo'][2]) ?><?php endif; ?></div>
         <?php elseif ($saude['online'] && $plat && $plat['estado'] === 'open'): ?>
-        <div class="alert alert-sucesso" role="status">Nenhuma queda nas últimas 24 horas.</div>
+        <div class="alert alert-sucesso" role="status">Nenhuma queda real nas últimas 24 horas<?= $saude['religacoes_24h'] ? ' (só religações automáticas de segundos)' : '' ?>.</div>
         <?php endif; ?>
         <?php if ($saude['recentes']): ?>
         <div class="tabela-wrap"><table>

@@ -30,6 +30,10 @@ function intel_saude_empresas($limite = 500) {
             WHERE e.status <> 'cancelado' ORDER BY e.id DESC LIMIT " . (int)$limite)->fetchAll();
     } catch (PDOException $e) { return []; }
     $out = [];
+    // Nota baixa na pesquisa de satisfação (0–6, últimos 90 dias): o próprio cliente disse que não está satisfeito
+    $notaBaixa = [];
+    try { foreach ($pdo->query("SELECT DISTINCT ON (empresa_id) empresa_id, nota FROM satisfacao_respostas WHERE nota <= 6 AND respondido_em > NOW() - INTERVAL '90 days' ORDER BY empresa_id, respondido_em DESC")->fetchAll() as $n) $notaBaixa[(int)$n['empresa_id']] = (int)$n['nota']; }
+    catch (Throwable $e) {}   // banco ainda sem a migração 68
     foreach ($linhas as $l) {
         $pts = 0; $bom = []; $ruim = []; $sugestoes = [];
         $dias = $l['ultimo_login'] ? (int)floor((time() - strtotime($l['ultimo_login'])) / 86400) : null;
@@ -58,6 +62,7 @@ function intel_saude_empresas($limite = 500) {
         if ($dominio) $pts += 5; else $sugestoes[] = 'oferecer domínio próprio (.com.br)';
         if (!pg_bool($l['pix_ativo'] ?? false)) $sugestoes[] = 'ativar Pix com sinal (reduz faltas)';
         if ($idade < 14) { $pts = max($pts, 55); $bom[] = 'cliente novo (primeiras 2 semanas)'; }
+        if (isset($notaBaixa[(int)$l['id']])) { $pts = min($pts, 39); array_unshift($ruim, 'deu nota ' . $notaBaixa[(int)$l['id']] . ' na pesquisa de satisfação'); }
         $pts = max(0, min(100, $pts));
         $risco = $pts < 40 ? 'alto' : ($pts < 65 ? 'medio' : 'baixo');
         $primeiro = explode(' ', trim($l['nome']))[0];

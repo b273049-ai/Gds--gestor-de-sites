@@ -207,14 +207,41 @@ function cerebro_ab_veredito() {
 // MUDANÇAS E PERGUNTAS
 // Mudança automática só em texto sem dinheiro (a versão da 1ª mensagem). O resto vira pergunta (status 'pendente').
 // ============================================================
-function cerebro_mudanca($tipo, $descricao, $antes, $depois, $status = 'aplicada', $origem = 'cerebro') {
+// ---------- Classificação de risco única (Missão Mestra, 2026-12-15) ----------
+// baixo   = reversível e sem efeito em cliente (escolher a versão A/B vencedora, relatório)
+// medio   = afeta um cliente/lead por vez ou muda configuração reversível (mensagem individual, tarefa)
+// alto    = volume ou alcance maior (subir a rampa de envios, mudança em empresa)
+// critico = dinheiro, dado apagado ou credencial (baixa, estorno, preço, exclusão): nunca é automático
+// Ações do Jarvis já chegam com o risco calculado por jp_risco() (jarvis_poderes.php) e ele é gravado como veio.
+const GDS_RISCOS = ['baixo' => 'Risco baixo', 'medio' => 'Risco médio', 'alto' => 'Risco alto', 'critico' => 'Risco crítico'];
+const GDS_RISCO_POR_TIPO = [
+    'prosp_ab' => 'baixo', 'ab_vencedora' => 'baixo', 'relatorio' => 'baixo',
+    'mensagem' => 'medio', 'followup' => 'medio', 'tarefa' => 'medio', 'config' => 'medio',
+    'prosp_rampa' => 'alto', 'empresa' => 'alto', 'campanha' => 'alto',
+    'baixa' => 'critico', 'estorno' => 'critico', 'preco' => 'critico', 'cobranca' => 'critico', 'exclusao' => 'critico', 'credencial' => 'critico',
+];
+function gds_risco($tipo) {
+    $tipo = (string)$tipo;
+    if (isset(GDS_RISCO_POR_TIPO[$tipo])) return GDS_RISCO_POR_TIPO[$tipo];
+    foreach (GDS_RISCO_POR_TIPO as $k => $r) if (str_starts_with($tipo, $k)) return $r;
+    return 'alto';   // desconhecido: alto (mesma regra do jp_risco do Jarvis)
+}
+
+function cerebro_mudanca($tipo, $descricao, $antes, $depois, $status = 'aplicada', $origem = 'cerebro', $risco = null) {
     if (!cerebro_pronto()) return null;
     global $pdo;
+    $vals = [$origem, mb_substr($tipo, 0, 30), mb_substr($descricao, 0, 2000), json_encode($antes, JSON_UNESCAPED_UNICODE), json_encode($depois, JSON_UNESCAPED_UNICODE), $status];
     try {
-        $st = $pdo->prepare("INSERT INTO cerebro_mudancas (origem, tipo, descricao, antes, depois, status) VALUES (?,?,?,?,?,?) RETURNING id");
-        $st->execute([$origem, mb_substr($tipo, 0, 30), mb_substr($descricao, 0, 2000), json_encode($antes, JSON_UNESCAPED_UNICODE), json_encode($depois, JSON_UNESCAPED_UNICODE), $status]);
+        $st = $pdo->prepare("INSERT INTO cerebro_mudancas (origem, tipo, descricao, antes, depois, status, risco) VALUES (?,?,?,?,?,?,?) RETURNING id");
+        $st->execute(array_merge($vals, [isset(GDS_RISCOS[$risco]) ? $risco : gds_risco($tipo)]));
         return (int)$st->fetchColumn();
-    } catch (Throwable $e) { return null; }
+    } catch (Throwable $e) {
+        try {   // banco ainda sem a migração 67
+            $st = $pdo->prepare("INSERT INTO cerebro_mudancas (origem, tipo, descricao, antes, depois, status) VALUES (?,?,?,?,?,?) RETURNING id");
+            $st->execute($vals);
+            return (int)$st->fetchColumn();
+        } catch (Throwable $e2) { return null; }
+    }
 }
 
 // Chaves de configuração que o cérebro pode mexer (lista fechada: nada de preço, plano, envio em massa ou dado de cliente)
@@ -245,14 +272,26 @@ function cerebro_desfazer($id) {
 }
 
 // Responde uma pergunta do cérebro: aprovar aplica o 'depois'; recusar só registra
-function cerebro_responder($id, $aprovar) {
+// Decide uma pergunta pendente. Guarda quem decidiu, quando e o resultado; 'origem' continua sendo quem PEDIU
+// (antes era sobrescrita com 'dono' e o solicitante se perdia). Só uma decisão por pergunta (UPDATE condicional).
+function cerebro_responder($id, $aprovar, $quem = 'dono') {
     global $pdo;
     $m = cerebro_q("SELECT * FROM cerebro_mudancas WHERE id=? AND status='pendente'", [(int)$id]);
     if (!$m) return ['ok' => false, 'erro' => 'Pergunta não encontrada ou já respondida.'];
-    if ($aprovar) {
-        foreach ((json_decode((string)$m[0]['depois'], true) ?: []) as $k => $v) if (!cerebro_aplicar_config($k, $v)) return ['ok' => false, 'erro' => 'Essa sugestão não pode ser aplicada por aqui.'];
+    $quem = mb_substr((string)$quem, 0, 80);
+    $depois = json_decode((string)$m[0]['depois'], true) ?: [];
+    if ($aprovar) foreach ($depois as $k => $v) if (!in_array($k, CEREBRO_CONFIG_PERMITIDA, true)) return ['ok' => false, 'erro' => 'Essa sugestão não pode ser aplicada por aqui.'];
+    $status = $aprovar ? 'aplicada' : 'recusada';
+    $resultado = $aprovar ? ($depois ? 'Aplicado: ' . mb_substr(json_encode($depois, JSON_UNESCAPED_UNICODE), 0, 200) : 'Ciente') : 'Recusado: nada mudou';
+    try {
+        $up = $pdo->prepare("UPDATE cerebro_mudancas SET status=?, decidido_em=NOW(), decidido_por=?, resultado=? WHERE id=? AND status='pendente'");
+        $up->execute([$status, $quem, $resultado, (int)$id]);
+    } catch (Throwable $e) {   // banco ainda sem a migração 67
+        $up = $pdo->prepare("UPDATE cerebro_mudancas SET status=? WHERE id=? AND status='pendente'");
+        $up->execute([$status, (int)$id]);
     }
-    $pdo->prepare("UPDATE cerebro_mudancas SET status=?, origem='dono' WHERE id=?")->execute([$aprovar ? 'aplicada' : 'recusada', (int)$id]);
+    if ($up->rowCount() !== 1) return ['ok' => false, 'erro' => 'Essa pergunta já foi respondida.'];
+    if ($aprovar) foreach ($depois as $k => $v) cerebro_aplicar_config($k, $v);
     return ['ok' => true];
 }
 

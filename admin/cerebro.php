@@ -38,7 +38,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $r = cerebro_desfazer((int)($_POST['id'] ?? 0));
         flash($r['ok'] ? 'sucesso' : 'erro', $r['ok'] ? 'Mudança desfeita.' : $r['erro']);
     } elseif ($acao === 'responder') {
-        $r = cerebro_responder((int)($_POST['id'] ?? 0), ($_POST['resposta'] ?? '') === 'sim');
+        $r = cerebro_responder((int)($_POST['id'] ?? 0), ($_POST['resposta'] ?? '') === 'sim', $_SESSION['nome'] ?? 'admin');
         flash($r['ok'] ? 'sucesso' : 'erro', $r['ok'] ? 'Resposta registrada.' : $r['erro']);
     } elseif ($acao === 'controle') {
         $oque = (string)($_POST['o_que'] ?? '');
@@ -208,11 +208,12 @@ $esperandoTopo = nucleo_pronto() ? painel_n("SELECT COUNT(*)::int n FROM cerebro
     <?php if ($perguntas): ?>
     <div class="form-box largo">
         <h3>Perguntas que eu tenho para você</h3>
-        <?php foreach ($perguntas as $q): ?>
+        <?php foreach ($perguntas as $q): $temAcao = (json_decode((string)$q['depois'], true) ?: []) !== []; $rk = $q['risco'] ?? gds_risco($q['tipo']); ?>
         <div class="barra-linha" style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
-            <span><?= e($q['descricao']) ?></span>
+            <span><span class="pill <?= in_array($rk, ['alto', 'critico'], true) ? 'pill-aviso' : 'pill-neutro' ?>"><?= e(GDS_RISCOS[$rk] ?? 'Risco médio') ?></span> <?= e($q['descricao']) ?>
+                <span class="mini">Pedido por <?= e($q['origem'] === 'sistema' ? 'rotina automática' : $q['origem']) ?> em <?= date('d/m H:i', strtotime($q['criado_em'])) ?></span></span>
             <form method="post" style="display:flex;gap:6px"><?= csrf_campo() ?><input type="hidden" name="acao" value="responder"><input type="hidden" name="aba" value="aprendizado"><input type="hidden" name="id" value="<?= (int)$q['id'] ?>">
-                <button class="btn btn-sm" name="resposta" value="sim" type="submit">Entendi</button><button class="btn btn-ghost btn-sm" name="resposta" value="nao" type="submit">Dispensar</button></form>
+                <button class="btn btn-sm" name="resposta" value="sim" type="submit"><?= $temAcao ? 'Aprovar' : 'Entendi' ?></button><button class="btn btn-ghost btn-sm" name="resposta" value="nao" type="submit"><?= $temAcao ? 'Recusar' : 'Dispensar' ?></button></form>
         </div>
         <?php endforeach; ?>
     </div>

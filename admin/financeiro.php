@@ -5,36 +5,18 @@ exigir_login('admin');
 // Cobranças vencidas viram "atrasado" automaticamente
 $pdo->exec("UPDATE pagamentos_assinaturas SET status='atrasado' WHERE status='pendente' AND vencimento < CURRENT_DATE");
 
-// Marcar como pago: ativa a empresa, empurra o vencimento e já cria a próxima cobrança
+require_once __DIR__ . '/../includes/financeiro_conciliacao.php';
+// Marcar como pago: ativa a empresa, empurra o vencimento e já cria a próxima cobrança (idempotente)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['marcar_pago'])) {
-    $pg = $pdo->prepare("SELECT pa.*, p.ciclo, p.valor AS valor_plano, e.plano_id AS plano_atual FROM pagamentos_assinaturas pa
-        JOIN empresas e ON e.id = pa.empresa_id LEFT JOIN planos p ON p.id = e.plano_id WHERE pa.id=? AND pa.status <> 'pago'");
-    $pg->execute([(int)$_POST['pagamento_id']]);
-    if ($pg = $pg->fetch()) {
-        $intervalo = ($pg['ciclo'] ?? 'mensal') === 'anual' ? '1 year' : '1 month';
-        $metodo = in_array($_POST['metodo'] ?? '', ['pix', 'dinheiro', 'cartao', 'boleto', 'transferencia', 'manual'], true) ? $_POST['metodo'] : 'manual';
-        $pdo->beginTransaction();
-        // Só quem muda de "não pago" para "pago" segue: duplo clique ou o webhook do Mercado Pago no mesmo instante não dão baixa duas vezes
-        $up = $pdo->prepare("UPDATE pagamentos_assinaturas SET status='pago', pago_em=NOW(), metodo=COALESCE(metodo, ?) WHERE id=? AND status <> 'pago'");
-        $up->execute([$metodo, $pg['id']]);
-        if ($up->rowCount() !== 1) { $pdo->rollBack(); flash('erro', 'Essa cobrança já estava paga. Nada foi alterado.'); header('Location: financeiro.php'); exit; }
-        $novoVenc = $pdo->prepare("SELECT (GREATEST(?::date, CURRENT_DATE) + INTERVAL '$intervalo')::date AS d");
-        $novoVenc->execute([$pg['vencimento']]); $novoVenc = $novoVenc->fetch()['d'];
-        $pdo->prepare("UPDATE empresas SET status='ativo', vencimento=? WHERE id=?")->execute([$novoVenc, $pg['empresa_id']]);
-        $pdo->prepare("UPDATE usuarios SET ativo=true WHERE empresa_id=?")->execute([$pg['empresa_id']]);
-        if (isset($_POST['gerar_proxima']) && $pg['plano_atual']) {
-            $pdo->prepare("INSERT INTO pagamentos_assinaturas (empresa_id, plano_id, valor, vencimento, status) VALUES (?,?,?,?,'pendente')")
-                ->execute([$pg['empresa_id'], $pg['plano_atual'], $pg['valor_plano'] ?? $pg['valor'], $novoVenc]);
-        }
-        $pdo->commit();
-        require_once __DIR__ . '/../includes/mp_assinaturas.php';
-        mp_evento('baixa_manual', (int)$pg['id'], (int)$pg['empresa_id'], ['valor' => $pg['valor'], 'detalhe' => 'Baixa manual no Financeiro (' . $metodo . ') por ' . ($_SESSION['nome'] ?? 'admin')], 'baixa_manual:' . (int)$pg['id']);
-        mp_depois_da_baixa((int)$pg['empresa_id']);
-        flash('sucesso', 'Pagamento registrado. Empresa ativa até ' . date('d/m/Y', strtotime($novoVenc)) . '.');
-    } else {
-        flash('erro', 'Essa cobrança já estava paga (ou não existe). Nada foi alterado.');
-    }
+    $r = fin_baixa_manual((int)$_POST['pagamento_id'], (string)($_POST['metodo'] ?? 'manual'), isset($_POST['gerar_proxima']), $_SESSION['nome'] ?? 'admin');
+    flash($r['ok'] ? 'sucesso' : 'erro', $r['ok'] ? 'Pagamento registrado. Empresa ativa até ' . date('d/m/Y', strtotime($r['vencimento'])) . '.' : $r['erro']);
     header('Location: financeiro.php'); exit;
+}
+// Conciliar: a pessoa diz o que aconteceu com a cobrança vencida (baixa só com confirmação ou reconferência no MP)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['conciliar'])) {
+    $r = fin_conciliar((int)$_POST['pagamento_id'], (string)($_POST['categoria'] ?? ''), (string)($_POST['nota'] ?? ''), !empty($_POST['confirmo']), (string)($_POST['mp_id'] ?? ''), $_SESSION['nome'] ?? 'admin');
+    flash($r['ok'] ? (isset($r['aviso']) ? 'aviso' : 'sucesso') : 'erro', $r['ok'] ? ($r['aviso'] ?? 'Registrado: ' . FIN_CATEGORIAS[$r['categoria']][0] . '.') : $r['erro']);
+    header('Location: financeiro.php#conciliacao'); exit;
 }
 // Link de pagamento do Mercado Pago (Pix, cartão ou boleto): quando pagar, dá baixa sozinho
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['gerar_link'])) {
@@ -61,10 +43,10 @@ $pagamentos = $pdo->query("
     WHERE $where ORDER BY pa.vencimento DESC LIMIT 300")->fetchAll();
 
 $tot = $pdo->query("SELECT
-    COALESCE(SUM(valor) FILTER (WHERE status='pago'),0) pago,
+    COALESCE(SUM(valor) FILTER (WHERE status='pago' AND estornado_em IS NULL),0) pago,
     COALESCE(SUM(valor) FILTER (WHERE status='pendente'),0) pendente,
     COALESCE(SUM(valor) FILTER (WHERE status='atrasado'),0) atrasado,
-    COALESCE(SUM(valor) FILTER (WHERE status='pago' AND date_trunc('month', pago_em)=date_trunc('month', CURRENT_DATE)),0) mes
+    COALESCE(SUM(valor) FILTER (WHERE status='pago' AND estornado_em IS NULL AND date_trunc('month', pago_em)=date_trunc('month', CURRENT_DATE)),0) mes
     FROM pagamentos_assinaturas")->fetch();
 $temToken = trim(get_config('mercadopago_access_token', '')) !== '';
 // Conciliação: cobrança vencida há mais de 3 dias sem baixa. O sistema não presume pagamento: quem recebeu por fora
@@ -75,6 +57,13 @@ try {
         FROM pagamentos_assinaturas pa JOIN empresas e ON e.id = pa.empresa_id
         WHERE pa.status IN ('pendente','atrasado') AND pa.vencimento < CURRENT_DATE - 3 GROUP BY e.status")->fetchAll(PDO::FETCH_UNIQUE);
 } catch (PDOException $e) {}
+$concLista = [];
+try {
+    $concLista = $pdo->query("SELECT pa.id, pa.valor, pa.vencimento, e.nome, e.status AS empresa_status FROM pagamentos_assinaturas pa JOIN empresas e ON e.id = pa.empresa_id
+        WHERE pa.status IN ('pendente','atrasado') AND pa.vencimento < CURRENT_DATE - 3 ORDER BY pa.vencimento LIMIT 50")->fetchAll();
+} catch (PDOException $e) {}
+$concCls = fin_classificacoes(array_column($concLista, 'id'));
+$estados = fin_estados_resumo();
 ?>
 <!DOCTYPE html>
 <html lang="pt-br">
@@ -95,14 +84,56 @@ try {
 
     <?php if ($conc): $nConc = array_sum(array_column($conc, 'n')); ?>
     <div class="form-box largo" id="conciliacao"><h3>Conciliar <?= (int)$nConc ?> cobrança(s) vencida(s) há mais de 3 dias</h3>
-        <p class="dica">O GDS não presume que foi pago. Para cada uma: se o cliente pagou por fora (Pix direto, dinheiro), use <strong>Marcar pago</strong>; se não pagou, gere o link e cobre; se não vai cobrar, <strong>Cancelar</strong>.</p>
+        <p class="dica">O GDS não presume que foi pago. Diga o que aconteceu com cada uma: Pix direto ou transferência só dão baixa se você confirmar que viu o dinheiro; “Mercado Pago” só dá baixa depois de o GDS reconferir o pagamento lá. As outras opções apenas registram, sem mudar nada.</p>
         <ul style="margin:8px 0 0;padding-left:20px;display:grid;gap:4px">
         <?php foreach (['ativo' => 'de clientes ativos', 'pendente' => 'de empresas ainda pendentes (não ativadas)', 'suspenso' => 'de empresas suspensas', 'cancelado' => 'de empresas canceladas (provavelmente cancelar a cobrança)'] as $st => $rot): if (empty($conc[$st])) continue; $c = $conc[$st]; ?>
             <li><strong><?= (int)$c['n'] ?></strong> <?= e($rot) ?> · R$ <?= number_format((float)$c['v'], 2, ',', '.') ?><?= (int)$c['sem_link'] ? ' · ' . (int)$c['sem_link'] . ' sem link de pagamento' : '' ?></li>
         <?php endforeach; ?>
         </ul>
+        <div class="tabela-wrap" style="margin-top:12px"><table>
+            <thead><tr><th>Cobrança</th><th>Última classificação</th><th>O que aconteceu?</th></tr></thead>
+            <tbody>
+            <?php foreach ($concLista as $c): $cl = $concCls[(int)$c['id']] ?? null; ?>
+            <tr>
+                <td><strong><?= e($c['nome']) ?></strong><span class="mini">R$ <?= number_format((float)$c['valor'], 2, ',', '.') ?> · venceu <?= date('d/m/Y', strtotime($c['vencimento'])) ?> · empresa <?= e($c['empresa_status']) ?></span></td>
+                <td><?= $cl ? '<span class="pill pill-neutro" style="white-space:normal">' . e(FIN_CATEGORIAS[$cl['categoria']][0]) . '</span><span class="mini">' . e($cl['texto']) . ' · ' . date('d/m H:i', strtotime($cl['em'])) . '</span>' : '<span class="mini">Ainda não classificada</span>' ?></td>
+                <td>
+                    <form method="post" class="form-concilia" style="display:grid;gap:6px;min-width:220px">
+                        <?= csrf_campo() ?><input type="hidden" name="pagamento_id" value="<?= (int)$c['id'] ?>">
+                        <label class="sr-only" for="cat<?= (int)$c['id'] ?>">O que aconteceu com esta cobrança</label>
+                        <select id="cat<?= (int)$c['id'] ?>" name="categoria" required>
+                            <option value="">Escolha…</option>
+                            <?php foreach (FIN_CATEGORIAS as $k => [$rot]): ?><option value="<?= e($k) ?>"><?= e($rot) ?></option><?php endforeach; ?>
+                        </select>
+                        <label class="mini" style="display:flex;gap:6px;align-items:flex-start"><input type="checkbox" name="confirmo" value="1"> Conferi o dinheiro na conta (obrigatório para Pix direto ou transferência)</label>
+                        <label class="sr-only" for="mp<?= (int)$c['id'] ?>">Número do pagamento no Mercado Pago</label>
+                        <input id="mp<?= (int)$c['id'] ?>" name="mp_id" inputmode="numeric" maxlength="20" placeholder="Nº do pagamento no Mercado Pago (se for o caso)">
+                        <label class="sr-only" for="nota<?= (int)$c['id'] ?>">Observação</label>
+                        <input id="nota<?= (int)$c['id'] ?>" name="nota" maxlength="200" placeholder="Observação (opcional)">
+                        <button class="btn btn-sm" type="submit" name="conciliar" value="1">Registrar</button>
+                    </form>
+                </td>
+            </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table></div>
     </div>
     <?php endif; ?>
+
+    <section class="form-box largo" id="estadosFin" aria-labelledby="tituloEstados">
+        <h3 id="tituloEstados">Onde está o dinheiro</h3>
+        <p class="dica">Cada cobrança em um único estado. Quando não há registro para medir, aparece “dados insuficientes” em vez de zero.</p>
+        <div class="tabela-wrap"><table>
+            <thead><tr><th>Estado</th><th>Quantidade</th><th>Valor</th></tr></thead>
+            <tbody>
+            <?php foreach (FIN_ESTADOS as $k => $rot): $v = $estados[$k]; ?>
+            <tr><td><?= e($rot) ?></td>
+                <?php if ($v === null): ?><td colspan="2"><span class="mini">Dados insuficientes (nenhuma proposta registrada no Comercial)</span></td>
+                <?php else: ?><td><?= (int)$v['n'] ?></td><td>R$ <?= number_format((float)$v['valor'], 2, ',', '.') ?><?= !empty($v['sem_valor']) ? '<span class="mini">' . (int)$v['sem_valor'] . ' sem valor informado</span>' : '' ?></td><?php endif; ?></tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table></div>
+    </section>
     <div class="toolbar">
         <?php foreach (['abertos' => 'Em aberto', 'pago' => 'Pagos', 'todos' => 'Todos'] as $v => $l): ?>
         <a class="btn btn-sm <?= $filtro === $v ? '' : 'btn-ghost' ?>" href="?status=<?= $v ?>"><?= $l ?></a>
