@@ -55,7 +55,7 @@ async function versaoAtual(forcar = false) {
     return versaoWa || undefined;
 }
 
-const VERSAO = '1.5.0';
+const VERSAO = '1.6.0';
 const INICIO = Date.now();
 const NO_ANDROID = String(process.env.PREFIX || '').includes('com.termux') || fs.existsSync('/data/data/com.termux');
 
@@ -93,9 +93,23 @@ travarProcesso();
 // ---------- Histórico para o site (Admin → WhatsApp → Saúde da conexão) ----------
 const eventos = [];
 function registrar({ em, ...e }) {
-    eventos.push({ ...e, em: Math.floor((em || Date.now()) / 1000) });   // em: milissegundos → segundos
+    const ev = { ...e, em: Math.floor((em || Date.now()) / 1000) };   // em: milissegundos → segundos
+    eventos.push(ev);
     if (eventos.length > 200) eventos.splice(0, eventos.length - 200);
+    logEstruturado(ev);
 }
+// Registro estruturado (uma linha JSON por evento) em dados/eventos.log: serve para diagnosticar o aparelho mesmo
+// quando o site não recebeu. Sem texto de mensagem nem número de cliente; gira em 1 MB (fica o .1 anterior).
+function logEstruturado(ev) {
+    try {
+        const arq = path.join(DADOS, 'eventos.log');
+        if (fs.existsSync(arq) && fs.statSync(arq).size > 1024 * 1024) fs.renameSync(arq, arq + '.1');
+        fs.mkdirSync(DADOS, { recursive: true });
+        fs.appendFileSync(arq, JSON.stringify({ quando: new Date(ev.em * 1000).toISOString(), versao: VERSAO, ...ev }) + '\n');
+    } catch { /* registro é ajuda, nunca derruba o conector */ }
+}
+// Batimento: o site mostra há quanto tempo chegou/saiu a última mensagem (sem conteúdo)
+let ultRecebida = 0, ultEnviada = 0;
 if (fimAnterior) registrar({ tipo: 'reiniciou', forcado: fimAnterior.forcado, seg: fimAnterior.parado_seg || 0 });
 // Um erro solto não pode derrubar o conector inteiro
 process.on('unhandledRejection', (e) => console.log(new Date().toISOString().slice(0, 19), 'erro ignorado:', e?.message || e));
@@ -195,7 +209,13 @@ async function iniciar(nome, numeroPareamento = '') {
             }
         }
         if (u.connection === 'open') {
-            inst.estado = 'open'; inst.qr = inst.qrBase64 = inst.pareamento = inst.numeroPareamento = null; inst.tentativas = 0;
+            inst.estado = 'open'; inst.qr = inst.qrBase64 = inst.pareamento = inst.numeroPareamento = null;
+            inst.abertoEm = Date.now();
+            // Só zera o contador de tentativas depois de 2 min de conexão estável: antes, uma conexão que abria e
+            // caía em 30 s (rajada de 428) religava sempre em 2 s, sem freio.
+            if (inst.estavel) clearTimeout(inst.estavel);
+            inst.estavel = setTimeout(() => { if (inst.sock === sock && inst.estado === 'open') { inst.tentativas = 0; inst.disjNivel = 0; inst.quedas = []; } }, 120000);
+            inst.estavel.unref?.();
             inst.dono = sock.user?.id || null;
             inst.confirmarSaida = 0;
             log(nome, 'conectado', (inst.dono || '').split(':')[0]);
@@ -208,7 +228,8 @@ async function iniciar(nome, numeroPareamento = '') {
             const codigo = u.lastDisconnect?.error?.output?.statusCode;
             const motivo = String(u.lastDisconnect?.error?.message || '').slice(0, 120);
             const estavaAberta = inst.estado === 'open';
-            inst.estado = 'close'; inst.sock = null;
+            inst.estado = 'close'; inst.sock = null; inst.abertoEm = 0;
+            if (inst.estavel) { clearTimeout(inst.estavel); inst.estavel = null; }
             if (inst.parado) return;
             if (codigo === DisconnectReason.loggedOut) {
                 // O aviso de "saiu" às vezes chega numa queda comum: confere uma vez antes de apagar o login
@@ -246,12 +267,28 @@ async function iniciar(nome, numeroPareamento = '') {
     return inst;
 }
 
-// Religa sozinho, cada vez esperando um pouco mais (2 s, 4 s, 8 s, 16 s… até 30 s); nunca desiste
+// Religa sozinho, cada vez esperando um pouco mais (2 s, 4 s, 8 s, 16 s… até 30 s).
+// Disjuntor: 6 quedas em 10 min = para de insistir por 5 min (depois 10, depois 15). Religar a cada 2 s sem fim
+// parece robô para o WhatsApp e não resolve internet ruim. Zera depois de 2 min de conexão estável.
+const DISJ_QUEDAS = 6, DISJ_JANELA = 600000, DISJ_PAUSA = 300000;
 function agendarReligar(inst, codigo) {
     if (inst.parado || inst.religar) return;
     let atraso = codigo === DisconnectReason.restartRequired ? 500 : Math.min(30000, 2000 * 2 ** Math.min(inst.tentativas++, 4));
     if (codigo === DisconnectReason.connectionReplaced) atraso = Math.max(atraso, 30000);
     if (codigo === 403) atraso = Math.max(atraso, 300000);   // número recusado: insistir rápido só piora
+    if (codigo !== DisconnectReason.restartRequired) {
+        const agora = Date.now();
+        inst.quedas = (inst.quedas || []).filter((t) => agora - t < DISJ_JANELA);
+        inst.quedas.push(agora);
+        if (inst.quedas.length >= DISJ_QUEDAS) {
+            inst.disjNivel = Math.min(3, (inst.disjNivel || 0) + 1);
+            atraso = Math.max(atraso, DISJ_PAUSA * inst.disjNivel);
+            registrar({ tipo: 'disjuntor', inst: inst.nome, n: inst.quedas.length, seg: Math.round(atraso / 1000) });
+            log(inst.nome, `⚠ ${inst.quedas.length} quedas em 10 min: pausando as religações por ${Math.round(atraso / 60000)} min`);
+            inst.quedas = [];
+            inst.disjuntorAte = agora + atraso;
+        }
+    }
     log(inst.nome, `conexão caiu (código ${codigo ?? '?'}), religando em ${Math.round(atraso / 1000)}s`);
     const numero = inst.numeroPareamento || '';       // conexão por código ainda não concluída: continua por código
     inst.religar = setTimeout(() => {
@@ -312,6 +349,7 @@ function lerRecebida(m) {
     return r;
 }
 function guardarRecebida(instancia, r) {
+    ultRecebida = Date.now();
     if (process.env.WEBHOOK_URL && !ponte) {
         // Formato da Evolution API (o GDS e outros sistemas já entendem)
         fetch(process.env.WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15000),
@@ -354,12 +392,15 @@ function enviarTexto(inst, numero, texto) {
         // Religando? espera até 45 s antes de desistir (a mensagem não se perde: volta para a fila do site)
         for (let i = 0; i < 45 && (inst.estado !== 'open' || !inst.sock) && !inst.parado; i++) await esperar(1000);
         if (inst.estado !== 'open' || !inst.sock) throw Object.assign(new Error('O WhatsApp deste número não está conectado (religando).'), { status: 409, religando: true });
+        // Acabou de religar: espera a sessão assentar antes de mandar (evita rajada logo na volta)
+        const aquecer = (inst.abertoEm || 0) + 8000 - Date.now();
+        if (aquecer > 0) await esperar(aquecer);
         // Confere o número no WhatsApp (resolve o 9º dígito dos celulares brasileiros)
         const [achado] = (await inst.sock.onWhatsApp(numero)) || [];
         if (!achado?.exists) throw Object.assign(new Error(`O número ${numero} não tem WhatsApp.`), { status: 400 });
         const r = await inst.sock.sendMessage(achado.jid, { text: texto });
         if (r?.key?.id) { enviadosPeloConector.add(r.key.id); if (enviadosPeloConector.size > 3000) enviadosPeloConector.delete(enviadosPeloConector.values().next().value); }
-        inst.ultimoEnvio = Date.now();
+        inst.ultimoEnvio = Date.now(); ultEnviada = inst.ultimoEnvio;
         return r;
     });
     inst.fila = tarefa.catch(() => {});
@@ -525,7 +566,14 @@ function anotarFalhaSite(det) {
     falhaSite ??= { desde: Date.now(), n: 0 };
     falhaSite.n++; falhaSite.det = det;
 }
-const infoConector = () => ({ versao: VERSAO, inicio: Math.floor(INICIO / 1000), plataforma: NO_ANDROID ? 'android' : process.platform, node: process.version });
+const seg = (ms) => (ms ? Math.floor(ms / 1000) : 0);
+const infoConector = () => {
+    const abertas = [...instancias.values()].filter((i) => i.estado === 'open' && i.abertoEm);
+    const disj = Math.max(0, ...[...instancias.values()].map((i) => (i.disjuntorAte > Date.now() ? i.disjuntorAte : 0)));
+    return { versao: VERSAO, inicio: seg(INICIO), plataforma: NO_ANDROID ? 'android' : process.platform, node: process.version,
+        ult_recebida: seg(ultRecebida), ult_enviada: seg(ultEnviada), aberto_desde: abertas.length ? seg(Math.min(...abertas.map((i) => i.abertoEm))) : 0,
+        disjuntor_ate: seg(disj) };
+};
 
 async function voltaPonte(p) {
     const estados = [...instancias.values()].map((i) => ({

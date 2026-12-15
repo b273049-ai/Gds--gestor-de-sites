@@ -73,6 +73,8 @@ try { $res += clube_rotina(); } catch (Throwable $e) { $res['clube'] = 'erro'; }
 try { require_once __DIR__ . '/includes/marketing_ia.php'; $res += mkt_rotina(); } catch (Throwable $e) { $res['marketing'] = 'erro'; }
 // Mercado Pago: confere as cobranças com link que ainda estão em aberto (reserva do webhook)
 try { require_once __DIR__ . '/includes/mp_assinaturas.php'; $res += mp_rotina(); } catch (Throwable $e) { $res['mp'] = 'erro'; }
+// Pesquisa de satisfação: só faz algo depois que o admin ligar (sat_ligada = '1'); desligada é só uma leitura de configuração
+try { require_once __DIR__ . '/includes/satisfacao.php'; $res += sat_rotina(); } catch (Throwable $e) { $res['satisfacao'] = 'erro'; }
 // Caçadas de prospecção continuam mesmo com a tela fechada
 try { require_once __DIR__ . '/includes/prospeccao_cacada_auto.php'; $res += pca_rotina(); } catch (Throwable $e) { $res['cacada_auto'] = 'erro'; error_log('GDS caçada automática: ' . $e->getMessage()); }
 try { $res += prosp_rotina(); } catch (Throwable $e) { $res['prospeccao'] = 'erro'; }

@@ -15,6 +15,11 @@ Atualizado em 2026-12-15. Serve para uma próxima sessão continuar sem repetir 
   - `prosp_oferta` corrigida (SQL e reversão em `docs/auditoria/HISTORICO_DE_CORRECOES.md`);
   - os arquivos de cada commit enviados pela regra 11.
 
+- 3ª rodada (missão mestra, 2026-12-15): WhatsApp (classificação das quedas, conector 1.6.0 com disjuntor, lote
+  pequeno ao religar), `api/saude.php` para monitor externo, conciliação por categoria e estados financeiros,
+  risco único e registro completo das aprovações (migração 67), pesquisa de satisfação desligada (migração 68).
+  Mapa: `docs/operacao/MAPA_ARQUITETURA.md`.
+
 ## Pendências (com motivo)
 | Item | Estado | O que falta |
 |---|---|---|
@@ -24,16 +29,18 @@ Atualizado em 2026-12-15. Serve para uma próxima sessão continuar sem repetir 
 | Indicações da plataforma (GDS indica GDS) | IMPLEMENTADO, TESTADO LOCALMENTE | Migração 66: antifraude (autoindicação, já cliente, já prospect) e +1 mês só no 1º pagamento confirmado, uma vez |
 | Onboarding/checklist de implantação do cliente | IMPLEMENTADO | Fila do ciclo (Cérebro → Vendas) mostra o que falta por cliente; Relatórios → Ciclo de vida mostra os estágios |
 | Conciliação das 7 cobranças vencidas | BLOQUEADO (dono) | Financeiro → "Conciliar": marcar pago o que foi recebido por fora, cancelar o que não será cobrado |
-| Conector do WhatsApp instável (77 quedas/24 h) | PENDENTE (dono) | Estabilizar o aparelho do conector; a rampa só pede para subir com conexão estável |
+| Conector do WhatsApp instável | PENDENTE (dono) | 8 quedas reais/24 h (o resto eram religações de segundos). Instalar o conector 1.6.0 (zip em `entregas/`) e estabilizar o aparelho |
+| Monitor externo do cron | PENDENTE (dono) | Cadastrar `https://sitegestor.com/api/saude.php` num monitor grátis (UptimeRobot) |
+| Pesquisa de satisfação | PRONTA, DESLIGADA | O dono liga em Relatórios depois de ver a demonstração |
 | LTV e churn com histórico | PARCIAL | O funil mostra MRR e estornos; churn e LTV dependem de meses de dados |
 | Arquivos `*bak47*` no servidor | PENDENTE | Avaliar e apagar só com cópia segura |
 
 ## Como verificar
 ```bash
 tests/ambiente/subir.sh && source tests/ambiente/env.sh
-php tests/unidade.php        # 88/88 em 2026-12-15
+php tests/unidade.php        # 117/117 em 2026-12-15 (missão mestra)
 node tests/seguranca.cjs     # 45/45
-node tests/funcional.cjs     # 63/63 (rode num ambiente recém-criado: a suíte não é idempotente)
+node tests/funcional.cjs     # 65/65 (rode num ambiente recém-criado: a suíte não é idempotente)
 ```
 
 Matriz das Sessões 10 e 11 (60 compromissos): `docs/operacao/MATRIZ_SESSOES_10_11.md`.

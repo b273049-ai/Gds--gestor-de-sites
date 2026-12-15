@@ -37,3 +37,16 @@
   `mp_webhook_secret` em Admin → Configurações → Mercado Pago. Validação em produção só com uma cobrança legítima.
 - **Indicações entre clientes do GDS** (indique e ganhe para a plataforma): não implementado nesta rodada. Existe só
   a indicação dos clientes de cada empresa (`site/indica.php`).
+
+## Atualização 2026-12-15 (missão mestra)
+| Prioridade | Pendência | Motivo | Próximo passo |
+|---|---|---|---|
+| **Alta** | Atualizar o conector do WhatsApp para 1.6.0 no aparelho | Roda no aparelho do dono; não dá para publicar pela Hostinger | Zip em `entregas/`; passo a passo no `whatsapp-conector/LEIA-ME.md` |
+| **Alta** | Aparelho do conector some (6 vezes, ≈ 79 min em 24 h) | Energia, Wi-Fi ou economia de bateria do aparelho | Deixar na tomada, tirar da economia de bateria, Wi-Fi fixo. A rampa só sobe com estabilidade |
+| Média | Causa do code 500 "Stream Errored (ack)" a cada ~50 min | Pesquisa não confirmou a causa; volta em ~4 s e não tira do ar | Acompanhar no `dados/eventos.log` do conector 1.6.0; agora aparece como "padrão repetido" |
+| **Alta** | Cadastrar monitor externo grátis em `https://sitegestor.com/api/saude.php` | Exige conta do dono (UptimeRobot ou similar) | Monitor HTTP a cada 5 min, alerta por e-mail |
+| **Alta** | Conciliar as 7 cobranças vencidas (R$ 419,60 de 4 ativas; R$ 219,80 de 2 pendentes; R$ 69,90 de 1 cancelada) | Só o dono sabe o que foi pago por fora | Financeiro → classificar cada uma (Pix, transferência, em aberto, negociação, informação insuficiente) |
+| **Alta** | Token do Mercado Pago | Credencial do dono | Admin → Configurações |
+| Média | Estorno manual (fora do MP) não é registrável no painel | Exige fluxo novo de devolução; não foi pedido | Por ora, registrar como nota na conciliação |
+| Média | Ligar a pesquisa de satisfação | Decisão do dono (contato com clientes) | Relatórios → "ver a demonstração" → "Ligar a pesquisa" |
+| Média | Cópia do backup fora da hospedagem | Manual (Supabase Free) | Baixar 1 por semana em Admin → Backup do banco |

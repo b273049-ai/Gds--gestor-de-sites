@@ -114,7 +114,8 @@ function prosp_janela_proxima_abertura($agora = null) {
 const PROSP_RAMPA = [30, 60, 120, 200];
 const PROSP_RAMPA_DIAS_MIN = 3;
 
-// Decisão pura (testável): $ind = ['nivel','quedas_24h','falhas_24h','enviados_24h']
+// Decisão pura (testável): $ind = ['nivel','quedas_24h','falhas_24h','enviados_24h','fora_24h','tempestade']
+// quedas_24h = só quedas REAIS (wa_ponte_classificar); religação automática de segundos não conta.
 function prosp_rampa_decidir($estagio, $diasNoEstagio, array $ind) {
     $estagio = max(0, min(count(PROSP_RAMPA) - 1, (int)$estagio));
     $nivel = (string)($ind['nivel'] ?? 'pouco');
@@ -122,14 +123,19 @@ function prosp_rampa_decidir($estagio, $diasNoEstagio, array $ind) {
     $falhas = (int)($ind['falhas_24h'] ?? 0);
     $env = (int)($ind['enviados_24h'] ?? 0);
     $taxaFalha = $env > 0 ? $falhas / max(1, $env + $falhas) : ($falhas > 0 ? 1 : 0);
-    if ($nivel === 'ruim' || $quedas >= 6 || ($falhas >= 3 && $taxaFalha >= 0.1)) {
-        return ['estagio' => max(0, $estagio - 1), 'acao' => $estagio > 0 ? 'desceu' : 'manteve',
-                'motivo' => $nivel === 'ruim' ? 'muita gente pedindo para parar ou recusando' : ($quedas >= 6 ? "o conector caiu $quedas vezes em 24 h" : "$falhas envios falharam em 24 h")];
+    $fora = (int)($ind['fora_24h'] ?? 0);
+    $tempestade = (int)($ind['tempestade'] ?? 0);
+    if ($nivel === 'ruim' || $quedas >= 6 || $fora >= 7200 || $tempestade > 0 || ($falhas >= 3 && $taxaFalha >= 0.1)) {
+        $motivo = $nivel === 'ruim' ? 'muita gente pedindo para parar ou recusando'
+            : ($quedas >= 6 ? "o conector caiu de verdade $quedas vezes em 24 h"
+            : ($fora >= 7200 ? 'o WhatsApp ficou ' . round($fora / 3600, 1) . ' h fora do ar em 24 h'
+            : ($tempestade > 0 ? "a conexão caiu $tempestade vezes em 15 minutos (rajada)" : "$falhas envios falharam em 24 h")));
+        return ['estagio' => max(0, $estagio - 1), 'acao' => $estagio > 0 ? 'desceu' : 'manteve', 'motivo' => $motivo];
     }
     if ($estagio >= count(PROSP_RAMPA) - 1) return ['estagio' => $estagio, 'acao' => 'manteve', 'motivo' => 'já está no teto da rampa'];
     if ($diasNoEstagio < PROSP_RAMPA_DIAS_MIN) return ['estagio' => $estagio, 'acao' => 'manteve', 'motivo' => 'menos de ' . PROSP_RAMPA_DIAS_MIN . ' dias neste degrau'];
     if ($nivel !== 'bom') return ['estagio' => $estagio, 'acao' => 'manteve', 'motivo' => $nivel === 'pouco' ? 'poucos envios para avaliar' : 'indicadores em atenção'];
-    if ($quedas >= 3 || $falhas > 0) return ['estagio' => $estagio, 'acao' => 'manteve', 'motivo' => 'conexão instável nas últimas 24 h'];
+    if ($quedas >= 3 || $falhas > 0 || $fora >= 1800) return ['estagio' => $estagio, 'acao' => 'manteve', 'motivo' => 'conexão instável nas últimas 24 h'];
     return ['estagio' => $estagio + 1, 'acao' => 'subiu', 'motivo' => 'número saudável e conexão estável'];
 }
 
@@ -143,11 +149,11 @@ function prosp_rampa_estado() {
 function prosp_rampa_indicadores() {
     global $pdo;
     $s = prosp_piloto_saude();
-    $quedas = 0;
-    if (function_exists('wa_ponte_saude')) { try { $quedas = (int)(wa_ponte_saude()['quedas_24h'] ?? 0); } catch (Throwable $e) { $quedas = 0; } }
+    $quedas = 0; $fora = 0; $tempestade = 0;
+    if (function_exists('wa_ponte_saude')) { try { $w = wa_ponte_saude(); $quedas = (int)($w['quedas_24h'] ?? 0); $fora = (int)($w['fora_24h'] ?? 0); $tempestade = (int)($w['tempestade'] ?? 0); } catch (Throwable $e) { $quedas = 0; } }
     $r = $pdo->query("SELECT COUNT(*) FILTER (WHERE status='enviado') env, COUNT(*) FILTER (WHERE status='erro') err FROM whatsapp_mensagens
         WHERE ref_tipo='prospect' AND evento='prosp_cadencia' AND criado_em > NOW() - INTERVAL '1 day'")->fetch();
-    return ['nivel' => $s['nivel'], 'quedas_24h' => $quedas, 'falhas_24h' => (int)$r['err'], 'enviados_24h' => (int)$r['env']];
+    return ['nivel' => $s['nivel'], 'quedas_24h' => $quedas, 'falhas_24h' => (int)$r['err'], 'enviados_24h' => (int)$r['env'], 'fora_24h' => $fora, 'tempestade' => $tempestade];
 }
 
 // Proposta de subida do teto: uma pergunta pendente por vez no Cérebro (Aprovar → aplica o degrau novo)
@@ -161,7 +167,9 @@ function prosp_rampa_propor($de, $para, $motivo) {
 }
 function prosp_rampa_retirar_propostas($porque) {
     global $pdo;
-    try { $pdo->prepare("UPDATE cerebro_mudancas SET status='recusada', descricao = descricao || ? WHERE status='pendente' AND tipo='prosp_rampa'")->execute([' (retirada: ' . $porque . ')']); } catch (Throwable $e) {}
+    try { $pdo->prepare("UPDATE cerebro_mudancas SET status='recusada', descricao = descricao || ?, decidido_em=NOW(), decidido_por='sistema', resultado=? WHERE status='pendente' AND tipo='prosp_rampa'")
+              ->execute([' (retirada: ' . $porque . ')', mb_substr('Retirada pelo sistema: ' . $porque, 0, 300)]); }
+    catch (Throwable $e) { try { $pdo->prepare("UPDATE cerebro_mudancas SET status='recusada', descricao = descricao || ? WHERE status='pendente' AND tipo='prosp_rampa'")->execute([' (retirada: ' . $porque . ')']); } catch (Throwable $e2) {} }
 }
 
 // Roda no máximo uma vez por dia (dentro da rotina do piloto)
@@ -360,7 +368,7 @@ function prosp_painel_fila() {
         $r['visto_ha'] = max(0, time() - $visto);
         $r['conector'] = $r['visto_ha'] < 75 ? 'online' : 'offline';
     }
-    if (function_exists('wa_ponte_saude')) { try { $r['quedas_24h'] = (int)(wa_ponte_saude()['quedas_24h'] ?? 0); } catch (Throwable $e) {} }
+    if (function_exists('wa_ponte_saude')) { try { $w = wa_ponte_saude(); $r['quedas_24h'] = (int)($w['quedas_24h'] ?? 0); $r['religacoes_24h'] = (int)($w['religacoes_24h'] ?? 0); } catch (Throwable $e) {} }
     return $r;
 }
 

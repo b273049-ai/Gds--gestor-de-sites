@@ -81,3 +81,8 @@ ferramenta recusa banco com dados.
 - **Semanal:** baixar a cópia mais recente pelo painel e guardar fora da hospedagem.
 - **Mensal:** restaurar uma cópia baixada num Postgres local, com os passos acima, e anotar o tempo gasto (mede o RTO).
 - **Antes de migração grande:** "Fazer backup agora" no painel.
+
+## Monitoramento externo (2026-12-15)
+O backup roda pelo cron. Se o cron parar, o backup também para. Para saber disso sem depender de abrir o painel,
+cadastre `https://sitegestor.com/api/saude.php` num monitor grátis (ex.: UptimeRobot, a cada 5 min): ele responde
+**503** quando o cron está há mais de 20 min sem rodar ou o banco não responde. A resposta não traz nenhum dado.

@@ -118,7 +118,7 @@ function jp_auditar($a, $risco, $resultado) {
         require_once __DIR__ . '/cerebro.php';
         $canal = !empty($GLOBALS['jarvis_canal_whatsapp']) ? 'whatsapp' : 'painel';
         cerebro_mudanca('jarvis_acao', 'Jarvis executou "' . (string)($a['tipo'] ?? '?') . '" (risco ' . $risco . ', pelo ' . $canal . ', usuário ' . (int)($_SESSION['usuario_id'] ?? 0) . ')',
-            ['acao' => $a], ['resultado' => mb_substr((string)($resultado['texto'] ?? ''), 0, 300)], 'aplicada', 'jarvis');
+            ['acao' => $a], ['resultado' => mb_substr((string)($resultado['texto'] ?? ''), 0, 300)], 'aplicada', 'jarvis', $risco);
     } catch (Throwable $e) { error_log('GDS auditoria Jarvis: ' . $e->getMessage()); }
 }
 

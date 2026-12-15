@@ -43,6 +43,13 @@ Deixe-o no carregador e no Wi-Fi. Pode ser outro celular, não precisa ser o do 
 
 Rodar **só um** conector por número. O `ligar-android.sh` não abre um segundo se já houver um ligado.
 
+**Versão 1.6.0 (para de religar em rajada):** se a conexão cair 6 vezes em 10 minutos, o conector pausa as
+religações por 5 minutos (depois 10, depois 15) em vez de insistir a cada 2 segundos, o que o WhatsApp vê como robô.
+O contador de tentativas só zera depois de 2 minutos de conexão estável. Logo depois de religar, espera 8 segundos
+antes de enviar, e o site manda no máximo 3 mensagens por vez nos 5 primeiros minutos (não despeja a fila inteira).
+Cada evento também é gravado em `dados/eventos.log` (uma linha por evento, sem texto de mensagem), útil para o
+suporte. O painel agora separa **quedas reais** de **religações automáticas** (as que voltam em segundos).
+
 **Versão 1.2 (não cai mais à toa):** religa sozinho para sempre quando a internet oscila ou o celular
 dorme (antes o site mandava "parar" e ele desistia), vigia conexões que morrem sem avisar, atualiza a
 versão do WhatsApp Web sozinho e segura a mensagem até 45 s enquanto religa (nada se perde).

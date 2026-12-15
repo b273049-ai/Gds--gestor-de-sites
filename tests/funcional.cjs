@@ -95,6 +95,55 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     exigir(sql(`SELECT COUNT(*) FROM pagamentos_eventos WHERE tipo='baixa_manual' AND pagamento_id=${pid}`) === '1', 'evento de baixa manual não gravou exatamente 1 vez');
   });
 
+  await teste('api', 'saúde pública: 200 com cron em dia, 503 com cron atrasado, só ok/falha e nada de POST', async () => {
+    const c = await L.request.newContext({ baseURL: BASE });
+    const antes = sql(`SELECT valor FROM configuracoes WHERE chave='cron_ultimo'`);
+    const gravar = (q) => sql(`INSERT INTO configuracoes (chave, valor) VALUES ('cron_ultimo', '{"quando":${q}}') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor`);
+    try {
+      gravar(Math.floor(Date.now() / 1000) - 60);
+      const r1 = await c.get('/api/saude.php');
+      const j1 = await r1.json();
+      exigir(r1.status() === 200 && j1.ok === true && j1.cron === 'em_dia', `em dia: ${r1.status()} ${JSON.stringify(j1)}`);
+      exigir(JSON.stringify(Object.keys(j1).sort()) === '["banco","cron","ok"]', 'a saúde pública devolveu campos a mais: ' + Object.keys(j1));
+      gravar(Math.floor(Date.now() / 1000) - 3600);
+      const r2 = await c.get('/api/saude.php');
+      exigir(r2.status() === 503 && (await r2.json()).cron === 'atrasado', `cron atrasado deveria dar 503: ${r2.status()}`);
+      exigir((await c.post('/api/saude.php')).status() === 405, 'POST deveria dar 405');
+    } finally {
+      if (antes) sql(`UPDATE configuracoes SET valor='${antes.replace(/'/g, "''")}' WHERE chave='cron_ultimo'`); else sql(`DELETE FROM configuracoes WHERE chave='cron_ultimo'`);
+    }
+  });
+
+  await teste('satisfacao', 'pesquisa: link inválido 404, demonstração não grava, convite grava uma vez, ligar exige admin + CSRF', async () => {
+    const c = await L.request.newContext({ baseURL: BASE });
+    exigir((await c.get('/site/satisfacao.php?t=zzz')).status() === 404, 'link inválido deveria dar 404');
+    exigir((await c.get('/site/satisfacao.php?t=' + 'a'.repeat(24))).status() === 404, 'código inexistente deveria dar 404');
+    const d = await c.get('/site/satisfacao.php?demo=1'); const hd = await d.text();
+    exigir(d.status() === 200 && !ERRO_PHP.test(hd) && /name="nota"/.test(hd), 'demonstração não abriu ' + d.status());
+    exigir(/content-security-policy/i.test(Object.keys(d.headers()).join(' ')), 'página pública sem CSP');
+    const n0 = Number(sql('SELECT count(*) FROM satisfacao_respostas'));
+    await c.post('/site/satisfacao.php?demo=1', { form: { nota: '8' } });
+    exigir(Number(sql('SELECT count(*) FROM satisfacao_respostas')) === n0, 'a demonstração gravou resposta');
+    const tok = 'b'.repeat(24);
+    sql(`INSERT INTO satisfacao_respostas (empresa_id, token) VALUES (${A.empresa_id}, '${tok}')`);
+    try {
+      const r1 = await c.post('/site/satisfacao.php?t=' + tok, { form: { nota: '10', comentario: '<script>x</script>' } });
+      exigir(r1.status() === 200 && !ERRO_PHP.test(await r1.text()), 'resposta deu erro');
+      await c.post('/site/satisfacao.php?t=' + tok, { form: { nota: '0' } });
+      exigir(sql(`SELECT nota FROM satisfacao_respostas WHERE token='${tok}'`) == 10, 'a segunda resposta sobrescreveu a primeira');
+      const h2 = await (await c.get('/site/satisfacao.php?t=' + tok)).text();
+      exigir(!h2.includes('<script>x</script>'), 'comentário saiu sem escapar');
+    } finally { sql(`DELETE FROM satisfacao_respostas WHERE token='${tok}'`); }
+    const emp = await sessao(A.email);
+    const re = await emp.post('/admin/relatorios.php', { form: { sat_ligar: '1', csrf_token: await csrfDe(emp, '/empresa/index.php') }, maxRedirects: 0 });
+    exigir(sql("SELECT COALESCE((SELECT valor FROM configuracoes WHERE chave='sat_ligada'),'0')") === '0', 'empresa conseguiu ligar a pesquisa (status ' + re.status() + ')');
+    const ad = await sessao(FIX.admin.email);
+    const sem = await ad.post('/admin/relatorios.php', { form: { sat_ligar: '1' }, maxRedirects: 0 });
+    exigir([302, 303, 419].includes(sem.status()) && sql("SELECT COALESCE((SELECT valor FROM configuracoes WHERE chave='sat_ligada'),'0')") === '0', 'ligou sem CSRF: ' + sem.status());
+    const hr = await (await ad.get('/admin/relatorios.php')).text();
+    exigir(!ERRO_PHP.test(hr) && /id="satisfacao"/.test(hr) && /Dados insuficientes/.test(hr), 'seção de satisfação não apareceu nos relatórios');
+  });
+
   console.log('== Jarvis (sem IA) ==');
   const jv = async (c, t, texto) => (await c.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'falar', texto }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
   await teste('jarvis', 'tela abre e comandos do negócio respondem sem IA com dados reais', async () => {

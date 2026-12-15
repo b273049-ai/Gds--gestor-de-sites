@@ -1397,3 +1397,32 @@ a IA só decide onde eles ficam. No Estúdio IA, "Cor dos botões" troca a cor d
 - **Planos antigos:** planos abaixo de R$ 100/mês continuam valendo para quem já os tem, mas aparecem desativados
   ("só contratos antigos") para cliente novo.
 
+
+## Missão mestra (2026-12-15): WhatsApp estável, monitor externo, conciliação, aprovações e satisfação
+
+- **Admin → WhatsApp → saúde do conector:** as quedas agora são separadas em **quedas reais** (o aparelho sumiu ou
+  demorou para voltar), **religações automáticas** (o WhatsApp derrubou e o conector voltou em segundos — não
+  atrapalham) e **falhas do site** (a ponte não respondeu). Mostra a **disponibilidade** em 24 h, o tempo fora do ar,
+  a fila (pendentes, a mais velha, último envio e último recebimento) e três alertas: **rajada** (8+ quedas em
+  15 min), **padrão repetido** (a mesma queda em intervalo regular) e **fila parada** (online mas sem enviar há 15 min).
+  A rampa do piloto usa só as quedas reais, o tempo fora (≥ 2 h desce, ≥ 30 min segura) e as rajadas.
+- **Conector 1.6.0:** registro estruturado em `dados/eventos.log`, **disjuntor** (6 quedas em 10 min → pausa de
+  5/10/15 min em vez de religar sem parar), só zera as tentativas depois de 2 min estável, espera 8 s antes de
+  enviar e, ao religar, o site manda a fila **em lotes de 3** por 5 min (não despeja o acumulado).
+- **Monitor externo grátis:** `https://sitegestor.com/api/saude.php` responde **200** quando banco e cron estão em
+  dia e **503** quando o cron passou de 20 min parado. Cadastre essa URL num monitor grátis (ex.: UptimeRobot, a cada
+  5 min, alerta por e-mail). A resposta só diz ok/falha — nenhum dado da plataforma.
+- **Financeiro → conciliação:** cada cobrança pode ser classificada como **Pix direto, transferência, Mercado Pago,
+  em aberto, em negociação ou informação insuficiente**. Pix e transferência só dão baixa com a caixa "Conferi o
+  dinheiro" marcada; Mercado Pago é reconferido na API do MP (sem token, fica "informação insuficiente"). Tudo fica
+  registrado (quem, quando, nota). O quadro **"Onde está o dinheiro"** mostra cada cobrança num único estado
+  (proposto, contratado, a vencer, vencido, negociação, não conciliado, recebido, estornado, cancelado); sem dado,
+  aparece "dados insuficientes", nunca zero inventado. Estorno sai dos totais e, se era o único pagamento de quem
+  veio por indicação, a indicação vira "estornada" e você recebe um aviso (os dias já dados não são tirados sozinhos).
+- **Cérebro → aprovações:** toda mudança tem **risco** (baixo, médio, alto, crítico — a mesma tabela do Jarvis) e
+  guarda quem pediu, o quê, por quê, os dados antes/depois, quando, **quem aprovou ou recusou, quando e o resultado**.
+- **Relatórios → Pesquisa de satisfação (desligada):** pergunta de 0 a 10 por WhatsApp para os clientes do GDS com
+  mais de 30 dias, no máximo uma vez a cada 90 dias, 3 por vez. **Só começa quando você clicar em "Ligar a
+  pesquisa"** (fica registrado). Antes, veja como o cliente recebe em "ver a demonstração" (não grava nada). Nota de
+  0 a 6 avisa você e marca o cliente como **risco alto de cancelamento** na Inteligência. O NPS só aparece com 3 ou
+  mais respostas.

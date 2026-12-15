@@ -127,6 +127,7 @@ function mp_processar_pagamento($mpPaymentId) {
     if (in_array($status, ['refunded', 'charged_back', 'cancelled'], true)) {
         if (mp_evento('estorno', $pagId, (int)$info['empresa_id'], ['valor' => $info['valor'], 'valor_pago' => $pago, 'mp_status' => $status], $chave) === false) return ['ok' => true, 'repetido' => true];
         try { $pdo->prepare("UPDATE pagamentos_assinaturas SET estornado_em=COALESCE(estornado_em, NOW()) WHERE id=? AND mp_payment_id=?")->execute([$pagId, (string)$p['id']]); } catch (PDOException $e) {}
+        try { require_once __DIR__ . '/financeiro_conciliacao.php'; fin_indicacao_apos_estorno((int)$info['empresa_id']); } catch (Throwable $e) {}
         if ($info['pa_status'] === 'pago') {
             if (!function_exists('prosp_alertar') && is_file(__DIR__ . '/prospeccao.php')) require_once __DIR__ . '/prospeccao.php';
             if (function_exists('prosp_alertar')) prosp_alertar("⚠ Pagamento de {$info['nome']} voltou no Mercado Pago ($status). Não conta mais como recebido: confira em Admin → Financeiro.");

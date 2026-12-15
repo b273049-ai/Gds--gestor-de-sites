@@ -189,7 +189,8 @@ function prosp_indica_validar($quemId, $wa) {
 
 function prosp_indica_motivo($v) {
     return ['autoindicacao' => 'o número é da própria empresa que indicou', 'ja_cliente' => 'esse número já é cliente do GDS',
-        'ja_prospect' => 'o GDS já tinha falado com esse número antes'][$v] ?? '';
+        'ja_prospect' => 'o GDS já tinha falado com esse número antes',
+        'estornada' => 'o primeiro pagamento foi estornado (o prêmio já dado não foi retirado; decisão do dono)'][$v] ?? '';
 }
 
 // Prêmio da indicação: +1 mês para quem indicou, UMA vez, só quando o indicado faz o PRIMEIRO pagamento confirmado

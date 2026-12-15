@@ -2,6 +2,16 @@
 require_once __DIR__ . '/../includes/auth.php';
 exigir_login('admin');
 require_once __DIR__ . '/../includes/inteligencia.php';
+require_once __DIR__ . '/../includes/satisfacao.php';
+// Pesquisa de satisfação: ligar/desligar é decisão do admin, registrada (quem e quando) no Cérebro
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['sat_ligar'])) {
+    $ligar = $_POST['sat_ligar'] === '1';
+    if (!sat_pronto()) flash('erro', 'O banco ainda não tem a tabela da pesquisa. Abra o Diagnóstico para atualizar.');
+    else { sat_definir($ligar, $_SESSION['nome'] ?? 'admin'); flash('sucesso', $ligar ? 'Pesquisa ligada: o cron convida até ' . SAT_LOTE . ' clientes por vez, cada um no máximo a cada ' . SAT_INTERVALO_DIAS . ' dias.' : 'Pesquisa desligada: nenhum convite novo sai.'); }
+    header('Location: relatorios.php#satisfacao'); exit;
+}
+$sat = sat_resumo();
+$satDetr = $sat ? sat_detratores_recentes() : [];
 $saude = intel_saude_empresas();
 $prev = intel_previsao($saude);
 $ciclo = intel_ciclo_vida($saude);
@@ -72,6 +82,21 @@ function barra($rotulo, $valor, $max, $texto = null, $cor = null) {
             <p class="dica" style="margin-top:10px">Valor médio já pago por cliente (LTV): <strong><?= intel_dinheiro($ciclo['ltv_medio']) ?></strong> em <?= (int)$ciclo['pagantes'] ?> cliente(s) que já pagaram · total recebido <?= intel_dinheiro($ciclo['ltv_total']) ?> · cancelamento acumulado <?= e(number_format($ciclo['taxa_cancelamento'], 1, ',', '.')) ?>%</p>
             <p class="dica">Quem chamar agora (implantação, cobrança e risco, cliente por cliente) fica na fila do ciclo: <a class="link" href="cerebro.php?aba=vendas">Cérebro → Vendas (ciclo do cliente)</a>.</p>
         </div>
+        <section class="form-box largo" id="satisfacao" aria-labelledby="tituloSat"><h3 id="tituloSat">Satisfação dos clientes</h3>
+            <?php if (!sat_pronto()): ?><p class="dica">A tabela da pesquisa ainda não foi criada neste banco (abra o Diagnóstico).</p>
+            <?php else: $lig = sat_ligada(); ?>
+            <p class="dica"><span class="pill <?= $lig ? 'pill-ok' : 'pill-neutro' ?>"><?= $lig ? 'Ligada' : 'Desligada' ?></span>
+                <?= $lig ? 'O cron convida pelo WhatsApp da plataforma até ' . SAT_LOTE . ' clientes ativos (há mais de ' . SAT_CARENCIA_DIAS . ' dias) por vez, cada um no máximo a cada ' . SAT_INTERVALO_DIAS . ' dias.' : 'Nenhum convite sai enquanto estiver desligada. Veja antes como o cliente recebe:' ?>
+                <a class="link" href="/site/satisfacao.php?demo=1" target="_blank" rel="noopener">ver a demonstração</a> (não grava nada).</p>
+            <form method="post" style="margin:10px 0" onsubmit="return confirm(<?= e(json_encode($lig ? 'Desligar a pesquisa?' : 'Ligar a pesquisa? Os convites começam a sair pelo WhatsApp na próxima volta do cron.')) ?>)">
+                <?= csrf_campo() ?><button class="btn btn-sm <?= $lig ? 'btn-ghost' : '' ?>" type="submit" name="sat_ligar" value="<?= $lig ? '0' : '1' ?>"><?= $lig ? 'Desligar a pesquisa' : 'Ligar a pesquisa' ?></button>
+            </form>
+            <?php if ($sat && $sat['suficiente']): ?>
+            <p>NPS <strong><?= (int)$sat['nps'] ?></strong> · média <?= e(number_format((float)$sat['media'], 1, ',', '')) ?> · <?= (int)$sat['respostas'] ?> resposta(s) de <?= (int)$sat['convites'] ?> convite(s) em 180 dias</p>
+            <?php else: ?><p class="dica">Dados insuficientes: <?= (int)($sat['respostas'] ?? 0) ?> resposta(s) em 180 dias (o NPS aparece a partir de 3).</p><?php endif; ?>
+            <?php if ($satDetr): ?><p class="dica">Nota baixa (0–6) nos últimos 90 dias, vale ligar: <?php foreach ($satDetr as $i => $d): ?><?= $i ? ', ' : '' ?><a class="link" href="empresa_editar.php?id=<?= (int)$d['empresa_id'] ?>"><?= e($d['nome']) ?></a> (<?= (int)$d['nota'] ?>)<?php endforeach; ?></p><?php endif; ?>
+            <?php endif; ?>
+        </section>
         <div class="form-box largo"><h3>Receita de assinaturas (6 meses)</h3><br>
             <?php foreach ($receitaMensal as $r): ?><?= barra($r['mes'], (float)$r['total'], $maxReceita, 'R$ ' . number_format($r['total'], 2, ',', '.')) ?><?php endforeach; ?>
         </div>
