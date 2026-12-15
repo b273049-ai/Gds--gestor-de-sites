@@ -781,9 +781,9 @@ function jp_executar_acao($a, $guardarDesfazer = true) {
             case 'venda_status':
                 $de = (string)$a['de']; $para = (string)$a['para'];
                 if (!in_array([$de, $para], [['aguardando', 'pago'], ['pago', 'comissao_paga']], true)) break;
-                $q = $pdo->prepare("UPDATE vendas_vendedor SET status = ?, pago_em = CASE WHEN ? = 'pago' THEN NOW() ELSE pago_em END, comissao_paga_em = CASE WHEN ? = 'comissao_paga' THEN NOW() ELSE comissao_paga_em END WHERE id = ? AND status = ? RETURNING cliente_nome");
-                $q->execute([$para, $para, $para, $id, $de]); $cn = $q->fetchColumn();
-                if (!$cn) return ['texto' => "Essa venda já mudou de situação, $t."];
+                require_once __DIR__ . '/financeiro_rentabilidade.php';   // "pago" só com recebimento confirmado do cliente
+                $rv = fin_venda_mudar($id, $de, $para); $cn = $rv['nome'] ?? '';
+                if (!$rv['ok']) return ['texto' => "Não deu, $t: " . $rv['erro']];
                 jarvis_registrar('vendas', "Venda $cn: $de → $para");
                 return ['texto' => $para === 'pago' ? "Pagamento de $cn confirmado, $t. A comissão foi liberada para o vendedor." : "Comissão de $cn marcada como paga, $t."];
             case 'aprovar':
