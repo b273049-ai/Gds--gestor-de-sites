@@ -127,6 +127,21 @@ teste('pausa: resposta pelo painel (autor humano) também pausa', function () us
     return prosp_humano_assumiu($pid) ?: 'não pausou';
 });
 
+teste('painel: fila mostra pendente, agendada, expirada e falha de hoje, e conector desligado sem sinal', function () use ($pdo, $pid) {
+    $antes = prosp_painel_fila();
+    $ins = $pdo->prepare("INSERT INTO whatsapp_mensagens (telefone, texto, evento, ref_tipo, ref_id, status, enviar_apos, criado_em) VALUES ('5561900000000', 't', 'prosp_cadencia', 'prospect', ?, ?, ?, NOW())");
+    $ins->execute([$pid, 'pendente', null]);
+    $ins->execute([$pid, 'pendente', date('Y-m-d H:i:s', time() + 7200)]);
+    $ins->execute([$pid, 'expirado', null]);
+    $ins->execute([$pid, 'erro', null]);
+    set_config('wa_ponte_visto', (string)(time() - 3600));
+    $d = prosp_painel_fila();
+    $ok = $d['pendentes'] === $antes['pendentes'] + 1 && $d['agendadas'] === $antes['agendadas'] + 1 && $d['expiradas_hoje'] === $antes['expiradas_hoje'] + 1
+        && $d['falhas_hoje'] === $antes['falhas_hoje'] + 1 && $d['conector'] === 'offline';
+    set_config('wa_ponte_visto', (string)time());
+    return ($ok && prosp_painel_fila()['conector'] === 'online') ?: json_encode([$antes, $d]);
+});
+
 // Limpeza
 $pdo->prepare("DELETE FROM whatsapp_mensagens WHERE ref_tipo='prospect' AND ref_id=?")->execute([$pid]);
 $pdo->prepare("DELETE FROM prospects WHERE id=?")->execute([$pid]);

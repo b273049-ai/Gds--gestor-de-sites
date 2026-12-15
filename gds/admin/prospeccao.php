@@ -622,6 +622,16 @@ $webhookUrl = $aWa['tipo'] !== 'ponte' ? prosp_url_base() . '/api/whatsapp_receb
                 <div><strong id="ptFalhas"><?= (int)$piloto['saude']['falhas'] ?></strong><span>falhas de envio</span></div>
             </div>
             <p class="dica" id="ptRampaTxt">📈 Teto de hoje pela rampa de aquecimento: <strong><?= (int)$piloto['rampa']['teto'] ?>/dia</strong> (30 → 60 → 120 → 200; só sobe com o número saudável e conexão estável, e desce com sinal de risco)<?= $piloto['rampa']['motivo'] !== '' ? ' · última avaliação: ' . e($piloto['rampa']['motivo']) : '' ?>. Envio automático só das <?= (int)$piloto['janela'][0] ?>h às <?= (int)$piloto['janela'][1] ?>h; se você responder um lead, a IA fica quieta com ele por 24 h.</p>
+            <?php $pf = prosp_painel_fila(); $visto = $pf['visto_ha'] === null ? 'nunca conectou' : ($pf['visto_ha'] < 120 ? 'há ' . (int)$pf['visto_ha'] . ' s' : ($pf['visto_ha'] < 7200 ? 'há ' . (int)($pf['visto_ha'] / 60) . ' min' : 'há ' . (int)($pf['visto_ha'] / 3600) . ' h')); ?>
+            <div class="kpis piloto-kpis" id="ptFila" role="group" aria-label="Fila e conector do WhatsApp">
+                <div><strong class="<?= $pf['conector'] === 'online' ? '' : 'temp-quente' ?>"><?= $pf['conector'] === 'online' ? '🟢 ligado' : '🔴 desligado' ?></strong><span>conector (<?= e($visto) ?><?= $pf['quedas_24h'] ? ', ' . (int)$pf['quedas_24h'] . ' quedas em 24 h' : '' ?>)</span></div>
+                <div><strong><?= (int)$pf['pendentes'] ?></strong><span>na fila agora<?= $pf['agendadas'] ? ' · ' . (int)$pf['agendadas'] . ' para a próxima janela' : '' ?></span></div>
+                <div><strong><?= (int)$pf['enviadas_hoje'] ?></strong><span>enviadas hoje</span></div>
+                <div><strong class="<?= $pf['falhas_hoje'] ? 'temp-quente' : '' ?>"><?= (int)$pf['falhas_hoje'] ?></strong><span>falhas hoje</span></div>
+                <div><strong><?= (int)$pf['respostas_hoje'] ?></strong><span>responderam hoje</span></div>
+                <div><strong><?= (int)$pf['optout_7d'] ?> / <?= (int)$pf['recusas_7d'] ?></strong><span>pediram para parar / recusaram (7 dias)</span></div>
+            </div>
+            <?php if ($pf['expiradas_hoje']): ?><p class="dica">🧹 <?= (int)$pf['expiradas_hoje'] ?> mensagem(ns) automática(s) ficaram atrasadas e foram descartadas (não saem fora de hora quando o conector volta).</p><?php endif; ?>
             <p class="dica" id="ptSaude"><?= ['pouco' => '📊 A saúde do número aparece depois de umas 15 mensagens.', 'bom' => '🟢 Número saudável: as pessoas respondem e quase ninguém pede para parar.', 'atencao' => '🟡 Atenção: pouca resposta ou alguns pedidos para parar. Reveja a 1ª mensagem e o público.', 'ruim' => '🔴 Risco alto: muita gente pedindo para parar. O piloto pausa sozinho se piorar.'][$piloto['saude']['nivel']] ?></p>
             <p class="dica">Perfil: <strong id="ptPerfil"><?= e($piloto['perfil_txt']) ?></strong></p>
             <div class="sprint-acoes"><button type="button" class="btn btn-ghost btn-sm" onclick="PR.pilotoAgora(this)">⏩ Mandar a próxima agora</button><span class="muted" id="ptUltimo"></span></div>
@@ -700,8 +710,8 @@ $webhookUrl = $aWa['tipo'] !== 'ponte' ? prosp_url_base() . '/api/whatsapp_receb
                 <h4>🤖 Vendedora IA</h4>
                 <p class="dica">Regra: a IA nunca fecha, nunca dá desconto e só fala o preço que <b>você definiu para cada lead</b> (na conversa, em "💰 Preço deste lead"). Sem preço definido, ela não responde valor e te avisa. Quando o lead aceita, você fecha em "🎉 Fechou! Virar cliente".</p>
                 <div class="form-row">
-                    <div><label for="ptOferta">Oferta geral <small class="muted">(sua referência e o texto do fechamento; a IA não usa para responder preço)</small></label><input id="ptOferta" maxlength="160" value="<?= e(get_config('prosp_oferta', '')) ?>" placeholder="Ex.: 1º mês por R$ 49, depois R$ 97/mês, sem fidelidade"></div>
-                    <div><label for="ptValor">Valor da 1ª cobrança (R$) <small class="muted">(gera o link do Mercado Pago)</small></label><input id="ptValor" inputmode="decimal" maxlength="10" value="<?= e(get_config('prosp_oferta_valor', '')) ?>" placeholder="49,00"></div>
+                    <div><label for="ptOferta">Oferta geral <small class="muted">(sua referência e o texto do fechamento; a IA não usa para responder preço)</small></label><input id="ptOferta" maxlength="160" value="<?= e(get_config('prosp_oferta', '')) ?>" placeholder="Ex.: criação R$ 1.000 + R$ 149,90/mês com domínio e suporte"></div>
+                    <div><label for="ptValor">Valor da 1ª cobrança (R$) <small class="muted">(gera o link do Mercado Pago)</small></label><input id="ptValor" inputmode="decimal" maxlength="10" value="<?= e(get_config('prosp_oferta_valor', '')) ?>" placeholder="1.000,00"></div>
                     <div><label for="ptPagamento">Como o cliente paga <small class="muted">(se não usar o Mercado Pago)</small></label><input id="ptPagamento" maxlength="200" value="<?= e(get_config('prosp_pagamento', '')) ?>" placeholder="Ex.: Pix na chave 61999999999 (nome Fulano) e me manda o comprovante"></div>
                 </div>
                 <label for="ptInclui">O que está incluído <small class="muted">(a IA usa quando perguntam "o que vem")</small></label>
@@ -1047,7 +1057,7 @@ $webhookUrl = $aWa['tipo'] !== 'ponte' ? prosp_url_base() . '/api/whatsapp_receb
         <label for="dcEmail">E-mail do dono para entrar no painel <small class="muted">(opcional: dá para trocar depois)</small></label>
         <input type="email" id="dcEmail" placeholder="dono@email.com" autocomplete="off">
         <label for="dcPlano">Plano</label>
-        <select id="dcPlano"><option value="0">Definir depois (30 dias para pagar)</option><?php foreach ($planosLista as $pl): ?><option value="<?= (int)$pl['id'] ?>"><?= e($pl['nome']) ?> · R$ <?= number_format((float)$pl['valor'], 2, ',', '.') ?></option><?php endforeach; ?></select>
+        <select id="dcPlano"><option value="0">Definir depois (30 dias para pagar)</option><?php require_once __DIR__ . '/../includes/comercial_pisos.php'; $pisoMensal = comercial_pisos()['mensal']; foreach ($planosLista as $pl): $abaixo = (float)$pl['valor'] > 0 && (float)$pl['valor'] + 0.001 < $pisoMensal; ?><option value="<?= (int)$pl['id'] ?>"<?= $abaixo ? ' disabled' : '' ?>><?= e($pl['nome']) ?> · R$ <?= number_format((float)$pl['valor'], 2, ',', '.') ?><?= $abaixo ? ' (só contratos antigos)' : '' ?></option><?php endforeach; ?></select>
         <label class="check"><input type="checkbox" id="dcPublicar" checked> Publicar o site agora (o cliente já pode ver e usar)</label>
         <div class="dc-res" id="dcRes" hidden></div>
         <div class="sprint-acoes"><button type="submit" class="btn" id="dcBtn">Criar empresa e site</button><button type="button" class="btn btn-ghost" onclick="document.getElementById('dlgCliente').close()">Fechar</button></div>
