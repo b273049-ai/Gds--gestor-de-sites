@@ -17,6 +17,7 @@
 //   em alta e publica com 1 toque). Depois de auditado, dá para postar direto.
 // ============================================================
 require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/atendimento_respostas.php';
 
 const SOC_IG_VERSAO = 'v24.0';
 const SOC_IG_ESCOPOS = 'instagram_business_basic,instagram_business_content_publish,instagram_business_manage_comments,instagram_business_manage_messages';
@@ -642,6 +643,7 @@ function soc_normalizar($t) {
 }
 // Palavras que mostram interesse de compra (além da palavra-chave do post)
 function soc_tem_interesse($texto, $palavra = '') {
+    if (function_exists('atd_palavra_cadastrada') && atd_palavra_cadastrada($texto)) return true;
     $t = ' ' . preg_replace('/[^A-Z0-9 ]/', ' ', soc_normalizar($texto)) . ' ';
     $lista = array_filter(array_merge([soc_normalizar($palavra), soc_normalizar(get_config('mkt_palavra', 'QUERO'))],
         ['QUERO', 'EU QUERO', 'PRECO', 'QUANTO CUSTA', 'QUANTO E', 'VALOR', 'COMO FUNCIONA', 'TENHO INTERESSE', 'INTERESSE', 'ME MANDA', 'MANDA PRA MIM', 'COMO FACO', 'INFO']));
@@ -654,7 +656,8 @@ function soc_link_whats($origem) {
     if (strlen($n) <= 11) $n = '55' . $n;
     return 'https://wa.me/' . $n . '?text=' . rawurlencode('Oi! Vim pelo Instagram' . ($origem ? " ($origem)" : '') . ' e quero saber mais.');
 }
-function soc_texto_dm($usuario, $post) {
+function soc_texto_dm($usuario, $post, $textoCliente = '') {
+    if (function_exists('atd_dm_variada') && ($atd = atd_dm_variada($usuario, $post, $textoCliente)) !== '') return $atd;
     $modelo = get_config('mkt_dm_texto', '') ?: "Oi, {nome}! 👋 Vi seu comentário e já te mando: {isca}\n\nMe conta: qual é o seu negócio? Se preferir, me chama no WhatsApp: {whats}";
     $isca = trim((string)($post['dm_texto'] ?? '')) ?: (get_config('mkt_isca', '') ?: 'eu monto uma prévia GRÁTIS do site do seu negócio, com agendamento e WhatsApp automático, pra você ver como fica. Sem compromisso.');
     $txt = strtr($modelo, ['{nome}' => $usuario ? '@' . $usuario : 'tudo bem', '{isca}' => $isca, '{whats}' => soc_link_whats('post')]);
@@ -679,7 +682,7 @@ function soc_ig_comentario($v) {
     } catch (PDOException $e) { return 'repetido'; }
     if (get_config('mkt_dm_auto', '1') !== '1') return 'salvo';
     // 1) Resposta privada no direct (a Meta permite 1 por comentário, em até 7 dias)
-    $r = soc_ig_enviar_msg(['recipient' => ['comment_id' => $cid], 'message' => ['text' => soc_texto_dm((string)($de['username'] ?? ''), $post)]]);
+    $r = soc_ig_enviar_msg(['recipient' => ['comment_id' => $cid], 'message' => ['text' => soc_texto_dm((string)($de['username'] ?? ''), $post, $texto)]]);
     $ok = !empty($r['json']['message_id']) || !empty($r['json']['recipient_id']);
     $pdo->prepare("UPDATE marketing_leads SET respondido=?, erro=? WHERE id=?")->execute([$ok, $ok ? null : mb_substr(soc_ig_erro($r), 0, 300), $leadId]);
     // 2) Resposta pública curta (mostra que você responde e gera mais conversa no post)
@@ -706,7 +709,7 @@ function soc_ig_mensagem($m) {
         try {
             $pdo->prepare("INSERT INTO marketing_leads (rede, origem, externo_id, usuario_id, texto) VALUES ('instagram','direct',?,?,?)")->execute([$mid ?: null, $de, mb_substr($texto, 0, 1000)]);
         } catch (PDOException $e) { return 'repetido'; }
-        $r = soc_ig_enviar_dm($de, soc_texto_dm('', []));
+        $r = soc_ig_enviar_dm($de, soc_texto_dm('', [], $texto));
         $pdo->prepare("UPDATE marketing_leads SET respondido=?, erro=? WHERE id=?")->execute([$r['ok'], $r['ok'] ? null : $r['erro'], (int)$pdo->lastInsertId()]);
         soc_avisar_lead('', $texto, null, $r['ok']);
         return 'respondido';
@@ -718,6 +721,10 @@ function soc_ig_mensagem($m) {
         soc_lead_para_prospeccao($lead, $fone, $texto);
         soc_ig_enviar_dm($de, 'Perfeito! Já anotei aqui e te chamo no WhatsApp ' . substr($fone, 2) . ' rapidinho. 🙌');
         return 'whatsapp';
+    }
+    if (function_exists('atd_regra_dm') && ($regra = atd_regra_dm($lead, $texto)) !== null) {
+        if ($regra !== '') soc_ig_enviar_dm($de, $regra);
+        return 'regra';
     }
     if (get_config('mkt_dm_ia', '1') === '1' && function_exists('ia_configurada') && ia_configurada()) {
         $resp = soc_ia_responder_dm($lead, $texto);
