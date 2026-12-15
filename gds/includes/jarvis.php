@@ -210,7 +210,7 @@ function jarvis_numeros() {
     return [
         'clientes_ativos' => (int)($um("SELECT COUNT(*) c FROM empresas WHERE status='ativo'")['c'] ?? 0),
         'mrr' => (float)$prev['mrr'],
-        'receita_mes' => (float)($um("SELECT COALESCE(SUM(valor),0) v FROM pagamentos_assinaturas WHERE status='pago' AND date_trunc('month', pago_em) = date_trunc('month', CURRENT_DATE)")['v'] ?? 0),
+        'receita_mes' => (float)($um("SELECT COALESCE(SUM(valor),0) v FROM pagamentos_assinaturas WHERE status='pago' AND estornado_em IS NULL AND date_trunc('month', pago_em) = date_trunc('month', CURRENT_DATE)")['v'] ?? 0),
         'previsao_30' => (float)$prev['mes1'],
         'em_risco' => (float)$prev['em_risco'],
         'atrasadas' => (int)($atras['c'] ?? 0), 'atrasadas_valor' => (float)($atras['v'] ?? 0),

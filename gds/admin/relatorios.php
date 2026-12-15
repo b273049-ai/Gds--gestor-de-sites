@@ -15,7 +15,7 @@ try {
 $receitaMensal = $pdo->query("
     SELECT TO_CHAR(m, 'MM/YYYY') AS mes, COALESCE(SUM(pa.valor),0) AS total
     FROM generate_series(date_trunc('month', CURRENT_DATE) - INTERVAL '5 months', date_trunc('month', CURRENT_DATE), INTERVAL '1 month') m
-    LEFT JOIN pagamentos_assinaturas pa ON pa.status='pago' AND date_trunc('month', pa.pago_em) = m
+    LEFT JOIN pagamentos_assinaturas pa ON pa.status='pago' AND pa.estornado_em IS NULL AND date_trunc('month', pa.pago_em) = m
     GROUP BY m ORDER BY m")->fetchAll();
 $maxReceita = max(1, ...array_map(fn($r) => (float)$r['total'], $receitaMensal));
 

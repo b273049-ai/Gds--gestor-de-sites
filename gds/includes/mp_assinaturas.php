@@ -19,6 +19,20 @@ function mp_url_base() {
 }
 function mp_webhook_url() { return mp_url_base() . '/api/mercadopago_webhook.php'; }
 
+// Histórico financeiro e idempotência (migração 65). $chave única: o mesmo aviso nunca é registrado duas vezes.
+// Devolve true quando gravou agora, false quando a chave já existia (ou a tabela ainda não existe → null).
+function mp_evento($tipo, $pagamentoId, $empresaId, $dados = [], $chave = null) {
+    global $pdo;
+    try {
+        $st = $pdo->prepare("INSERT INTO pagamentos_eventos (pagamento_id, empresa_id, tipo, chave, valor, valor_pago, mp_status, detalhe) VALUES (?,?,?,?,?,?,?,?)
+            ON CONFLICT (chave) WHERE chave IS NOT NULL DO NOTHING");
+        $st->execute([$pagamentoId ?: null, $empresaId ?: null, mb_substr($tipo, 0, 30), $chave !== null ? mb_substr($chave, 0, 120) : null,
+            isset($dados['valor']) ? round((float)$dados['valor'], 2) : null, isset($dados['valor_pago']) ? round((float)$dados['valor_pago'], 2) : null,
+            isset($dados['mp_status']) ? mb_substr((string)$dados['mp_status'], 0, 30) : null, isset($dados['detalhe']) ? mb_substr((string)$dados['detalhe'], 0, 300) : null]);
+        return $st->rowCount() === 1;
+    } catch (Throwable $e) { return null; }
+}
+
 // Link de pagamento de uma cobrança (reaproveita o que já foi gerado)
 function mp_link_assinatura($pagamentoId) {
     global $pdo;
@@ -36,6 +50,7 @@ function mp_link_assinatura($pagamentoId) {
     ]);
     if (!$r['ok']) return $r;
     $pdo->prepare("UPDATE pagamentos_assinaturas SET link_pagamento=?, mp_preferencia=?, metodo=COALESCE(metodo, 'mercadopago') WHERE id=?")->execute([$r['link'], $r['id'], $pa['id']]);
+    mp_evento('link_gerado', (int)$pa['id'], (int)$pa['empresa_id'], ['valor' => $pa['valor']], 'link:' . (int)$pa['id']);
     return ['ok' => true, 'link' => $r['link']];
 }
 
@@ -50,12 +65,13 @@ function mp_cobranca_nova($empresaId, $valor, $planoId = null, $dias = 3) {
         $st = $pdo->prepare("INSERT INTO pagamentos_assinaturas (empresa_id, plano_id, valor, vencimento, status) VALUES (?,?,?, CURRENT_DATE + ?::int, 'pendente') RETURNING id");
         $st->execute([(int)$empresaId, $planoId ?: null, round((float)$valor, 2), (int)$dias]);
         $id = (int)$st->fetchColumn();
+        mp_evento('cobranca_emitida', $id, (int)$empresaId, ['valor' => $valor], 'emitida:' . $id);
     }
     return mp_link_assinatura($id) + ['pagamento_id' => $id];
 }
 
 // Dá baixa: pago, empresa ativa, vencimento avança 1 ciclo (mesma regra do Financeiro)
-function mp_baixar_assinatura($pagamentoId, $metodo, $refGateway = null) {
+function mp_baixar_assinatura($pagamentoId, $metodo, $refGateway = null, $valorPago = null) {
     global $pdo;
     $pg = $pdo->prepare("SELECT pa.*, p.ciclo FROM pagamentos_assinaturas pa JOIN empresas e ON e.id = pa.empresa_id LEFT JOIN planos p ON p.id = e.plano_id WHERE pa.id=? AND pa.status <> 'pago'");
     $pg->execute([(int)$pagamentoId]);
@@ -65,6 +81,16 @@ function mp_baixar_assinatura($pagamentoId, $metodo, $refGateway = null) {
     $up = $pdo->prepare("UPDATE pagamentos_assinaturas SET status='pago', pago_em=NOW(), metodo=?, referencia_gateway=COALESCE(?, referencia_gateway) WHERE id=? AND status <> 'pago'");
     $up->execute([mb_substr((string)$metodo, 0, 30), $refGateway, $pg['id']]);
     if ($up->rowCount() !== 1) { $pdo->rollBack(); return null; } // outro processo já deu baixa
+    if ($valorPago !== null) {
+        try { // id do Mercado Pago único: o mesmo pagamento não quita duas cobranças (migração 65)
+            $pdo->exec('SAVEPOINT mp_id');
+            $pdo->prepare("UPDATE pagamentos_assinaturas SET mp_payment_id=?, valor_pago=? WHERE id=?")->execute([$refGateway, round((float)$valorPago, 2), $pg['id']]);
+            $pdo->exec('RELEASE SAVEPOINT mp_id');
+        } catch (PDOException $e) {
+            $pdo->exec('ROLLBACK TO SAVEPOINT mp_id');
+            if ($e->getCode() === '23505') { $pdo->rollBack(); return null; } // esse pagamento já quitou outra cobrança
+        }
+    }
     $nv = $pdo->prepare("SELECT (GREATEST(COALESCE(e.vencimento, CURRENT_DATE), CURRENT_DATE) + INTERVAL '$intervalo')::date FROM empresas e WHERE e.id=?");
     $nv->execute([$pg['empresa_id']]); $novoVenc = $nv->fetchColumn();
     $pdo->prepare("UPDATE empresas SET status='ativo', vencimento=? WHERE id=?")->execute([$novoVenc, $pg['empresa_id']]);
@@ -73,7 +99,9 @@ function mp_baixar_assinatura($pagamentoId, $metodo, $refGateway = null) {
     return $novoVenc;
 }
 
-// Confere um pagamento no Mercado Pago (o webhook só diz "mudou": a verdade vem da API)
+// Confere um pagamento no Mercado Pago (o webhook só diz "mudou": a verdade vem da API).
+// Regras: só pagamento aprovado, em real, com valor ≥ ao cobrado dá baixa; estorno/contestação marca estornado_em
+// (não conta como recebido); cada (pagamento, status) é processado uma vez só (pagamentos_eventos.chave).
 function mp_processar_pagamento($mpPaymentId) {
     global $pdo;
     $r = mp_api('GET', '/v1/payments/' . rawurlencode((string)$mpPaymentId), mp_plat_token());
@@ -81,14 +109,37 @@ function mp_processar_pagamento($mpPaymentId) {
     if (empty($p['id'])) return ['ok' => false, 'erro' => $r['erro'] ?: 'pagamento não encontrado'];
     if (!preg_match('/^gds-assin-(\d+)$/', (string)($p['external_reference'] ?? ''), $m)) return ['ok' => true, 'ignorado' => 'não é assinatura'];
     $pagId = (int)$m[1];
-    if (($p['status'] ?? '') !== 'approved') return ['ok' => true, 'status' => $p['status'] ?? '?'];
-    $st = $pdo->prepare("SELECT pa.valor, e.id empresa_id, e.nome, e.whatsapp, e.slug FROM pagamentos_assinaturas pa JOIN empresas e ON e.id=pa.empresa_id WHERE pa.id=?");
+    $status = (string)($p['status'] ?? '');
+    $st = $pdo->prepare("SELECT pa.valor, pa.status AS pa_status, e.id empresa_id, e.nome, e.whatsapp, e.slug FROM pagamentos_assinaturas pa JOIN empresas e ON e.id=pa.empresa_id WHERE pa.id=?");
     $st->execute([$pagId]);
     $info = $st->fetch();
     if (!$info) return ['ok' => false, 'erro' => 'cobrança não existe'];
-    if ((float)($p['transaction_amount'] ?? 0) + 0.01 < (float)$info['valor']) return ['ok' => false, 'erro' => 'valor pago menor que o cobrado'];
-    $venc = mp_baixar_assinatura($pagId, 'mercadopago ' . ($p['payment_type_id'] ?? ''), (string)$p['id']);
+    $pago = round((float)($p['transaction_amount'] ?? 0), 2);
+    $chave = 'mp:' . preg_replace('/\D/', '', (string)$p['id']) . ':' . preg_replace('/[^a-z_]/', '', $status);
+
+    if (in_array($status, ['refunded', 'charged_back', 'cancelled'], true)) {
+        if (mp_evento('estorno', $pagId, (int)$info['empresa_id'], ['valor' => $info['valor'], 'valor_pago' => $pago, 'mp_status' => $status], $chave) === false) return ['ok' => true, 'repetido' => true];
+        try { $pdo->prepare("UPDATE pagamentos_assinaturas SET estornado_em=COALESCE(estornado_em, NOW()) WHERE id=? AND mp_payment_id=?")->execute([$pagId, (string)$p['id']]); } catch (PDOException $e) {}
+        if ($info['pa_status'] === 'pago') {
+            if (!function_exists('prosp_alertar') && is_file(__DIR__ . '/prospeccao.php')) require_once __DIR__ . '/prospeccao.php';
+            if (function_exists('prosp_alertar')) prosp_alertar("⚠ Pagamento de {$info['nome']} voltou no Mercado Pago ($status). Não conta mais como recebido: confira em Admin → Financeiro.");
+        }
+        return ['ok' => true, 'estorno' => true];
+    }
+    if ($status !== 'approved') return ['ok' => true, 'status' => $status ?: '?'];
+    if (($p['currency_id'] ?? 'BRL') !== 'BRL') {
+        mp_evento('moeda_invalida', $pagId, (int)$info['empresa_id'], ['valor' => $info['valor'], 'valor_pago' => $pago, 'mp_status' => $status, 'detalhe' => (string)($p['currency_id'] ?? '')], $chave . ':moeda');
+        return ['ok' => false, 'erro' => 'moeda diferente de real'];
+    }
+    if ($pago + 0.01 < (float)$info['valor']) {
+        if (mp_evento('valor_divergente', $pagId, (int)$info['empresa_id'], ['valor' => $info['valor'], 'valor_pago' => $pago, 'mp_status' => $status], $chave . ':valor') && function_exists('prosp_alertar')) {
+            prosp_alertar("⚠ {$info['nome']} pagou R$ " . number_format($pago, 2, ',', '.') . ' no Mercado Pago, menos que o cobrado (R$ ' . number_format((float)$info['valor'], 2, ',', '.') . '). Não dei baixa: confira.');
+        }
+        return ['ok' => false, 'erro' => 'valor pago menor que o cobrado'];
+    }
+    $venc = mp_baixar_assinatura($pagId, 'mercadopago ' . ($p['payment_type_id'] ?? ''), (string)$p['id'], $pago);
     if ($venc === null) return ['ok' => true, 'ja_pago' => true];
+    mp_evento('pagamento_confirmado', $pagId, (int)$info['empresa_id'], ['valor' => $info['valor'], 'valor_pago' => $pago, 'mp_status' => $status], $chave);
     mp_avisar_pago($info, $venc);
     return ['ok' => true, 'pago' => true, 'vencimento' => $venc];
 }
@@ -109,11 +160,19 @@ function mp_rotina($limite = 15) {
         $abertas = $pdo->query("SELECT id FROM pagamentos_assinaturas WHERE status IN ('pendente','atrasado') AND link_pagamento IS NOT NULL
             AND criado_em > NOW() - INTERVAL '45 days' ORDER BY id DESC LIMIT " . (int)$limite)->fetchAll(PDO::FETCH_COLUMN);
     } catch (PDOException $e) { return ['mp' => 'sem coluna']; }
+    // Cobranças em aberto ainda sem link (ex.: criadas antes de o token ser configurado): gera o link aos poucos
+    $links = 0;
+    try {
+        foreach ($pdo->query("SELECT id FROM pagamentos_assinaturas WHERE status IN ('pendente','atrasado') AND link_pagamento IS NULL AND valor > 0
+            ORDER BY vencimento LIMIT 5")->fetchAll(PDO::FETCH_COLUMN) as $semLink) {
+            if (!empty(mp_link_assinatura((int)$semLink)['ok'])) $links++;
+        }
+    } catch (Throwable $e) {}
     $pagos = 0;
     foreach ($abertas as $id) {
         $r = mp_api('GET', '/v1/payments/search?' . http_build_query(['external_reference' => 'gds-assin-' . (int)$id, 'status' => 'approved', 'limit' => 1]), mp_plat_token());
         $pid = $r['json']['results'][0]['id'] ?? null;
         if ($pid && !empty(mp_processar_pagamento($pid)['pago'])) $pagos++;
     }
-    return ['mp' => count($abertas) . " cobrança(s) conferida(s), $pagos paga(s)"];
+    return ['mp' => count($abertas) . " cobrança(s) conferida(s), $pagos paga(s)" . ($links ? ", $links link(s) novo(s)" : '')];
 }

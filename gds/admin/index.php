@@ -10,7 +10,7 @@ $empresasAtivas = $um("SELECT COUNT(*) c FROM empresas WHERE status='ativo'")['c
 $totalSites = $um("SELECT COUNT(*) c FROM sites")['c'];
 $sitesPublicados = $um("SELECT COUNT(*) c FROM sites WHERE publicado=true")['c'];
 $sitesIA = $um("SELECT COUNT(*) c FROM sites WHERE ia_modo_total=true")['c'];
-$receitaMes = $um("SELECT COALESCE(SUM(valor),0) v FROM pagamentos_assinaturas WHERE status='pago' AND date_trunc('month', pago_em) = date_trunc('month', CURRENT_DATE)")['v'];
+$receitaMes = $um("SELECT COALESCE(SUM(valor),0) v FROM pagamentos_assinaturas WHERE status='pago' AND estornado_em IS NULL AND date_trunc('month', pago_em) = date_trunc('month', CURRENT_DATE)")['v'];
 $pend = $um("SELECT COUNT(*) c, COALESCE(SUM(valor),0) v FROM pagamentos_assinaturas WHERE status IN ('pendente','atrasado')");
 $vencidas = $um("SELECT COUNT(*) c FROM pagamentos_assinaturas WHERE status IN ('pendente','atrasado') AND vencimento < CURRENT_DATE")['c'];
 $mrr = $um("SELECT COALESCE(SUM(p.valor / CASE WHEN p.ciclo='anual' THEN 12 ELSE 1 END),0) v FROM empresas e JOIN planos p ON p.id=e.plano_id WHERE e.status='ativo'")['v'];

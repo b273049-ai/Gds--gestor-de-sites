@@ -38,7 +38,7 @@ function jd_serie($meses = 6) {
     $n = max(2, min(24, (int)$meses));
     $desp = jd_tem_despesas() ? jd_sql_despesa_mes('m') : '0';
     $rs = jd_q("SELECT to_char(m, 'YYYY-MM') AS ym,
-            (SELECT COALESCE(SUM(valor),0) FROM pagamentos_assinaturas WHERE status='pago' AND pago_em >= m AND pago_em < m + INTERVAL '1 month') AS receita,
+            (SELECT COALESCE(SUM(valor),0) FROM pagamentos_assinaturas WHERE status='pago' AND estornado_em IS NULL AND pago_em >= m AND pago_em < m + INTERVAL '1 month') AS receita,
             $desp AS despesa
         FROM generate_series(date_trunc('month', CURRENT_DATE) - (?::int * INTERVAL '1 month'), date_trunc('month', CURRENT_DATE), INTERVAL '1 month') AS m ORDER BY m", [$n - 1]);
     $nomes = [1 => 'jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
