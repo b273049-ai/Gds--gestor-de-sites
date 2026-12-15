@@ -21,15 +21,19 @@ Atualizado em 2026-12-15. Serve para uma próxima sessão continuar sem repetir 
 | Mercado Pago | PREPARADO, AGUARDANDO CREDENCIAL | O dono cola `mercadopago_access_token` e `mp_webhook_secret` em Admin → Configurações |
 | Cópia do backup fora da hospedagem | PENDENTE (dono) | Baixar 1 por semana em Admin → Backup do banco |
 | RTO real | PENDENTE | Restaurar uma cópia de produção num Postgres local e medir o tempo |
-| Indicações da plataforma (GDS indica GDS) | NÃO IMPLEMENTADO | Desenho: código por empresa cliente, atribuição na criação, benefício só depois de pagamento confirmado |
-| Onboarding/checklist de implantação do cliente | PARCIAL | Existe a etapa "implantação" na fila do ciclo (Cérebro); falta checklist por cliente |
+| Indicações da plataforma (GDS indica GDS) | IMPLEMENTADO, TESTADO LOCALMENTE | Migração 66: antifraude (autoindicação, já cliente, já prospect) e +1 mês só no 1º pagamento confirmado, uma vez |
+| Onboarding/checklist de implantação do cliente | IMPLEMENTADO | Fila do ciclo (Cérebro → Vendas) mostra o que falta por cliente; Relatórios → Ciclo de vida mostra os estágios |
+| Conciliação das 7 cobranças vencidas | BLOQUEADO (dono) | Financeiro → "Conciliar": marcar pago o que foi recebido por fora, cancelar o que não será cobrado |
+| Conector do WhatsApp instável (77 quedas/24 h) | PENDENTE (dono) | Estabilizar o aparelho do conector; a rampa só pede para subir com conexão estável |
 | LTV e churn com histórico | PARCIAL | O funil mostra MRR e estornos; churn e LTV dependem de meses de dados |
 | Arquivos `*bak47*` no servidor | PENDENTE | Avaliar e apagar só com cópia segura |
 
 ## Como verificar
 ```bash
 tests/ambiente/subir.sh && source tests/ambiente/env.sh
-php tests/unidade.php        # 78/78 em 2026-12-15
+php tests/unidade.php        # 88/88 em 2026-12-15
 node tests/seguranca.cjs     # 45/45
-node tests/funcional.cjs     # 62/62 (rode num ambiente recém-criado: a suíte não é idempotente)
+node tests/funcional.cjs     # 63/63 (rode num ambiente recém-criado: a suíte não é idempotente)
 ```
+
+Matriz das Sessões 10 e 11 (60 compromissos): `docs/operacao/MATRIZ_SESSOES_10_11.md`.

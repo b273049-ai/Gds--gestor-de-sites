@@ -79,6 +79,22 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     exigir(sql(`SELECT vencimento FROM empresas WHERE id=${B.empresa_id}`) === '2027-01-31', 'vencimento não gravou');
   });
 
+  await teste('admin', 'financeiro: baixa manual em dobro não empurra o vencimento duas vezes, grava evento e a conciliação aparece', async () => {
+    const pid = sql(`INSERT INTO pagamentos_assinaturas (empresa_id, valor, vencimento, status) VALUES (${B.empresa_id}, 149.90, CURRENT_DATE - 10, 'atrasado') RETURNING id`).split('\n')[0].trim();
+    const ad = await sessao(FIX.admin.email);
+    const h = await (await ad.get('/admin/financeiro.php')).text();
+    exigir(/id="conciliacao"/.test(h), 'quadro de conciliação não apareceu com cobrança vencida');
+    const t = await csrfDe(ad, '/admin/financeiro.php');
+    const f = { csrf_token: t, marcar_pago: 1, pagamento_id: pid };
+    await ad.post('/admin/financeiro.php', { form: f });
+    const v1 = sql(`SELECT vencimento FROM empresas WHERE id=${B.empresa_id}`);
+    const r2 = await ad.post('/admin/financeiro.php', { form: f, maxRedirects: 5 });
+    const v2 = sql(`SELECT vencimento FROM empresas WHERE id=${B.empresa_id}`);
+    exigir(v1 === v2, `vencimento andou duas vezes: ${v1} → ${v2}`);
+    exigir(/já estava paga/.test(await r2.text()), 'segunda baixa não avisou que já estava paga');
+    exigir(sql(`SELECT COUNT(*) FROM pagamentos_eventos WHERE tipo='baixa_manual' AND pagamento_id=${pid}`) === '1', 'evento de baixa manual não gravou exatamente 1 vez');
+  });
+
   console.log('== Jarvis (sem IA) ==');
   const jv = async (c, t, texto) => (await c.post('/admin/jarvis.php', { form: { csrf_token: t, acao: 'falar', texto }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
   await teste('jarvis', 'tela abre e comandos do negócio respondem sem IA com dados reais', async () => {

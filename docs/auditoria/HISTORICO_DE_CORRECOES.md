@@ -92,3 +92,13 @@ Isto fica registrado para transparência; o teste não foi afrouxado.
   Ganhou testes que faltavam.
 - **UI:** a lista do Diagnóstico causava rolagem lateral no celular (nomes longos de arquivo). Corrigido em
   `style.css` (`?v=13`).
+
+## 2026-12-15 — Sessões 10 e 11: indicações, baixa manual e rampa
+
+| Problema | Causa raiz | Risco | Correção | Teste (reprova antes / passa depois) |
+|---|---|---|---|---|
+| O prêmio da indicação saía quando o lead virava cliente, sem pagamento, e sem checar autoindicação ou número já conhecido | `prosp_indica_premiar()` era chamada em "virar cliente" e não guardava se já tinha premiado | Mês grátis por indicação falsa ou repetida | Migração 66 (`indica_validacao`, `indica_premiado_em`); `prosp_indica_validar()` na entrada; `prosp_indica_ao_pagar()` só depois da baixa (Mercado Pago ou manual), com UPDATE condicional | `tests/unidade/indicacoes.php` (5). O código antigo não tinha validação nem gatilho no pagamento |
+| A baixa manual no Financeiro podia rodar duas vezes (duplo clique ou junto com o webhook) e empurrar o vencimento em dobro; não deixava registro | UPDATE sem `status <> 'pago'` e sem conferir as linhas afetadas | Duplicidade financeira (S11-17) | UPDATE condicional + `rowCount`; aviso "já estava paga"; evento `baixa_manual` em `pagamentos_eventos` | `tests/funcional.cjs` "baixa manual em dobro…" |
+| A rampa do piloto subia o volume diário sozinha | `prosp_rampa_avaliar()` aplicava a subida direto | Contraria a decisão S10-9 (aumento depende de aprovação) | A subida vira pergunta pendente no Cérebro (`prosp_rampa_propor`); aprovar aplica via `cerebro_aplicar_config` (lista fechada, valor validado); a descida continua automática | `tests/unidade/piloto.php` (2 novos) |
+
+SQL de produção: só a migração 66, aditiva (2 colunas, 1 índice e 2 UPDATEs que só tocam linhas com `indicado_por`; produção tinha 0 linhas assim em 2026-12-15). Reversão: as colunas podem ficar; o código antigo as ignora.

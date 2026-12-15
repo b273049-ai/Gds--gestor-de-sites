@@ -12,8 +12,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['marcar_pago'])) {
     $pg->execute([(int)$_POST['pagamento_id']]);
     if ($pg = $pg->fetch()) {
         $intervalo = ($pg['ciclo'] ?? 'mensal') === 'anual' ? '1 year' : '1 month';
+        $metodo = in_array($_POST['metodo'] ?? '', ['pix', 'dinheiro', 'cartao', 'boleto', 'transferencia', 'manual'], true) ? $_POST['metodo'] : 'manual';
         $pdo->beginTransaction();
-        $pdo->prepare("UPDATE pagamentos_assinaturas SET status='pago', pago_em=NOW(), metodo=COALESCE(metodo, ?) WHERE id=?")->execute([$_POST['metodo'] ?? 'manual', $pg['id']]);
+        // Só quem muda de "não pago" para "pago" segue: duplo clique ou o webhook do Mercado Pago no mesmo instante não dão baixa duas vezes
+        $up = $pdo->prepare("UPDATE pagamentos_assinaturas SET status='pago', pago_em=NOW(), metodo=COALESCE(metodo, ?) WHERE id=? AND status <> 'pago'");
+        $up->execute([$metodo, $pg['id']]);
+        if ($up->rowCount() !== 1) { $pdo->rollBack(); flash('erro', 'Essa cobrança já estava paga. Nada foi alterado.'); header('Location: financeiro.php'); exit; }
         $novoVenc = $pdo->prepare("SELECT (GREATEST(?::date, CURRENT_DATE) + INTERVAL '$intervalo')::date AS d");
         $novoVenc->execute([$pg['vencimento']]); $novoVenc = $novoVenc->fetch()['d'];
         $pdo->prepare("UPDATE empresas SET status='ativo', vencimento=? WHERE id=?")->execute([$novoVenc, $pg['empresa_id']]);
@@ -23,7 +27,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['marcar_pago'])) {
                 ->execute([$pg['empresa_id'], $pg['plano_atual'], $pg['valor_plano'] ?? $pg['valor'], $novoVenc]);
         }
         $pdo->commit();
+        require_once __DIR__ . '/../includes/mp_assinaturas.php';
+        mp_evento('baixa_manual', (int)$pg['id'], (int)$pg['empresa_id'], ['valor' => $pg['valor'], 'detalhe' => 'Baixa manual no Financeiro (' . $metodo . ') por ' . ($_SESSION['nome'] ?? 'admin')], 'baixa_manual:' . (int)$pg['id']);
+        mp_depois_da_baixa((int)$pg['empresa_id']);
         flash('sucesso', 'Pagamento registrado. Empresa ativa até ' . date('d/m/Y', strtotime($novoVenc)) . '.');
+    } else {
+        flash('erro', 'Essa cobrança já estava paga (ou não existe). Nada foi alterado.');
     }
     header('Location: financeiro.php'); exit;
 }
@@ -58,6 +67,14 @@ $tot = $pdo->query("SELECT
     COALESCE(SUM(valor) FILTER (WHERE status='pago' AND date_trunc('month', pago_em)=date_trunc('month', CURRENT_DATE)),0) mes
     FROM pagamentos_assinaturas")->fetch();
 $temToken = trim(get_config('mercadopago_access_token', '')) !== '';
+// Conciliação: cobrança vencida há mais de 3 dias sem baixa. O sistema não presume pagamento: quem recebeu por fora
+// (Pix direto) dá baixa aqui; empresa cancelada com cobrança aberta é decisão do dono (cancelar a cobrança ou cobrar).
+$conc = [];
+try {
+    $conc = $pdo->query("SELECT e.status, COUNT(*) n, COALESCE(SUM(pa.valor),0) v, COUNT(*) FILTER (WHERE pa.link_pagamento IS NULL) sem_link
+        FROM pagamentos_assinaturas pa JOIN empresas e ON e.id = pa.empresa_id
+        WHERE pa.status IN ('pendente','atrasado') AND pa.vencimento < CURRENT_DATE - 3 GROUP BY e.status")->fetchAll(PDO::FETCH_UNIQUE);
+} catch (PDOException $e) {}
 ?>
 <!DOCTYPE html>
 <html lang="pt-br">
@@ -76,6 +93,16 @@ $temToken = trim(get_config('mercadopago_access_token', '')) !== '';
     </div>
     <?php if (!$temToken): ?><?= alerta('info', 'Configure o Access Token do Mercado Pago em Configurações para usar "Gerar PIX". Sem token, marque os pagamentos manualmente.') ?><?php endif; ?>
 
+    <?php if ($conc): $nConc = array_sum(array_column($conc, 'n')); ?>
+    <div class="form-box largo" id="conciliacao"><h3>Conciliar <?= (int)$nConc ?> cobrança(s) vencida(s) há mais de 3 dias</h3>
+        <p class="dica">O GDS não presume que foi pago. Para cada uma: se o cliente pagou por fora (Pix direto, dinheiro), use <strong>Marcar pago</strong>; se não pagou, gere o link e cobre; se não vai cobrar, <strong>Cancelar</strong>.</p>
+        <ul style="margin:8px 0 0;padding-left:20px;display:grid;gap:4px">
+        <?php foreach (['ativo' => 'de clientes ativos', 'pendente' => 'de empresas ainda pendentes (não ativadas)', 'suspenso' => 'de empresas suspensas', 'cancelado' => 'de empresas canceladas (provavelmente cancelar a cobrança)'] as $st => $rot): if (empty($conc[$st])) continue; $c = $conc[$st]; ?>
+            <li><strong><?= (int)$c['n'] ?></strong> <?= e($rot) ?> · R$ <?= number_format((float)$c['v'], 2, ',', '.') ?><?= (int)$c['sem_link'] ? ' · ' . (int)$c['sem_link'] . ' sem link de pagamento' : '' ?></li>
+        <?php endforeach; ?>
+        </ul>
+    </div>
+    <?php endif; ?>
     <div class="toolbar">
         <?php foreach (['abertos' => 'Em aberto', 'pago' => 'Pagos', 'todos' => 'Todos'] as $v => $l): ?>
         <a class="btn btn-sm <?= $filtro === $v ? '' : 'btn-ghost' ?>" href="?status=<?= $v ?>"><?= $l ?></a>

@@ -162,21 +162,63 @@ function prosp_indica_link($empresaId) {
 function prosp_indica_resumo($empresaId) {
     global $pdo;
     try {
-        $st = $pdo->prepare("SELECT COUNT(*) total, COUNT(*) FILTER (WHERE status='fechado') fechados FROM prospects WHERE indicado_por=?");
+        $st = $pdo->prepare("SELECT COUNT(*) total, COUNT(*) FILTER (WHERE status='fechado') fechados FROM prospects WHERE indicado_por=? AND COALESCE(indica_validacao, 'valida') = 'valida'");
         $st->execute([(int)$empresaId]);
         return $st->fetch() ?: ['total' => 0, 'fechados' => 0];
     } catch (PDOException $e) { return ['total' => 0, 'fechados' => 0]; }
 }
-// Quem indicou ganha 1 mês quando o indicado vira cliente
-function prosp_indica_premiar($indicado) {
+// Confere a indicação quando ela chega (Sessão 11, cartão 23: atribuição e prevenção de fraude e duplicidade).
+// 'autoindicacao': o número é o da própria empresa que indicou; 'ja_cliente': já é empresa do GDS;
+// 'ja_prospect': o GDS já tinha falado com esse número antes da indicação. Só 'valida' dá prêmio.
+function prosp_indica_validar($quemId, $wa) {
     global $pdo;
-    $quem = (int)($indicado['indicado_por'] ?? 0);
-    if (!$quem) return;
-    $pdo->prepare("UPDATE empresas SET vencimento = GREATEST(COALESCE(vencimento, CURRENT_DATE), CURRENT_DATE) + INTERVAL '30 days' WHERE id=?")->execute([$quem]);
-    $e = $pdo->prepare("SELECT nome, whatsapp FROM empresas WHERE id=?"); $e->execute([$quem]); $e = $e->fetch();
-    if (!$e) return;
-    prosp_alertar("🎁 Indicação que virou cliente: {$indicado['nome']} (indicado por {$e['nome']}). Já dei +1 mês grátis para {$e['nome']}.");
-    if (!empty($e['whatsapp']) && function_exists('wa_remetente') && ($rem = wa_remetente(['wa_modo' => 'plataforma']))) {
-        try { wa_enviar_agora($rem, wa_numero($e['whatsapp']), "🎁 Obrigado pela indicação! A {$indicado['nome']} virou cliente e você ganhou 1 mês grátis no seu site. Indique mais: " . prosp_indica_link($quem)); } catch (Throwable $x) {}
+    $wa = preg_replace('/\D/', '', (string)$wa);
+    $fim = substr($wa, -11);                      // compara sem o 55 e sem formatação
+    if (strlen($fim) < 10) return 'valida';
+    $mesmo = "RIGHT(regexp_replace(COALESCE(%s, ''), '\\D', '', 'g'), 11) = ?";
+    try {
+        $st = $pdo->prepare("SELECT 1 FROM empresas WHERE id=? AND " . sprintf($mesmo, 'whatsapp')); $st->execute([(int)$quemId, $fim]);
+        if ($st->fetchColumn()) return 'autoindicacao';
+        $st = $pdo->prepare("SELECT 1 FROM empresas WHERE " . sprintf($mesmo, 'whatsapp') . " LIMIT 1"); $st->execute([$fim]);
+        if ($st->fetchColumn()) return 'ja_cliente';
+        $st = $pdo->prepare("SELECT 1 FROM prospects WHERE COALESCE(fonte, '') <> 'indicacao' AND contatado_em IS NOT NULL AND " . sprintf($mesmo, 'whatsapp') . " LIMIT 1"); $st->execute([$fim]);
+        if ($st->fetchColumn()) return 'ja_prospect';
+    } catch (PDOException $e) { error_log('GDS indicação validar: ' . $e->getCode()); }
+    return 'valida';
+}
+
+function prosp_indica_motivo($v) {
+    return ['autoindicacao' => 'o número é da própria empresa que indicou', 'ja_cliente' => 'esse número já é cliente do GDS',
+        'ja_prospect' => 'o GDS já tinha falado com esse número antes'][$v] ?? '';
+}
+
+// Prêmio da indicação: +1 mês para quem indicou, UMA vez, só quando o indicado faz o PRIMEIRO pagamento confirmado
+// (baixa do Mercado Pago ou baixa manual no Financeiro). Chamado depois do commit da baixa; nunca derruba a baixa.
+function prosp_indica_ao_pagar($empresaId) {
+    global $pdo;
+    try {
+        $st = $pdo->prepare("SELECT id, nome, indicado_por FROM prospects WHERE empresa_id=? AND indicado_por IS NOT NULL AND indicado_por <> ?
+            AND indica_validacao = 'valida' AND indica_premiado_em IS NULL ORDER BY id LIMIT 1");
+        $st->execute([(int)$empresaId, (int)$empresaId]);
+        if (!($p = $st->fetch())) return false;
+        $quem = (int)$p['indicado_por'];
+        $e = $pdo->prepare("SELECT nome, whatsapp FROM empresas WHERE id=? AND status IN ('ativo','pendente')"); $e->execute([$quem]); $e = $e->fetch();
+        if (!$e) return false;                    // quem indicou saiu ou foi suspenso: não ganha
+        $pdo->beginTransaction();
+        $up = $pdo->prepare("UPDATE prospects SET indica_premiado_em = NOW() WHERE id=? AND indica_premiado_em IS NULL");
+        $up->execute([(int)$p['id']]);
+        if ($up->rowCount() !== 1) { $pdo->rollBack(); return false; }   // outro processo já premiou
+        $pdo->prepare("UPDATE empresas SET vencimento = GREATEST(COALESCE(vencimento, CURRENT_DATE), CURRENT_DATE) + INTERVAL '30 days' WHERE id=?")->execute([$quem]);
+        $pdo->commit();
+    } catch (Throwable $x) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        error_log('GDS indicação prêmio: ' . $x->getMessage());
+        return false;
     }
+    if (function_exists('cerebro_registrar')) { try { cerebro_registrar('indicacao_premiada', ['empresa_id' => $quem, 'meta' => ['indicado' => (int)$empresaId]]); } catch (Throwable $x) {} }
+    prosp_alertar("🎁 Indicação paga: {$p['nome']} (indicado por {$e['nome']}) fez o primeiro pagamento. Já dei +1 mês grátis para {$e['nome']}.");
+    if (!empty($e['whatsapp']) && function_exists('wa_remetente') && ($rem = wa_remetente(['wa_modo' => 'plataforma']))) {
+        try { wa_enviar_agora($rem, wa_numero($e['whatsapp']), "🎁 Obrigado pela indicação! A {$p['nome']} virou cliente e você ganhou 1 mês grátis no seu site. Indique mais: " . prosp_indica_link($quem)); } catch (Throwable $x) {}
+    }
+    return true;
 }

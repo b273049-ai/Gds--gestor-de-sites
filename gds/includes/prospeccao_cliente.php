@@ -206,8 +206,7 @@ function prosp_virar_cliente($id, $opts = []) {
         error_log('GDS virar cliente: ' . $e->getMessage());
         return ['ok' => false, 'erro' => 'Não consegui criar a empresa: ' . mb_substr($e->getMessage(), 0, 200)];
     }
-    // Quem indicou ganha 1 mês grátis
-    if (!empty($p['indicado_por'])) { try { require_once __DIR__ . '/prospeccao_vendedor.php'; prosp_indica_premiar($p); } catch (Throwable $e) { error_log('GDS indicação prêmio: ' . $e->getMessage()); } }
+    // Indicação: o prêmio de quem indicou sai no primeiro pagamento confirmado (prosp_indica_ao_pagar), não aqui
     // Nota do Google no site (opcional: nunca impede a criação)
     if ($p['nota'] && $p['avaliacoes'] && prosp_tem_coluna('empresas', 'google_nota')) {
         try { $pdo->prepare("UPDATE empresas SET google_nota=?, google_avaliacoes=? WHERE id=?")->execute([round((float)$p['nota'], 1), (int)$p['avaliacoes'], $empresaId]); } catch (Throwable $e) {}

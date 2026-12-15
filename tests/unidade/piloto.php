@@ -146,3 +146,25 @@ teste('painel: fila mostra pendente, agendada, expirada e falha de hoje, e conec
 $pdo->prepare("DELETE FROM whatsapp_mensagens WHERE ref_tipo='prospect' AND ref_id=?")->execute([$pid]);
 $pdo->prepare("DELETE FROM prospects WHERE id=?")->execute([$pid]);
 foreach ($cfgAntes as $k => $v) set_config($k, $v);
+
+// ---------- Sessão 10, decisão 9: subir o volume depende do dono ----------
+require_once $RAIZ . '/includes/cerebro.php';
+teste('rampa: com indicadores bons a avaliação só PROPÕE subir (pergunta pendente); o teto não muda sem o dono', function () use ($pdo) {
+    $pdo->exec("DELETE FROM cerebro_mudancas WHERE tipo='prosp_rampa'");
+    set_config('prosp_rampa_estagio', '0'); set_config('prosp_rampa_em', (string)(time() - 5 * 86400));
+    $ind = prosp_rampa_decidir(0, 5, ['nivel' => 'bom', 'enviados_24h' => 30]);
+    if ($ind['acao'] !== 'subiu') return 'pré-condição: a decisão deveria ser subir';
+    // simula a avaliação diária com a decisão "subiu" (mesmo caminho de prosp_rampa_avaliar)
+    prosp_rampa_propor(0, 1, 'número saudável e conexão estável');
+    prosp_rampa_propor(0, 1, 'de novo');   // não duplica
+    $n = (int)$pdo->query("SELECT COUNT(*) FROM cerebro_mudancas WHERE tipo='prosp_rampa' AND status='pendente'")->fetchColumn();
+    return ($n === 1 && get_config('prosp_rampa_estagio', '') === '0') ?: "pendentes=$n estagio=" . get_config('prosp_rampa_estagio', '');
+});
+teste('rampa: aprovar a pergunta aplica o degrau e reinicia a contagem de dias; valor fora da rampa é recusado', function () use ($pdo) {
+    $id = (int)$pdo->query("SELECT id FROM cerebro_mudancas WHERE tipo='prosp_rampa' AND status='pendente' LIMIT 1")->fetchColumn();
+    $r = cerebro_responder($id, true);
+    $ok = $r['ok'] && get_config('prosp_rampa_estagio', '') === '1' && (int)get_config('prosp_rampa_em', '0') > time() - 60;
+    return ($ok && !cerebro_aplicar_config('prosp_rampa_estagio', '9') && !cerebro_aplicar_config('prosp_rampa_estagio', '-1')) ?: json_encode([$r, get_config('prosp_rampa_estagio', '')]);
+});
+$pdo->exec("DELETE FROM cerebro_mudancas WHERE tipo='prosp_rampa'");
+foreach ($cfgAntes as $k => $v) set_config($k, $v);

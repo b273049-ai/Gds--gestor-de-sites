@@ -70,6 +70,12 @@ function mp_cobranca_nova($empresaId, $valor, $planoId = null, $dias = 3) {
     return mp_link_assinatura($id) + ['pagamento_id' => $id];
 }
 
+// Depois de uma baixa confirmada (Mercado Pago ou manual): prêmio da indicação, se houver. Nunca desfaz a baixa.
+function mp_depois_da_baixa($empresaId) {
+    try { require_once __DIR__ . '/prospeccao_vendedor.php'; prosp_indica_ao_pagar((int)$empresaId); }
+    catch (Throwable $e) { error_log('GDS pós-baixa: ' . $e->getMessage()); }
+}
+
 // Dá baixa: pago, empresa ativa, vencimento avança 1 ciclo (mesma regra do Financeiro)
 function mp_baixar_assinatura($pagamentoId, $metodo, $refGateway = null, $valorPago = null) {
     global $pdo;
@@ -96,6 +102,7 @@ function mp_baixar_assinatura($pagamentoId, $metodo, $refGateway = null, $valorP
     $pdo->prepare("UPDATE empresas SET status='ativo', vencimento=? WHERE id=?")->execute([$novoVenc, $pg['empresa_id']]);
     $pdo->prepare("UPDATE usuarios SET ativo=true WHERE empresa_id=?")->execute([$pg['empresa_id']]);
     $pdo->commit();
+    mp_depois_da_baixa((int)$pg['empresa_id']);
     return $novoVenc;
 }
 
