@@ -462,7 +462,7 @@ const ACOES_GET = ['excluir', 'ativar', 'desativar', 'subir', 'descer', 'ocultar
   });
   await teste('multi-tenant', 'regras de preço no servidor: criação abaixo da mínima ou plano abaixo do mínimo não viram venda', async () => {
     const v1 = await sessao(FIX.V1.email); const t = await csrfDe(v1, '/vendedor/leads.php'); const l = FIX.V1.lead2_id;
-    const barato = sql("SELECT id FROM planos WHERE valor < 69.90 ORDER BY valor LIMIT 1");
+    const barato = sql("SELECT id FROM planos WHERE valor < 100 ORDER BY valor LIMIT 1");
     await v1.post('/vendedor/leads.php', { form: { csrf_token: t, acao: 'fechar', id: l, valor_criacao: '499.99', plano_id: FIX.plano_basico } });
     await v1.post('/vendedor/leads.php', { form: { csrf_token: t, acao: 'fechar', id: l, valor_criacao: '900', plano_id: barato } });
     exigir(sql(`SELECT count(*) FROM vendas_vendedor WHERE prospect_id=${l}`) === '0', 'venda abaixo do mínimo foi aceita');

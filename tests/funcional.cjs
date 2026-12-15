@@ -499,18 +499,18 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     const wa = decodeURIComponent(r.headers()['location'] || '');
     exigir(/^https:\/\/wa\.me\/55\d+\?text=/.test(wa) && /Vendedor/.test(wa), 'link do WhatsApp sem o nome do vendedor: ' + wa.slice(0, 120));
     exigir(sql(`SELECT status FROM prospects WHERE id=${l}`) === 'contatado', 'não marcou como chamado');
-    r = await v1.post('/vendedor/leads.php', { form: { csrf_token: t, acao: 'fechar', id: l, valor_criacao: '750', plano_id: FIX.plano_basico } });
+    r = await v1.post('/vendedor/leads.php', { form: { csrf_token: t, acao: 'fechar', id: l, valor_criacao: '1000', plano_id: FIX.plano_basico } });
     exigir(/f=fechado/.test(r.headers()['location'] || ''), 'venda não foi registrada: ' + r.status());
     const tela = await (await v1.get('/vendedor/leads.php?f=fechado')).text();
     exigir(/Venda registrada/.test(tela) && /Senha<\/dt><dd>[A-Za-z0-9]{8,}/.test(tela), 'não mostrou o acesso do cliente');
-    exigir(sql(`SELECT valor_criacao||'|'||comissao||'|'||status FROM vendas_vendedor WHERE prospect_id=${l}`) === '750.00|375.00|aguardando', 'venda gravada errada');
+    exigir(sql(`SELECT valor_criacao||'|'||comissao||'|'||status FROM vendas_vendedor WHERE prospect_id=${l}`) === '1000.00|500.00|aguardando', 'venda gravada errada');
     exigir(sql(`SELECT e.status FROM prospects p JOIN empresas e ON e.id=p.empresa_id WHERE p.id=${l}`) === 'pendente', 'empresa do cliente não foi criada');
     const ad = await sessao(FIX.admin.email); const ta = await csrfDe(ad, '/admin/vendedores.php');
     const vid = sql(`SELECT id FROM vendas_vendedor WHERE prospect_id=${l}`);
     await ad.post('/admin/vendedores.php', { form: { csrf_token: ta, acao: 'venda', id: vid, para: 'pago' } });
     exigir(sql(`SELECT status FROM vendas_vendedor WHERE id=${vid}`) === 'pago', 'admin não confirmou o pagamento');
     const ini = await (await v1.get('/vendedor/index.php')).text();
-    exigir(/Liberada para receber<\/div><div class="value">R\$ 375,00/.test(ini), 'comissão liberada não aparece para o vendedor');
+    exigir(/Liberada para receber<\/div><div class="value">R\$ 500,00/.test(ini), 'comissão liberada não aparece para o vendedor');
     exigir(!/Recorrente|MRR|Recebido no mês/.test(ini), 'tela do vendedor mostra o financeiro da plataforma');
     await ad.post('/admin/vendedores.php', { form: { csrf_token: ta, acao: 'venda', id: vid, para: 'comissao_paga' } });
     exigir(sql(`SELECT status FROM vendas_vendedor WHERE id=${vid}`) === 'comissao_paga', 'não marcou a comissão como paga');
@@ -519,11 +519,11 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     const v1 = await sessao(FIX.V1.email); const t = await csrfDe(v1, '/vendedor/jarvis.php');
     const falar = async (texto) => (await v1.post('/vendedor/jarvis.php', { form: { csrf_token: t, acao: texto === null ? 'briefing' : 'falar', texto: texto || '', voz: '1' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
     let r = await falar(null); exigir(r.ok && /Vendedor/.test(r.fala) && r.seguir, 'apresentação: ' + JSON.stringify(r).slice(0, 200));
-    r = await falar('quanto ganho se fechar 10 sites'); exigir(r.intencao === 'simular' && /2\.500 reais/.test(r.fala), 'simulador: ' + r.fala);
+    r = await falar('quanto ganho se fechar 10 sites'); exigir(r.intencao === 'simular' && /5\.000 reais/.test(r.fala), 'simulador: ' + r.fala);
     r = await falar('sim'); exigir(r.intencao === 'hoje' || /chamar|buscar/i.test(r.texto), '"sim" não seguiu: ' + r.texto);
-    r = await falar('qual a taxa mínima?'); exigir(r.intencao === 'precos' && /500 reais/.test(r.fala) && /69 reais e 90 centavos/.test(r.fala), 'preços: ' + r.fala);
+    r = await falar('qual a taxa mínima?'); exigir(r.intencao === 'precos' && /1\.000 reais/.test(r.fala) && /100 reais/.test(r.fala), 'preços: ' + r.fala);
     r = await falar('o cliente achou caro'); exigir(r.intencao === 'objecao', 'objeção: ' + r.intencao);
-    r = await falar('quanto já ganhei?'); exigir(r.intencao === 'ganhos' && /375 reais/.test(r.texto.replace('R$ 375,00', '375 reais')), 'ganhos: ' + r.texto);
+    r = await falar('quanto já ganhei?'); exigir(r.intencao === 'ganhos' && /500 reais/.test(r.texto.replace('R$ 500,00', '500 reais')), 'ganhos: ' + r.texto);
     r = await falar('como está o dinheiro da plataforma e o MRR?'); exigir(!/recorrente|mrr/i.test(r.texto) || /sua parte|comiss/i.test(r.texto), 'vazou financeiro: ' + r.texto);
     const pg = await (await v1.get('/vendedor/jarvis.php')).text();
     exigir(/id="jvzNucleo"/.test(pg) && /quanto ganho se fechar 10 sites/i.test(pg), 'palco ou histórico ausente');
@@ -540,7 +540,7 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     t = await (await v1.get('/vendedor/kit.php?aba=objecoes')).text();
     exigir((t.match(/<details class="vk-obj"/g) || []).length >= 15, 'faltam objeções');
     t = await (await v1.get(`/vendedor/proposta.php?id=${l}&valor=100&plano=999999`)).text();
-    exigir(!ERRO_PHP.test(t) && /R\$ 500,00/.test(t) && /Plano Basico/.test(t) && /Pet LEAD_V1/.test(t), 'proposta não respeitou o mínimo ou o plano');
+    exigir(!ERRO_PHP.test(t) && /R\$ 1\.000,00/.test(t) && /Plano Basico/.test(t) && /Pet LEAD_V1/.test(t), 'proposta não respeitou o mínimo ou o plano');
     t = await (await v1.get(`/vendedor/apresentar.php?id=${l}`)).text();
     exigir(!ERRO_PHP.test(t) && /Pet LEAD_V1/.test(t) && /\/previa\//.test(t) && /Investimento/.test(t), 'apresentação do lead incompleta');
     t = await (await v1.get('/vendedor/apresentar.php?modo=pedido')).text();
@@ -865,9 +865,9 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     exigir(sql(`SELECT destino || ',' || estado FROM cerebro_tarefas WHERE chave='preco:${pid}'`) === 'dono,nova', 'pedido de preço não foi para o dono');
     // o dono define o preço pelo painel (só admin, com CSRF) e responde
     const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/prospeccao.php');
-    let r = await (await ad.post('/admin/prospeccao.php', { form: { csrf_token: t, acao: 'preco_salvar', id: pid, criacao: '1.200,00', mensal: '89,90', obs: 'sem fidelidade', responder: '1' } })).json();
-    exigir(r.ok && r.enviou && /R\$ 1\.200,00/.test(r.preco) && /R\$ 89,90/.test(r.preco), 'salvar preço pelo painel falhou: ' + JSON.stringify(r));
-    exigir(sql(`SELECT preco_criacao || ',' || preco_mensal FROM prospects WHERE id=${pid}`) === '1200.00,89.90', 'preço não gravado');
+    let r = await (await ad.post('/admin/prospeccao.php', { form: { csrf_token: t, acao: 'preco_salvar', id: pid, criacao: '1.200,00', mensal: '129,90', obs: 'sem fidelidade', responder: '1' } })).json();
+    exigir(r.ok && r.enviou && /R\$ 1\.200,00/.test(r.preco) && /R\$ 129,90/.test(r.preco), 'salvar preço pelo painel falhou: ' + JSON.stringify(r));
+    exigir(sql(`SELECT preco_criacao || ',' || preco_mensal FROM prospects WHERE id=${pid}`) === '1200.00,129.90', 'preço não gravado');
     exigir(sql(`SELECT estado FROM cerebro_tarefas WHERE chave='preco:${pid}'`) === 'concluida', 'tarefa de preço não foi concluída');
     exigir(/R\$ 1\.200,00/.test(sql(`SELECT texto FROM whatsapp_mensagens WHERE ref_id=${pid} AND evento='prosp_humano' ORDER BY id DESC LIMIT 1`)), 'resposta do dono sem o preço');
     r = await (await ad.post('/admin/prospeccao.php', { form: { csrf_token: t, acao: 'preco_salvar', id: pid, criacao: 'abc-999999', mensal: '' } })).json();
@@ -875,7 +875,7 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     // com preço: a IA responde sozinha exatamente o valor do lead e se apresenta como assistente virtual
     exigir(fala('e quanto fica por mês?') === 'preco', 'não leu preço de novo');
     let msgs = ia();
-    exigir(/assistente virtual da GDS Teste/.test(msgs) && /R\$ 1\.200,00/.test(msgs) && /R\$ 89,90/.test(msgs), 'resposta automática sem o preço do lead ou sem se identificar: ' + msgs);
+    exigir(/assistente virtual da GDS Teste/.test(msgs) && /R\$ 1\.200,00/.test(msgs) && /R\$ 129,90/.test(msgs), 'resposta automática sem o preço do lead ou sem se identificar: ' + msgs);
     exigir(!/R\$ 500|desconto/i.test(msgs), 'falou valor ou desconto fora do definido');
     // o que inclui: texto do dono; quem é: assistente virtual
     exigir(fala('o que vem incluso?') === 'inclui', 'não leu "o que inclui"');
@@ -1097,12 +1097,12 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     exigir(/Barbearia/.test(sql("SELECT COALESCE((SELECT texto FROM cerebro_conhecimento WHERE chave='prospeccao_quem_responde'),'')")), 'o Cérebro não guardou quem mais responde');
     const r2 = php(`echo json_encode(pca_rotina());`);
     exigir(/nada a fazer/.test(r2) && +sql("SELECT COUNT(*) FROM prospect_cacadas WHERE nome LIKE '🧠 Caçada automática%'") === 1, 'rodou duas vezes no mesmo dia: ' + r2);
-    // perfil Cérebro: 300/dia das 7h às 21h, todos os dias, com freio de recusa
-    const cfg = JSON.parse(php(`require "includes/prospeccao_piloto.php"; $c = prosp_piloto_cfg(); echo json_encode(['max' => $c['max_dia'], 'h' => $c['horario'], 'freio' => $c['freio_recusa'], 'dias' => $c['dias'], 'lim' => prosp_piloto_limite_hoje($c), 'as3' => prosp_piloto_na_janela($c, strtotime('today 03:00')), 'as12' => prosp_piloto_na_janela($c, strtotime('today 12:00')), 'as2130' => prosp_piloto_na_janela($c, strtotime('today 21:30'))]);`));
-    exigir(cfg.max === 300 && cfg.lim === 300 && cfg.h === 'dia' && cfg.freio === true && cfg.dias.length === 7, 'perfil Cérebro errado: ' + JSON.stringify(cfg));
-    exigir(!cfg.as3 && cfg.as12 && !cfg.as2130, 'janela 7h–21h errada: ' + JSON.stringify(cfg));
-    // intervalo: chega à meta até as 21h, mais curto com número saudável, mais longo com risco, sempre de 1 a 15 min
-    const iv = JSON.parse(php(`$t = strtotime('today 13:00'); $b = []; $a = []; for ($i = 0; $i < 30; $i++) { $b[] = pca_intervalo(300, 100, 'bom', $t); $a[] = pca_intervalo(300, 100, 'atencao', $t); } echo json_encode(['bmin' => min($b), 'bmax' => max($b), 'bmed' => array_sum($b) / 30, 'amed' => array_sum($a) / 30, 'fim' => pca_intervalo(300, 299, 'bom', strtotime('today 20:59'))]);`));
+    // perfil Cérebro (missão 2026-12): das 8h às 20h, todos os dias, com freio de recusa; o limite do dia é o teto da rampa (30 no 1º degrau)
+    const cfg = JSON.parse(php(`require "includes/prospeccao_piloto.php"; $c = prosp_piloto_cfg(); echo json_encode(['max' => $c['max_dia'], 'h' => $c['horario'], 'freio' => $c['freio_recusa'], 'dias' => $c['dias'], 'lim' => prosp_piloto_limite_hoje($c), 'as3' => prosp_piloto_na_janela($c, strtotime('today 03:00')), 'as12' => prosp_piloto_na_janela($c, strtotime('today 12:00')), 'as2130' => prosp_piloto_na_janela($c, strtotime('today 21:30')), 'as1930' => prosp_piloto_na_janela($c, strtotime('today 19:30')), 'as2010' => prosp_piloto_na_janela($c, strtotime('today 20:10')), 'as0730' => prosp_piloto_na_janela($c, strtotime('today 07:30'))]);`));
+    exigir(cfg.max === 200 && cfg.lim === 30 && cfg.h === 'dia' && cfg.freio === true && cfg.dias.length === 7, 'perfil Cérebro errado: ' + JSON.stringify(cfg));
+    exigir(!cfg.as3 && cfg.as12 && !cfg.as2130 && cfg.as1930 && !cfg.as2010 && !cfg.as0730, 'janela 8h–20h errada: ' + JSON.stringify(cfg));
+    // intervalo: chega à meta até o fim da janela (20h), mais curto com número saudável, mais longo com risco, sempre de 1 a 15 min
+    const iv = JSON.parse(php(`$t = strtotime('today 13:00'); $b = []; $a = []; for ($i = 0; $i < 30; $i++) { $b[] = pca_intervalo(300, 100, 'bom', $t); $a[] = pca_intervalo(300, 100, 'atencao', $t); } echo json_encode(['bmin' => min($b), 'bmax' => max($b), 'bmed' => array_sum($b) / 30, 'amed' => array_sum($a) / 30, 'fim' => pca_intervalo(300, 299, 'bom', strtotime('today 19:59'))]);`));
     exigir(iv.bmin >= 60 && iv.bmax <= 900 && iv.bmed > 80 && iv.bmed < 200 && iv.amed > iv.bmed * 1.3 && iv.fim >= 60, 'intervalo fora do esperado: ' + JSON.stringify(iv));
     // leads novos: primeiro o da combinação que mais responde, mesmo com pontuação menor
     sql(`INSERT INTO prospects (origem_id, nome, segmento_slug, cidade, whatsapp, status, passo, pontuacao, verificado_em, wa_existe, tem_site) VALUES

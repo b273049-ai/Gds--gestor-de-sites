@@ -395,7 +395,7 @@ function wa_processar_fila($limite = 20) {
     global $pdo;
     if (wa_api()['tipo'] === 'ponte') return 0; // na ponte quem envia é o conector
     $st = $pdo->query("SELECT e.*, m.id AS msg_id, m.telefone AS msg_telefone, m.texto AS msg_texto FROM whatsapp_mensagens m JOIN empresas e ON e.id = m.empresa_id
-        WHERE m.status='pendente' AND m.tentativas < 3 AND m.criado_em > NOW() - INTERVAL '1 day' ORDER BY m.id LIMIT " . (int)$limite);
+        WHERE m.status='pendente' AND m.tentativas < 3 AND m.criado_em > NOW() - INTERVAL '1 day' AND (m.enviar_apos IS NULL OR m.enviar_apos <= NOW()) ORDER BY m.id LIMIT " . (int)$limite);
     $n = 0;
     foreach ($st->fetchAll() as $m) {
         $rem = wa_remetente($m);

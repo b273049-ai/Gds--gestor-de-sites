@@ -5,6 +5,8 @@ require_once $RAIZ . '/includes/migracoes.php';
 gds_garantir_schema();
 require_once $RAIZ . '/includes/mp_assinaturas.php';
 global $pdo;
+// IDs do MP únicos por execução: o banco de teste guarda os da rodada anterior (e a idempotência os recusaria)
+if (!defined('MP_BASE')) define('MP_BASE', 900000000 + (time() % 1000000) * 100);
 
 $mockDir = sys_get_temp_dir() . '/gds_mock_mp_' . getmypid();
 @mkdir($mockDir, 0700, true);
@@ -42,47 +44,47 @@ teste('mp: cobrança duplicada para a mesma empresa reaproveita a aberta', funct
 $c1 = $cobranca(1000);
 teste('mp: pagamento aprovado e reconferido dá baixa (pago, valor pago, id do MP, evento no Cérebro)', function () use ($c1, $pagMp, $linha, $cerebroPag) {
     $antes = $cerebroPag();
-    $pagMp(910001, $c1, 'approved', 1000);
-    $r = mp_processar_pagamento('910001');
+    $pagMp(MP_BASE+1, $c1, 'approved', 1000);
+    $r = mp_processar_pagamento((string)(MP_BASE+1));
     $l = $linha($c1);
-    return (!empty($r['pago']) && $l['status'] === 'pago' && (float)$l['valor_pago'] === 1000.0 && $l['mp_payment_id'] === '910001' && $cerebroPag() === $antes + 1) ?: json_encode([$r, $l]);
+    return (!empty($r['pago']) && $l['status'] === 'pago' && (float)$l['valor_pago'] === 1000.0 && $l['mp_payment_id'] === (string)(MP_BASE+1) && $cerebroPag() === $antes + 1) ?: json_encode([$r, $l]);
 });
 teste('mp: webhook duplicado não processa de novo', function () use ($c1, $linha, $eventos) {
     $venc = $linha($c1)['vencimento'] ?? null;
-    $r = mp_processar_pagamento('910001');
+    $r = mp_processar_pagamento((string)(MP_BASE+1));
     return (!empty($r['ja_pago']) && $eventos($c1, 'pagamento_confirmado') === 1) ?: json_encode($r);
 });
 $c2 = $cobranca(1000);
 teste('mp: valor pago menor que o cobrado não dá baixa', function () use ($c2, $pagMp, $linha, $eventos) {
-    $pagMp(910002, $c2, 'approved', 500);
-    $r = mp_processar_pagamento('910002');
+    $pagMp(MP_BASE+2, $c2, 'approved', 500);
+    $r = mp_processar_pagamento((string)(MP_BASE+2));
     return ($r['ok'] === false && $linha($c2)['status'] === 'pendente' && $eventos($c2, 'valor_divergente') === 1) ?: json_encode($r);
 });
 teste('mp: moeda diferente de real não dá baixa', function () use ($c2, $pagMp, $linha) {
-    $pagMp(910003, $c2, 'approved', 1000, 'USD');
-    $r = mp_processar_pagamento('910003');
+    $pagMp(MP_BASE+3, $c2, 'approved', 1000, 'USD');
+    $r = mp_processar_pagamento((string)(MP_BASE+3));
     return ($r['ok'] === false && $linha($c2)['status'] === 'pendente') ?: json_encode($r);
 });
 teste('mp: pagamento pendente (não aprovado) não dá baixa', function () use ($c2, $pagMp, $linha) {
-    $pagMp(910004, $c2, 'pending', 1000);
-    mp_processar_pagamento('910004');
+    $pagMp(MP_BASE+4, $c2, 'pending', 1000);
+    mp_processar_pagamento((string)(MP_BASE+4));
     return $linha($c2)['status'] === 'pendente';
 });
 teste('mp: o mesmo pagamento do MP não quita uma segunda cobrança', function () use ($c2, $pagMp, $linha) {
-    $pagMp(910001, $c2, 'approved', 1000); // mesmo id do MP, apontando para outra cobrança
-    mp_processar_pagamento('910001');
+    $pagMp(MP_BASE+1, $c2, 'approved', 1000); // mesmo id do MP, apontando para outra cobrança
+    mp_processar_pagamento((string)(MP_BASE+1));
     return $linha($c2)['status'] === 'pendente';
 });
 teste('mp: estorno marca estornado_em e sai do total recebido', function () use ($c1, $pagMp, $linha, $pdo) {
-    $pagMp(910001, $c1, 'refunded', 1000);
-    mp_processar_pagamento('910001');
+    $pagMp(MP_BASE+1, $c1, 'refunded', 1000);
+    mp_processar_pagamento((string)(MP_BASE+1));
     $l = $linha($c1);
     $recebido = (float)$pdo->query("SELECT COALESCE(SUM(valor),0) FROM pagamentos_assinaturas WHERE id=$c1 AND status='pago' AND estornado_em IS NULL")->fetchColumn();
     return ($l['estornado_em'] !== null && $recebido === 0.0) ?: json_encode($l);
 });
 teste('mp: pagamento de outra origem (sem referência gds-assin) é ignorado', function () use ($pagMp, $mockDir) {
-    file_put_contents("$mockDir/pay_910009.json", json_encode(['id' => 910009, 'external_reference' => 'outra-coisa', 'status' => 'approved', 'transaction_amount' => 5, 'currency_id' => 'BRL']));
-    return !empty(mp_processar_pagamento('910009')['ignorado']);
+    file_put_contents("$mockDir/pay_" . (MP_BASE+9) . ".json", json_encode(['id' => MP_BASE+9, 'external_reference' => 'outra-coisa', 'status' => 'approved', 'transaction_amount' => 5, 'currency_id' => 'BRL']));
+    return !empty(mp_processar_pagamento((string)(MP_BASE+9))['ignorado']);
 });
 teste('mp: rotina gera link para cobrança antiga sem link', function () use ($cobranca, $linha) {
     $c = $cobranca(1000);

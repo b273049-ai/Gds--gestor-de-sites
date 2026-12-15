@@ -39,7 +39,7 @@ $f['A2'] = ['usuario_id' => $ins("INSERT INTO usuarios (empresa_id, nome, email,
 $f['prospect_xss'] = $ins("INSERT INTO prospects (nome, categoria, cidade, nota, avaliacoes, avaliacoes_texto, status, origem_id) VALUES (?,?,?,4.8,120,?, 'novo', 'g:xss')",
     ['<img src=x onerror="window.__xss=\'prospect-nome\'">Bar XSS', '<svg onload="window.__xss=\'prospect-cat\'">', 'Jundiaí', json_encode([['nota' => 5, 'texto' => '<img src=x onerror="window.__xss=\'prospect-review\'">ótimo']])]);
 // Vendedores: V1 e V2 (leads já conferidos: a verificação em segundo plano não sai para a internet no teste), cada um com os próprios leads (os do V2 levam SEGREDO_V2) e uma venda do V2
-$f['plano_basico'] = $ins("INSERT INTO planos (nome, valor) VALUES ('Plano Basico', 69.90)", []);
+$f['plano_basico'] = $ins("INSERT INTO planos (nome, valor) VALUES ('Plano Basico', 119.90)", []);
 foreach (['V1', 'V2'] as $V) {
     $uid = $ins("INSERT INTO usuarios (nome, email, senha_hash, role) VALUES (?,?,?, 'vendedor')", ["Vendedor $V", strtolower($V) . "@teste.local", $senha]);
     $marca = $V === 'V2' ? 'SEGREDO_V2' : 'LEAD_V1';
