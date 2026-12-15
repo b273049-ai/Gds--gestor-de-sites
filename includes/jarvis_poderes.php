@@ -77,7 +77,49 @@ function jp_nao_achei($tipo, $busca) { return ['texto' => "Não encontrei nenhum
 // Pede confirmação: a ação fica guardada no servidor e roda no "sim"
 function jp_confirmar($pergunta, $acao, $texto = '') {
     $pergunta = jarvis_plural($pergunta);
-    return ['texto' => ($texto !== '' ? $texto . ' ' : '') . $pergunta, 'seguir' => ['pergunta' => $pergunta, 'acao' => $acao]];
+    $risco = jp_risco($acao);
+    if ($risco === 'critico' && !empty($GLOBALS['jarvis_canal_whatsapp']))
+        return ['texto' => 'Essa é uma ação crítica, ' . jp_t() . ': só faço pelo painel (Admin → Jarvis), com o senhor logado. Pelo WhatsApp não.', 'risco' => $risco];
+    $aviso = ['alto' => '⚠ Ação de risco alto.', 'critico' => '⛔ Ação crítica (difícil de desfazer).'][$risco] ?? '';
+    return ['texto' => trim($aviso . ' ' . ($texto !== '' ? $texto . ' ' : '') . $pergunta), 'risco' => $risco, 'seguir' => ['pergunta' => $pergunta, 'acao' => $acao]];
+}
+
+// ---------- Matriz de risco das ações (missão 2026-12, fase G) ----------
+// baixo: só mexe na conversa/memória do Jarvis · médio: manda 1 mensagem ou muda algo reversível ·
+// alto: dinheiro, plano, configuração de venda, tira do ar, envio em lote · crítico: corta o acesso de cliente
+// (suspender/cancelar), apaga toda a memória, devolve a carteira de um vendedor ou mexe no computador.
+// Toda ação passa por confirmação; crítico só pelo painel; tudo fica registrado (cerebro_mudancas, origem jarvis).
+function jp_risco($a) {
+    if (!is_array($a)) return 'alto';
+    $tipo = (string)($a['tipo'] ?? '');
+    switch ($tipo) {
+        case 'conversa_apagar': case 'lead_nota': case 'lead_adiar': case 'perfil': return 'baixo';
+        case 'lead_status': case 'rotina': case 'empresa_vencimento_volta': return 'medio';
+        case 'config': case 'venda_status': return 'alto';
+        case 'memoria_apagar': return ($a['ids'] ?? '') === 'todas' ? 'critico' : 'baixo';
+        case 'empresa_status': return in_array($a['status'] ?? '', ['suspenso', 'cancelado'], true) ? 'critico' : 'alto';
+        case 'vendedor_liberar': return 'critico';
+        case 'os':
+            // desligar/reiniciar o computador é crítico; apagar tudo da agenda/notas é alto; o resto é baixo
+            $op = (string)($a['op'] ?? '');
+            if ($op === 'pc') return in_array((string)($a['pc']['acao'] ?? ''), ['desligar', 'reiniciar', 'hibernar', 'suspender', 'sair', 'lixeira'], true) ? 'critico' : 'medio';
+            return in_array($op, ['agenda_limpar', 'notas_limpar', 'painel_apagar', 'meta_apagar'], true) ? 'alto' : (in_array($op, ['agenda_apagar', 'agenda_mover'], true) ? 'medio' : 'baixo');
+        case 'site_publicar': return !empty($a['publicar']) ? 'medio' : 'alto';
+        case 'vendedor_ativo': return !empty($a['ativo']) ? 'medio' : 'alto';
+        case 'empresa_plano': case 'numero': case 'venda': return 'alto';
+        case 'aprovar': return count((array)($a['ids'] ?? [])) > 5 ? 'alto' : 'medio';
+        case 'mensagem': case 'empresa_vencimento': case 'lead_vendedor': case 'despesa_remover': case 'recusar': case 'ligar': return 'medio';
+    }
+    return 'alto'; // desconhecido: trata como alto
+}
+
+function jp_auditar($a, $risco, $resultado) {
+    try {
+        require_once __DIR__ . '/cerebro.php';
+        $canal = !empty($GLOBALS['jarvis_canal_whatsapp']) ? 'whatsapp' : 'painel';
+        cerebro_mudanca('jarvis_acao', 'Jarvis executou "' . (string)($a['tipo'] ?? '?') . '" (risco ' . $risco . ', pelo ' . $canal . ', usuário ' . (int)($_SESSION['usuario_id'] ?? 0) . ')',
+            ['acao' => $a], ['resultado' => mb_substr((string)($resultado['texto'] ?? ''), 0, 300)], 'aplicada', 'jarvis');
+    } catch (Throwable $e) { error_log('GDS auditoria Jarvis: ' . $e->getMessage()); }
 }
 
 // ---------- telas do painel (navegação) ----------
@@ -627,8 +669,17 @@ function jp_cmd_vendedor($n, $orig) {
 // EXECUTAR (só com ação guardada no servidor; tudo revalidado aqui)
 // ============================================================
 function jp_executar($a, $guardarDesfazer = true) {
-    global $pdo;
     if (!jp_pode_agir() || !is_array($a)) return ['texto' => 'Não tenho permissão para isso.'];
+    $risco = jp_risco($a);
+    // Crítico nunca pelo WhatsApp, nem se a ação foi guardada antes por outro caminho
+    if ($risco === 'critico' && !empty($GLOBALS['jarvis_canal_whatsapp'])) return ['texto' => 'Ação crítica: só pelo painel, ' . jp_t() . '.'];
+    $r = jp_executar_acao($a, $guardarDesfazer);
+    jp_auditar($a, $risco, is_array($r) ? $r : []);
+    return $r;
+}
+
+function jp_executar_acao($a, $guardarDesfazer = true) {
+    global $pdo;
     $t = jp_t(); $tipo = (string)($a['tipo'] ?? ''); $id = (int)($a['id'] ?? 0);
     try {
         switch ($tipo) {

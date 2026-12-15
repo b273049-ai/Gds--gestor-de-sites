@@ -123,3 +123,69 @@ function cerebro_vendas_rotina() {
     if (function_exists('cerebro_registrar')) cerebro_registrar('vendas_fila', ['meta' => ['esperando' => count($todos), 'quentes' => count($top), 'reler' => count($reler)]]);
     return ['esperando' => count($todos), 'reler' => count($reler)];
 }
+
+// ============================================================
+// Fila do ciclo comercial (missão 2026-12, fase F): o que está parado em cada etapa, do interesse ao dinheiro.
+//   interessados sem proposta → propostas sem resposta → aceitas sem cobrança → cobranças sem pagamento →
+//   clientes novos em implantação → clientes em risco.
+// Só leitura. Cada consulta tolera tabela/coluna ainda não criada (migração roda na primeira visita).
+// ============================================================
+function cv_ciclo_q($sql) {
+    global $pdo;
+    try { return $pdo->query($sql)->fetchAll(); } catch (PDOException $e) { error_log('GDS ciclo comercial: ' . $e->getMessage()); return []; }
+}
+
+function cerebro_ciclo_etapas() {
+    return [
+        'sem_proposta' => ['titulo' => 'Interessados sem proposta', 'passo' => 'Mande a proposta (Comercial → Propostas) ou o preço do lead.'],
+        'proposta_parada' => ['titulo' => 'Propostas sem resposta há 2 dias ou mais', 'passo' => 'Faça o acompanhamento: pergunte se ficou alguma dúvida.'],
+        'aceita_sem_cobranca' => ['titulo' => 'Aceitaram e ainda não foram cobrados', 'passo' => 'Vire cliente e gere a cobrança (o pagamento ativa o site).'],
+        'cobranca_aberta' => ['titulo' => 'Cobranças sem pagamento', 'passo' => 'Mande a segunda via ou confirme se pagou por outro meio. Cobrança emitida não é dinheiro recebido.'],
+        'implantacao' => ['titulo' => 'Clientes novos em implantação', 'passo' => 'Ajude a publicar o site, cadastrar serviços e entrar no painel.'],
+        'risco' => ['titulo' => 'Clientes em risco de cancelar', 'passo' => 'Fale com o cliente antes do vencimento (a mensagem pronta está na Central de inteligência).'],
+    ];
+}
+
+function cerebro_ciclo_fila($limitePorEtapa = 15) {
+    $lim = max(1, min(50, (int)$limitePorEtapa));
+    if (!function_exists('intel_saude_empresas')) require_once __DIR__ . '/inteligencia.php';
+    if (!defined('PROSP_INTENCOES')) require_once __DIR__ . '/prospeccao_piloto.php';
+    $dias = fn($em) => $em ? max(0, (int)floor((time() - strtotime((string)$em)) / 86400)) : null;
+    $f = array_fill_keys(array_keys(cerebro_ciclo_etapas()), []);
+    foreach (cv_ciclo_q("SELECT p.id, p.nome, p.ia_intencao, COALESCE(p.ultima_resposta_em, p.atualizado_em) em FROM prospects p
+            WHERE p.empresa_id IS NULL AND p.optout_em IS NULL AND p.status NOT IN ('descartado','fechado')
+              AND (p.ia_intencao IN ('interessado','preco','inclui','link','fechar') OR p.status='negociando')
+              AND NOT EXISTS (SELECT 1 FROM comercial_propostas cp WHERE cp.prospect_id = p.id)
+              AND COALESCE(p.ultima_resposta_em, p.atualizado_em) > NOW() - INTERVAL '30 days'
+            ORDER BY CASE p.ia_intencao WHEN 'fechar' THEN 0 WHEN 'preco' THEN 1 ELSE 2 END, em DESC LIMIT $lim") as $r)
+        $f['sem_proposta'][] = ['nome' => $r['nome'], 'detalhe' => (PROSP_INTENCOES[$r['ia_intencao']] ?? 'Em negociação'), 'dias' => $dias($r['em']), 'link' => 'prospeccao.php?aba=conversas&lead=' . (int)$r['id']];
+    foreach (cv_ciclo_q("SELECT cp.id, cp.valor, cp.criado_em, cp.vista_em, p.id pid, COALESCE(p.nome, cp.titulo) nome FROM comercial_propostas cp LEFT JOIN prospects p ON p.id = cp.prospect_id
+            WHERE cp.aceita_em IS NULL AND cp.criado_em < NOW() - INTERVAL '48 hours' AND cp.criado_em > NOW() - INTERVAL '45 days'
+              AND (p.id IS NULL OR (p.empresa_id IS NULL AND p.status NOT IN ('descartado','fechado') AND p.optout_em IS NULL))
+            ORDER BY cp.vista_em DESC NULLS LAST, cp.criado_em DESC LIMIT $lim") as $r)
+        $f['proposta_parada'][] = ['nome' => $r['nome'], 'detalhe' => ($r['valor'] !== null ? intel_dinheiro($r['valor']) . ' · ' : '') . ($r['vista_em'] ? 'abriu a proposta' : 'ainda não abriu'), 'dias' => $dias($r['criado_em']), 'link' => $r['pid'] ? 'prospeccao.php?aba=conversas&lead=' . (int)$r['pid'] : 'comercial.php'];
+    foreach (cv_ciclo_q("SELECT p.id, p.nome, p.empresa_id, MAX(cp.aceita_em) aceita_em, MAX(cp.valor) valor FROM comercial_propostas cp JOIN prospects p ON p.id = cp.prospect_id
+            WHERE cp.aceita_em IS NOT NULL AND (p.empresa_id IS NULL OR NOT EXISTS (SELECT 1 FROM pagamentos_assinaturas pa WHERE pa.empresa_id = p.empresa_id))
+            GROUP BY p.id, p.nome, p.empresa_id ORDER BY MAX(cp.aceita_em) DESC LIMIT $lim") as $r)
+        $f['aceita_sem_cobranca'][] = ['nome' => $r['nome'], 'detalhe' => ($r['empresa_id'] ? 'cliente criado, sem cobrança' : 'ainda não virou cliente') . ($r['valor'] !== null ? ' · ' . intel_dinheiro($r['valor']) : ''), 'dias' => $dias($r['aceita_em']), 'link' => $r['empresa_id'] ? 'empresa_editar.php?id=' . (int)$r['empresa_id'] : 'prospeccao.php?aba=conversas&lead=' . (int)$r['id']];
+    foreach (cv_ciclo_q("SELECT pa.id, pa.valor, pa.vencimento, pa.criado_em, pa.link_pagamento, e.id eid, e.nome FROM pagamentos_assinaturas pa JOIN empresas e ON e.id = pa.empresa_id
+            WHERE pa.status IN ('pendente','atrasado') AND pa.pago_em IS NULL AND (pa.vencimento < CURRENT_DATE OR pa.criado_em < NOW() - INTERVAL '3 days')
+            ORDER BY pa.vencimento LIMIT $lim") as $r)
+        $f['cobranca_aberta'][] = ['nome' => $r['nome'], 'detalhe' => intel_dinheiro($r['valor']) . ' · vence ' . date('d/m', strtotime($r['vencimento'])) . ($r['link_pagamento'] ? '' : ' · sem link de pagamento'), 'dias' => $dias($r['criado_em']), 'link' => 'empresa_editar.php?id=' . (int)$r['eid']];
+    foreach (cv_ciclo_q("SELECT e.id, e.nome, e.criado_em, COALESCE(s.publicado, false) publicado,
+                (SELECT COUNT(*) FROM servicos sv WHERE sv.empresa_id = e.id) servicos,
+                (SELECT MAX(u.ultimo_login) FROM usuarios u WHERE u.empresa_id = e.id) login
+            FROM empresas e LEFT JOIN sites s ON s.empresa_id = e.id
+            WHERE e.status <> 'cancelado' AND e.criado_em > NOW() - INTERVAL '30 days' ORDER BY e.criado_em DESC LIMIT 60") as $r) {
+        $falta = [];
+        if (!$r['publicado']) $falta[] = 'site não publicado';
+        if ((int)$r['servicos'] === 0) $falta[] = 'sem serviços';
+        if (!$r['login']) $falta[] = 'nunca entrou no painel';
+        if ($falta && count($f['implantacao']) < $lim) $f['implantacao'][] = ['nome' => $r['nome'], 'detalhe' => implode(', ', $falta), 'dias' => $dias($r['criado_em']), 'link' => 'empresa_editar.php?id=' . (int)$r['id']];
+    }
+    foreach (intel_saude_empresas() as $s) {
+        if (($s['risco'] ?? '') !== 'alto' || count($f['risco']) >= $lim) continue;
+        $f['risco'][] = ['nome' => $s['nome'], 'detalhe' => implode(', ', array_slice((array)($s['ruim'] ?? []), 0, 2)), 'dias' => null, 'link' => 'empresa_editar.php?id=' . (int)$s['id']];
+    }
+    return $f;
+}

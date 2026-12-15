@@ -434,6 +434,18 @@ $hud = $n ? [
         <div><small>Despesas do mês</small><strong><?= e(jd_real($rd['despesa_mes'])) ?></strong><span>a receber no mês: <?= e(jd_real($rd['receber_mes'])) ?></span></div>
         <div><small>Lucro do mês</small><strong<?= $rd['lucro_mes'] < 0 ? ' style="color:#fca5a5"' : '' ?>><?= e(jd_real($rd['lucro_mes'])) ?></strong><span>atrasado: <?= e(jd_real($rd['atrasado'])) ?> (<?= (int)$rd['atrasadas'] ?>)</span></div>
     </div>
+    <?php $fn = jd_funil(); $cobTxt = fn($d) => $d ? 'dados desde ' . $d : 'sem registro ainda'; ?>
+    <section class="jv-bloco" aria-labelledby="t-funil" style="margin-bottom:16px"><h2 id="t-funil">Funil do dinheiro neste mês</h2>
+        <p>Cobrança emitida não é dinheiro recebido: só conta como recebido o pagamento confirmado pelo Mercado Pago (ou baixa manual sua) e não estornado.</p>
+        <table style="width:100%;border-collapse:collapse"><thead><tr><th <?= $th ?>>Etapa</th><th <?= $thr ?>>Qtd.</th><th <?= $thr ?>>Valor</th><th <?= $th ?>>Cobertura</th></tr></thead><tbody>
+        <?php foreach ([['Proposto', $fn['proposto'], $fn['cobertura']['proposto']], ['Contratado (proposta aceita)', $fn['contratado'], $fn['cobertura']['proposto']], ['Cobrado (emitido)', $fn['cobrado'], $fn['cobertura']['cobrado']], ['Recebido (confirmado)', $fn['recebido'], $fn['cobertura']['recebido']], ['Estornado', $fn['estornado'], $fn['cobertura']['eventos_mp']]] as [$rot, $x, $cob]): ?>
+            <tr <?= $tr ?>><td <?= $td ?>><?= e($rot) ?></td><td <?= $tdr ?>><?= (int)$x['n'] ?></td><td <?= $tdr ?>><?= e(jd_real($x['valor'])) ?></td><td <?= $td ?>><small><?= e($cobTxt($cob)) ?></small></td></tr>
+        <?php endforeach; ?>
+            <tr <?= $tr ?>><td <?= $td ?>>MRR (clientes ativos × plano)</td><td <?= $tdr ?>><?= (int)$fn['mrr']['clientes'] ?></td><td <?= $tdr ?>><?= e(jd_real($fn['mrr']['valor'])) ?></td><td <?= $td ?>><small>valor de tabela do plano, não é recebimento</small></td></tr>
+            <tr <?= $tr ?>><td <?= $td ?>>Despesas</td><td <?= $tdr ?>>—</td><td <?= $tdr ?>><?= e(jd_real($fn['despesas'])) ?></td><td <?= $td ?>><small><?= e($cobTxt($fn['cobertura']['despesas'])) ?></small></td></tr>
+            <tr <?= $tr ?>><td <?= $td ?>><strong>Margem (recebido − despesas)</strong></td><td <?= $tdr ?>><?= $fn['margem_pct'] === null ? '—' : e(str_replace('.', ',', (string)$fn['margem_pct'])) . '%' ?></td><td <?= $tdr ?>><strong><?= e(jd_real($fn['margem'])) ?></strong></td><td <?= $td ?>></td></tr>
+            <tr <?= $tr ?>><td <?= $td ?>>CAC (anúncios ÷ clientes novos)</td><td <?= $tdr ?>>—</td><td <?= $tdr ?>><?= $fn['cac'] === null ? '—' : e(jd_real($fn['cac'])) ?></td><td <?= $td ?>><small><?= $fn['cac'] === null ? 'dados insuficientes: ' . e($fn['cac_motivo']) : '' ?></small></td></tr>
+        </tbody></table></section>
     <div class="jv-dois">
     <section class="jv-bloco" aria-labelledby="t-graf"><h2 id="t-graf">Receita, despesa e lucro</h2><p>Últimos 6 meses. Receita = mensalidades pagas; despesas = avulsas + custos fixos.</p>
         <div class="jd-graf" aria-hidden="true"><?php foreach ($se as $x): ?><div class="jd-col"><div class="jd-barras"><i class="jd-r" style="height:<?= round($x['receita'] / $maxS * 100, 1) ?>%"></i><i class="jd-d" style="height:<?= round($x['despesa'] / $maxS * 100, 1) ?>%"></i></div><small><?= e($x['rotulo']) ?></small></div><?php endforeach; ?></div>

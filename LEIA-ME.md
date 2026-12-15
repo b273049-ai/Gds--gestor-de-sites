@@ -477,9 +477,11 @@ Admin → Cérebro reúne os números da plataforma, sempre tirados do banco:
   contato frio: os freios diminuem o risco, não zeram. Use um chip só para a prospecção.
 - **Perfis de risco** (botões no topo do piloto): 🧭 **Automático** (começa no Seguro e passa para o Equilibrado
   sozinho quando o número está saudável; volta se piorar), 🛡 **Seguro** (dias úteis, comercial, 8–15 min, até 40/dia),
-  ⚖ **Equilibrado** (seg–sáb 8h–19h, 4–10 min, até 70/dia), 🔥 **Agressivo — 24 horas** (todo dia, inclusive de
-  madrugada, 1–2 min, até 300/dia; não pausa por recusas e, se os envios falharem seguidos, espera 30 min e tenta de
-  novo) e ✋ **Personalizado**. O WhatsApp não publica um número "seguro" por minuto ou por hora para contato frio:
+  ⚖ **Equilibrado** (seg–sáb 8h–19h, 4–10 min, até 70/dia), 🔥 **Agressivo** (todo dia das 8h às 20h, 2–5 min,
+  pausa por recusas como os outros) e ✋ **Personalizado**. Desde 2026-12-15 **nenhum perfil roda de madrugada**: todo
+  envio automático respeita a janela comercial (8h–20h) e o **teto da rampa de aquecimento** (30 → 60 → 120 → 200 por
+  dia; sobe só com o número saudável, sem falhas e sem quedas do conector, depois de 3 dias no degrau, e desce com
+  sinal de risco). O WhatsApp não publica um número "seguro" por minuto ou por hora para contato frio:
   o que derruba o número são bloqueios e denúncias, texto igual para muitos e número novo disparando. Quem pede
   para parar sempre sai da lista (LGPD), em qualquer perfil.
 - **💬 Conversas**: as respostas que chegam no número da plataforma aparecem com a **leitura da IA** (interessado,
@@ -503,8 +505,8 @@ Para quem contrata gente para vender sites. Cada vendedor tem **login próprio**
 mesmo app GDS (ou pelo site); o login leva direto para a **Área do vendedor**.
 - **Admin → Vendedores:** criar o acesso (a senha aparece uma vez para você enviar), ativar/desativar, gerar senha
   nova, comissão individual (vazio = padrão), "Liberar leads" (devolve à plataforma os leads que ele não está
-  negociando) e as **Regras de venda**: taxa mínima de criação (padrão **R$ 500**), plano mínimo (padrão
-  **R$ 69,90/mês**), comissão do vendedor (padrão **50% da criação**; a mensalidade fica com a plataforma) e buscas
+  negociando) e as **Regras de venda**: taxa mínima de criação (piso **R$ 1.000**), plano mínimo (piso
+  **R$ 100/mês**; o valor pode ser maior, nunca menor), comissão do vendedor (padrão **50% da criação**; a mensalidade fica com a plataforma) e buscas
   por dia.
 - **Vendas:** cada venda nasce "Aguardando o cliente pagar". Quando o cliente pagar a criação, toque em
   **Cliente pagou** (a comissão é liberada para o vendedor); depois de pagar o vendedor, **Paguei a comissão**.
@@ -1329,7 +1331,7 @@ a IA só decide onde eles ficam. No Estúdio IA, "Cor dos botões" troca a cor d
 
 ## Caçada automática do Cérebro (Prospecção → Piloto automático)
 - Ligue em **Caçada automática do Cérebro**. Todo dia às 5h o Cérebro vê quem mais **respondeu de verdade** por segmento, cidade e estado, e monta uma caçada com até 40 buscas (dá para escolher 20, 40, 60 ou 100): cerca de 75% no que mais responde e 25% explorando segmentos e cidades ainda não testados. A mesma busca não se repete por 14 dias.
-- Em seguida ele liga o piloto no perfil **🧠 Cérebro — caçada diária**: até 300 mensagens por dia, das 7h às 21h, todos os dias. Os leads dos segmentos e cidades que mais respondem vão primeiro.
+- Em seguida ele liga o piloto no perfil **🧠 Cérebro — caçada diária**: das 8h às 20h, todos os dias, até o teto da rampa de aquecimento (30 → 60 → 120 → 200 por dia). Os leads dos segmentos e cidades que mais respondem vão primeiro.
 - **Intervalo personalizado:** o tempo entre uma mensagem e outra é calculado para chegar à meta até as 21h; fica mais curto com o número saudável e mais longo quando aparecem sinais de risco (sempre entre 1 e 15 minutos, aleatório).
 - O freio continua ligado: se muita gente pedir para parar, o piloto pausa e avisa. A caçada do dia seguinte **não** religa um piloto pausado pelo freio; quem decide é você.
 - A tela mostra o ranking (segmentos, cidades e estados que mais respondem). Amostra pequena não engana: a "estimativa" mistura a taxa real com a média geral. O resumo também fica na memória do Cérebro e chega no seu WhatsApp quando a caçada é criada.
@@ -1352,4 +1354,28 @@ a IA só decide onde eles ficam. No Estúdio IA, "Cor dos botões" troca a cor d
   ar" troca o site; o anterior fica no histórico de versões do Estúdio IA.
 - Quem responde os clientes na hora continua sendo a vendedora (IA gratuita). Usar o Claude do seu plano como robô de
   atendimento não é permitido pelos termos dele; para isso seria a API paga.
+
+## Missão definitiva (2026-12-15): pisos, ciclo de pagamento, piloto seguro, funil e risco
+
+- **Pisos comerciais (servidor):** criação mínima **R$ 1.000** e mensalidade mínima **R$ 100**, em um só lugar
+  (`includes/comercial_pisos.php`). Valem para a Prospecção, o "Virar cliente", a Vendedora IA, os vendedores, o
+  Jarvis e as propostas. Vender abaixo só com **exceção autorizada pelo admin**, para um lead, com motivo (fica
+  registrado com autor, data, piso, valor anterior e novo; vale 30 dias). Clientes atuais (inclusive os de R$ 99,90)
+  **não foram reajustados**. Se o texto da oferta do piloto estiver abaixo do piso, ele não é usado nas mensagens.
+- **Mercado Pago:** a chave é só `mercadopago_access_token` (Admin → Configurações). Um pagamento só dá baixa
+  quando o webhook é válido **e** o pagamento é reconferido na API do MP (aprovado, em real, valor ≥ cobrado). O
+  mesmo pagamento nunca quita duas cobranças; estorno/chargeback marca a cobrança e ela sai do recebido. Cada etapa
+  fica em `pagamentos_eventos` (link gerado, cobrança emitida, confirmado, valor divergente…).
+- **Piloto do WhatsApp:** janela 8h–20h para tudo que é automático; rampa 30/60/120/200; mensagem automática
+  que ficou presa na fila (cadência > 2 h, resposta da IA > 12 h) não sai mais; fora da janela ela é reagendada
+  para a abertura; **se você responder um lead (painel ou celular), a IA fica 24 h sem responder ele.**
+- **Cérebro → Fechar vendas → "Onde a venda está parada":** interessados sem proposta, propostas sem resposta,
+  aceitas sem cobrança, cobranças sem pagamento, clientes novos em implantação e clientes em risco, com o próximo passo.
+- **Jarvis → Dinheiro → "Funil do dinheiro":** proposto, contratado, cobrado (emitido), recebido (confirmado),
+  estornado, MRR, despesas e margem, cada um com "dados desde"; CAC só aparece com dado suficiente.
+- **Jarvis — matriz de risco:** toda ação é baixo/médio/alto/crítico. Alto avisa antes de confirmar; crítico
+  (suspender/cancelar cliente, apagar toda a memória, devolver a carteira de um vendedor, desligar o computador) só
+  pelo painel, nunca pelo WhatsApp. Toda ação executada fica registrada (Cérebro → mudanças, origem "jarvis").
+- **Backup:** o banco está no plano Free do Supabase, que **não faz backup automático**. Veja
+  `docs/operacao/BACKUP_E_RECUPERACAO.md` (dump semanal ou plano Pro).
 
