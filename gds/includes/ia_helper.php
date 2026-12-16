@@ -432,3 +432,24 @@ function chamar_openai_compativel($prompt, $apiKey, $maxTokens, $timeoutSegundos
     if (trim((string)$texto) === '') return ['ok' => false, 'temporario' => true, 'erro' => 'A IA respondeu vazio. Tente novamente.'];
     return ['ok' => true, 'texto' => trim($texto), 'cortado' => $fim === 'length'];
 }
+
+// Transcreve um áudio (base64) com o Gemini. Respeita o teto mensal de custo de IA. Usado pelo Jarvis (áudio do
+// dono) e pela prospecção (áudio dos leads). Devolve [ok, texto|motivo].
+function ia_transcrever_audio($base64, $mime, $recurso = 'includes/ia_helper-audio') {
+    $chave = ia_chave('gemini');
+    if ($chave === '') return [false, 'a transcrição usa o Google Gemini, e a chave dele não está configurada'];
+    $mime = preg_match('#^audio/[a-z0-9.+-]+#i', (string)$mime, $mm) ? strtolower($mm[0]) : 'audio/ogg';
+    if (strlen((string)$base64) > 4 * 1024 * 1024 || !preg_match('#^[A-Za-z0-9+/=]+$#', (string)$base64)) return [false, 'áudio grande demais ou inválido'];
+    if (!function_exists('ia_teto_estourado')) require_once __DIR__ . '/cerebro.php';
+    if (ia_teto_estourado()) return [false, 'o teto mensal de custo de IA foi atingido'];
+    $corpo = ['contents' => [['role' => 'user', 'parts' => [
+        ['text' => 'Transcreva fielmente este áudio em português do Brasil. Responda só com a transcrição, sem comentários.'],
+        ['inline_data' => ['mime_type' => $mime, 'data' => $base64]]]]], 'generationConfig' => ['maxOutputTokens' => 800, 'temperature' => 0]];
+    [$cod, $data, $erro] = ia_post_json(ia_url_base('gemini') . '/v1beta/models/' . rawurlencode(GDS_MODELO_GEMINI_PADRAO) . ':generateContent', ['x-goog-api-key: ' . $chave], $corpo, 40);
+    $txt = '';
+    foreach ($data['candidates'][0]['content']['parts'] ?? [] as $p) $txt .= (string)($p['text'] ?? '');
+    $txt = trim(mb_substr($txt, 0, 2000));
+    // áudio: cobrado por tempo, não por texto — conta como ~32 tokens por segundo (base64 de opus ≈ 2 KB/s)
+    if (function_exists('ia_uso_registrar')) ia_uso_registrar('gemini', $recurso, (int)(strlen((string)$base64) / 2048 * 32), $txt, $cod >= 200 && $cod < 300);
+    return ($cod >= 200 && $cod < 300 && $txt !== '') ? [true, $txt] : [false, 'não consegui transcrever (' . ($erro ?: 'resposta ' . $cod) . ')'];
+}

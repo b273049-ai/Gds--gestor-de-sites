@@ -77,6 +77,9 @@ function mp_depois_da_baixa($empresaId) {
     // Comissão do vendedor só é liberada com recebimento confirmado (o mesmo evento que vale para a indicação)
     try { require_once __DIR__ . '/financeiro_rentabilidade.php'; fin_comissao_ao_pagar((int)$empresaId); }
     catch (Throwable $e) { error_log('GDS pós-baixa (comissão): ' . mb_substr($e->getMessage(), 0, 200)); }
+    // Só aqui o lead vira "fechado" e o teste de 7 dias acaba (sistema de fechamento, migração 69)
+    try { require_once __DIR__ . '/prospeccao_fechamento.php'; pf_ao_pagar((int)$empresaId); }
+    catch (Throwable $e) { error_log('GDS pós-baixa (fechado): ' . mb_substr($e->getMessage(), 0, 200)); }
 }
 
 // Dá baixa: pago, empresa ativa, vencimento avança 1 ciclo (mesma regra do Financeiro)

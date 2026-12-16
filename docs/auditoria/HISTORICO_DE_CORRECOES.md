@@ -130,3 +130,9 @@ SQL de produção: migrações 67 (4 colunas em `cerebro_mudancas`) e 68 (tabela
 
 Testes novos de concorrência (sem defeito encontrado): 3 "Marcar pago" simultâneos geram 1 baixa, 1 próxima cobrança, 1 prêmio de indicação e 1 liberação de comissão; 2 crons simultâneos → 1 roda e 1 pula, trava solta. RTO: `tests/ambiente/ensaio_rto.sh`.
 SQL de produção: nenhum (sem migração neste ciclo).
+
+## 2026-12-16 — Sistema de fechamento da prospecção (migração 69)
+- **Problema:** zero vendas pagas. Leitura das conversas: robô de atendimento contado como resposta (≈59 leads só com robô), 19 leads com áudio ignorado, nenhum dos 190 em negociação recebeu preço (sem preço por lead a IA não respondia valor), um "fechado" sem pagamento.
+- **Causa raiz:** `prosp_receber` tratava toda mensagem recebida como resposta; `com_resposta_roteiro('preco')` devolvia nada sem preço por lead; `prosp_virar_cliente` marcava "fechado" antes do pagamento; o áudio só era baixado para o número do dono.
+- **Correção:** `includes/prospeccao_fechamento.php` (tipo de mensagem, situação, mensagens por situação, oferta oficial com pisos, proposta rápida sem IA, teste de 7 dias, anti-robô, reativação, reclassificação reversível, funil verdadeiro, aprendizado por estratégia); "fechado" só em `mp_depois_da_baixa`; transcrição compartilhada em `ia_transcrever_audio()`.
+- **Testes:** `tests/unidade/fechamento.php` (20 casos: robô × pessoa com frases reais, situações, pisos, proposta reaproveitada, robô não conta, reclassificação, aceite → teste → suspensão → pagamento → fechado, ativação sem duplicar, anti-robô sem mensagens seguidas, reativação única, aprendizado) e 3 casos novos/atualizados em `tests/funcional.cjs` (política da IA com o preço oficial, proposta rápida pela página, "fechado" recusado sem pagamento). O teste antigo "sem preço do lead a IA não responde valor" foi trocado pela regra nova decidida pelo dono (pergunta 2), não afrouxado.

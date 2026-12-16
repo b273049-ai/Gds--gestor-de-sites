@@ -59,3 +59,12 @@
 | Média | Rentabilidade por canal ainda sem base | Menos de 3 pagamentos confirmados no período; a tela avisa | Cresce sozinha com as baixas |
 | Média | Ensaio de RTO com cópia **real** de produção | Ler dados pessoais de produção não está autorizado; o ensaio foi com volume sintético (6,3 s técnicos, local) | Dono baixa a cópia no painel e roda o roteiro de `BACKUP_E_RECUPERACAO.md` num Postgres local |
 | Baixa | Comissão já marcada como "comissão paga" não é desfeita no estorno | Dinheiro já saiu para o vendedor; desfazer sozinho seria cobrar o vendedor por suposição | O GDS só avisa o dono (alerta); o acerto é humano |
+
+## Atualização 2026-12-16 (sistema de fechamento)
+| Prioridade | Pendência | Motivo | Próximo passo |
+|---|---|---|---|
+| **Alta** | Primeiro pagamento real | Ainda não houve venda paga; a rampa do WhatsApp só sobe depois dela (decisão do dono) | Acompanhar o resumo das 19h e a lista do dono no Cérebro |
+| Média | Troca automática da estratégia vencedora | Cada situação tem hoje uma mensagem só; trocar sozinho exige 2+ versões por situação e amostra mínima | Com dados (ranking semanal), escrever a 2ª versão das 3 situações mais frequentes e ligar o teste A/B |
+| Média | Estudo semanal com Instagram, TikTok, Google e concorrentes | Sem orçamento para APIs pagas (teto de IA R$ 15/mês) | Fazer em sessão com o dono, por pesquisa pública, e transformar o que funcionar em mensagem |
+| Média | Canal e-mail | Os leads quase nunca têm e-mail cadastrado | Quando houver, entra como mais um caminho do anti-robô |
+| Baixa | Direct no Instagram é manual | A Meta não permite mensagem fria automática no Instagram | Fica como tarefa na lista do dono, com o perfil e o roteiro |

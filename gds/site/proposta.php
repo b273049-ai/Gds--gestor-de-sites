@@ -41,14 +41,27 @@ if ($erroAceite === '' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_PO
     try {
         require_once __DIR__ . '/../includes/whatsapp.php';
         require_once __DIR__ . '/../includes/prospeccao.php';
-        prosp_alertar('✅ Proposta ACEITA por ' . $nomeAc . ': ' . ($emp['nome'] ?? $pr['titulo']) . ' — plano ' . $plano['nome'] . '. O Jarvis deixou o fechamento na sua fila de aprovação.');
+        prosp_alertar('✅ Proposta ACEITA por ' . $nomeAc . ': ' . ($emp['nome'] ?? $pr['titulo']) . ' — plano ' . $plano['nome'] . '.'
+            . (!empty($c['rapida']) ? ' O site entra no ar agora, com o teste grátis.' : ' O Jarvis deixou o fechamento na sua fila de aprovação.'));
     } catch (Throwable $ex) { error_log('GDS proposta aceite: ' . $ex->getMessage()); }
+    // Proposta rápida (sistema de fechamento): o site entra no ar sozinho, depois de responder ao visitante
+    if (!empty($c['rapida']) && $pr['prospect_id']) {
+        $propId = (int)$pr['id'];
+        register_shutdown_function(function () use ($propId) {
+            ignore_user_abort(true); @set_time_limit(120);
+            if (function_exists('fastcgi_finish_request')) fastcgi_finish_request(); elseif (function_exists('litespeed_finish_request')) litespeed_finish_request();
+            try { require_once __DIR__ . '/../includes/prospeccao_fechamento.php'; pf_ativar_teste($propId); }
+            catch (Throwable $ex) { error_log('GDS ativar teste: ' . mb_substr($ex->getMessage(), 0, 200)); } // o cron tenta de novo (pf_teste_rotina)
+        });
+    }
     header('Location: proposta.php?t=' . $token . '&ok=1', true, 303); exit;
 }
 if (!$ehAdmin) {
     try { $pdo->prepare("UPDATE comercial_propostas SET vistas = COALESCE(vistas,0) + 1, vista_em = NOW() WHERE id=?")->execute([$pr['id']]); } catch (PDOException $ex) {}
 }
 $valor = 'R$ ' . number_format((float)$plano['valor'], 2, ',', '.');
+$criacao = isset($c['criacao']) ? (float)$c['criacao'] : null;
+$testeDias = (int)($c['teste_dias'] ?? 0);
 $ciclo = ($plano['ciclo'] ?? '') === 'anual' ? 'por ano' : 'por mês';
 $aceita = (bool)$pr['aceita_em'] || isset($_GET['ok']);
 $waLink = $alerta ? 'https://wa.me/' . (strlen($alerta) <= 11 ? '55' : '') . $alerta . '?text=' . rawurlencode('Olá! Vi a proposta para ' . ($emp['nome'] ?? '') . ' e tenho uma dúvida.') : '';
@@ -83,6 +96,7 @@ ol.passos{margin:0;padding-left:22px;display:grid;gap:8px;color:var(--fg)}
 .aceite .conc{display:flex;gap:10px;align-items:flex-start;font-weight:500;margin:6px 0 8px;min-height:44px;cursor:pointer}
 .aceite .conc input{width:22px;height:22px;flex:none;margin-top:2px;accent-color:var(--c)}
 .aceite .erro{color:#b42318;font-weight:600;margin:0}@media (prefers-color-scheme:dark){.aceite .erro{color:#ff8a80}}
+.preco .teste{color:var(--fg);background:rgba(15,122,74,.08);border-radius:12px;padding:10px 12px;margin:10px 0 0}.preco a{color:var(--c);font-weight:600}
 .preco strong{font-size:clamp(34px,8vw,48px);line-height:1.1;font-variant-numeric:tabular-nums}.preco small{color:var(--mute);font-size:15px}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 26px;border-radius:999px;border:0;background:var(--c);color:#fff;font:inherit;font-weight:700;font-size:17px;text-decoration:none;cursor:pointer;width:100%;margin-top:10px}
 @media (prefers-color-scheme:dark){.btn{background:#4f5cf0}}
@@ -104,7 +118,7 @@ footer{text-align:center;color:var(--mute);font-size:14px;padding-bottom:30px}
 </div></header>
 <main><div class="in">
 <?php if ($aceita): ?>
-    <section class="card ok" aria-live="polite"><strong>Proposta aceita! 🎉</strong><p>Recebemos o seu aceite e vamos chamar você no WhatsApp para começar.</p></section>
+    <section class="card ok" aria-live="polite"><strong>Proposta aceita! 🎉</strong><p><?= !empty($c['rapida']) ? 'O seu site está entrando no ar agora. Em alguns minutos o endereço e o acesso ao painel chegam no seu WhatsApp.' . ($testeDias > 0 ? ' São ' . $testeDias . ' dias para usar sem pagar.' : '') : 'Recebemos o seu aceite e vamos chamar você no WhatsApp para começar.' ?></p></section>
 <?php endif; ?>
 <?php if (!empty($c['diagnostico'])): ?><section class="card"><h2>O que vimos hoje</h2><p><?= nl2br(e($c['diagnostico'])) ?></p></section><?php endif; ?>
 <?php if (!empty($c['solucao'])): ?><section class="card"><h2>O que vamos fazer</h2><p><?= nl2br(e($c['solucao'])) ?></p>
@@ -114,7 +128,10 @@ footer{text-align:center;color:var(--mute);font-size:14px;padding-bottom:30px}
     <?php if (!empty($pr['aceita_em']) && !empty($pr['aceite_nome'])): ?><p class="assin">Aceito por <?= e($pr['aceite_nome']) ?> em <?= e(date('d/m/Y', strtotime($pr['aceita_em'])) . ' às ' . date('H:i', strtotime($pr['aceita_em']))) ?>.</p><?php endif; ?></section>
 <section class="card preco" aria-labelledby="t-inv">
     <h2 id="t-inv">Investimento<?= trim((string)($plano['nome'] ?? '')) !== '' ? ' — plano ' . e($plano['nome']) : '' ?></h2>
-    <strong><?= e($valor) ?></strong><small><?= e($ciclo) ?></small>
+    <?php if ($criacao !== null && $criacao > 0): ?><small>Criação do site</small><strong><?= e('R$ ' . number_format($criacao, 2, ',', '.')) ?></strong><small>uma vez · depois <b><?= e($valor) ?></b> <?= e($ciclo) ?></small>
+    <?php else: ?><strong><?= e($valor) ?></strong><small><?= e($ciclo) ?></small><?php endif; ?>
+    <?php if ($testeDias > 0): ?><p class="teste"><b><?= $testeDias ?> dias grátis com o site no ar.</b> Gostou? Paga pelo link. Não gostou? É só avisar e ele sai do ar, sem custo.</p><?php endif; ?>
+    <?php if (!empty($c['previa'])): ?><p><a href="<?= e($c['previa']) ?>" target="_blank" rel="noopener">Ver de novo a demonstração do seu site</a></p><?php endif; ?>
     <?php if (!empty($c['proximo_passo'])): ?><p style="margin-top:8px"><?= e($c['proximo_passo']) ?></p><?php endif; ?>
     <?php if (!$aceita): ?>
     <form method="post" class="aceite" id="aceite"><input type="hidden" name="t" value="<?= e($token) ?>"><input type="hidden" name="aceitar" value="1">

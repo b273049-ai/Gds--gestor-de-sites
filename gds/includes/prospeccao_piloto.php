@@ -605,6 +605,19 @@ function prosp_receber($numero, $texto, $nome = '', $waId = '', $em = 0) {
         $pdo->prepare("INSERT INTO prospect_conversa (prospect_id, direcao, autor, texto, wa_id, criado_em) VALUES (?, 'in', 'lead', ?, ?, ?)")
             ->execute([$p['id'], mb_substr($texto, 0, 2000), $waId !== '' ? mb_substr($waId, 0, 120) : null, $quando]);
     } catch (PDOException $e) { return null; } // mesma mensagem chegou duas vezes
+    // Verdade do funil (migração 69): robô de atendimento não é resposta. Fica na conversa, mas não muda o status,
+    // não conta como "respondeu" e não aciona a IA; o anti-robô (prospeccao_fechamento) troca de caminho depois.
+    require_once __DIR__ . '/prospeccao_fechamento.php';
+    $tipo = pf_tipo_msg($texto);
+    try {
+        $pdo->prepare("UPDATE prospect_conversa SET tipo=? WHERE id=(SELECT MAX(id) FROM prospect_conversa WHERE prospect_id=? AND direcao='in')")->execute([$tipo, $p['id']]);
+        if ($tipo === 'robo') {
+            $pdo->prepare("UPDATE prospects SET robo_em=?::timestamp, atualizado_em=NOW() WHERE id=?")->execute([$quando, $p['id']]);
+            $pdo->prepare("DELETE FROM whatsapp_mensagens WHERE ref_tipo='prospect' AND ref_id=? AND evento='prosp_cadencia' AND status='pendente'")->execute([$p['id']]);
+            return null;
+        }
+        $pdo->prepare("UPDATE prospects SET humano_em=COALESCE(humano_em, ?::timestamp), robo_tentativas=0 WHERE id=?")->execute([$quando, $p['id']]);
+    } catch (PDOException $e) { /* migração 69 ainda não rodou: segue o fluxo antigo */ }
     $pdo->prepare("UPDATE prospects SET respondeu_em=COALESCE(respondeu_em, ?::timestamp), ultima_resposta_em=GREATEST(COALESCE(ultima_resposta_em, ?::timestamp), ?::timestamp), nao_lidas=COALESCE(nao_lidas,0)+1, atualizado_em=NOW(),
         status = CASE WHEN status IN ('novo','contatado') THEN 'respondeu' ELSE status END WHERE id=?")->execute([$quando, $quando, $quando, $p['id']]);
     // Cancela os próximos toques da cadência: agora é conversa
@@ -627,6 +640,9 @@ function prosp_analisar_resposta($id, $opc = []) {
         if ($p) prosp_alertar("🙅 {$p['nome']} pediu para não receber mais mensagens (já saiu da prospecção).");
         return null;
     }
+    // Sistema de fechamento: transcreve o áudio que chegou nesta volta antes de ler a conversa
+    require_once __DIR__ . '/prospeccao_fechamento.php';
+    try { pf_transcrever_lead($id); } catch (Throwable $e) { error_log('GDS áudio do lead: ' . mb_substr($e->getMessage(), 0, 150)); }
     $conv = prosp_conversa($id, 14);
     $ultima = '';
     foreach (array_reverse($conv) as $m) if ($m['direcao'] === 'in') { $ultima = $m['texto']; break; }
@@ -640,7 +656,16 @@ function prosp_analisar_resposta($id, $opc = []) {
     }
     if (!$d) $d = prosp_ler_sem_ia($ultima, $p);
     $int = array_key_exists($d['intencao'] ?? '', PROSP_INTENCOES) ? $d['intencao'] : 'outro';
+    // Estrategista: a situação lida da conversa escolhe a mensagem (modelo fixo, com o preço oficial e o link de aceite)
+    $est = ['situacao' => 'outro', 'texto' => null, 'acao' => 'dono', 'rotulo' => ''];
+    try {
+        $est = pf_estrategia($p);
+        $daIa = ['preco' => 'pediu_preco', 'interessado' => 'positivo', 'link' => 'pediu_link', 'inclui' => 'inclui', 'quem' => 'quem_e', 'fechar' => 'fechar'][$int] ?? null;
+        if ($est['situacao'] === 'outro' && $daIa) $est = ['situacao' => $daIa, 'texto' => pf_mensagem($p, $daIa), 'acao' => 'responder', 'rotulo' => PF_SITUACOES[$daIa]['rotulo']];
+        if ($int === 'outro' && $est['situacao'] !== 'outro') $int = pf_intencao_de($est['situacao']);
+    } catch (Throwable $e) { error_log('GDS estrategista: ' . mb_substr($e->getMessage(), 0, 150)); }
     $sug = array_values(array_filter(array_map(fn($s) => mb_substr(trim((string)$s), 0, 900), (array)($d['respostas'] ?? []))));
+    if (!empty($est['texto'])) array_unshift($sug, $est['texto']); // a sugestão nº 1 é sempre a estratégica
     $pdo->prepare("UPDATE prospects SET ia_intencao=?, ia_leitura=?, ia_sugestoes=? WHERE id=?")
         ->execute([$int, mb_substr((string)($d['leitura'] ?? ''), 0, 300), json_encode(['respostas' => $sug, 'proximo_passo' => mb_substr((string)($d['proximo_passo'] ?? ''), 0, 300)], JSON_UNESCAPED_UNICODE), $id]);
     // Efeitos no funil
@@ -655,20 +680,22 @@ function prosp_analisar_resposta($id, $opc = []) {
     $modo = get_config('prosp_ia_responde', 'sugerir');
     $max = max(2, min(30, (int)get_config('prosp_ia_max', '12')));
     $jaCliente = !empty($p['empresa_id']) || $p['status'] === 'fechado';
-    if ($int === 'preco' && com_preco_lead($p) === null) { $semPreco = true; com_pedir_preco_ao_dono($p); }
+    // Preço: agora existe a oferta oficial (pf_oferta), então a IA responde valor na hora. Sem estrategista, volta ao dono.
+    if ($int === 'preco' && empty($est['texto']) && com_preco_lead($p) === null) { $semPreco = true; com_pedir_preco_ao_dono($p); }
     // Você já respondeu pelo celular depois da mensagem dele? A IA não responde por cima.
     $jaAtendido = prosp_ultima_eh_nossa($id);
     // Você assumiu esta conversa nas últimas 24 h? A IA fica quieta (só lê e sugere).
     $assumiu = prosp_humano_assumiu($id);
     // Mensagem de mais de 3 dias: resposta automática chegaria fora de hora; fica para você decidir (Cérebro → Fechar vendas)
-    if ($modo === 'auto' && !$jaCliente && !$jaAtendido && !$assumiu && $atraso < 72 * 3600 && $int !== 'parar' && (int)$p['auto_respostas'] < $max && ($txt = com_resposta_roteiro($p, $int)) !== null) {
+    if ($modo === 'auto' && !$jaCliente && !$jaAtendido && !$assumiu && $atraso < 72 * 3600 && $int !== 'parar' && (int)$p['auto_respostas'] < $max && ($txt = (!empty($est['texto']) && $est['acao'] !== 'dono' ? $est['texto'] : com_resposta_roteiro($p, $int))) !== null) {
         if ($atraso >= 1800) $txt = 'Desculpa a demora para responder! ' . $txt;
         $r = prosp_enviar_plataforma($p, $txt, 'prosp_ia', random_int(45, 150)); // resposta humana não sai em 1 segundo
         if ($r['ok']) { $respondeu = true; $pdo->prepare("UPDATE prospects SET auto_respostas=COALESCE(auto_respostas,0)+1 WHERE id=?")->execute([$id]); }
     }
+    try { pf_aplicar_efeitos($p, $est['situacao'], $respondeu); } catch (Throwable $e) { error_log('GDS efeitos da estratégia: ' . mb_substr($e->getMessage(), 0, 150)); }
     if (get_config('prosp_alerta_respostas', '1') === '1' && !$fechou && empty($opc['silencioso']) && !$jaAtendido) {
-        prosp_alertar("💬 {$p['nome']} respondeu: \"" . mb_strimwidth($ultima, 0, 160, '…') . "\"\nLeitura da IA: " . PROSP_INTENCOES[$int]
-            . ($respondeu ? "\n🤖 A IA já respondeu por você (roteiro)." : ($int === 'fechar' ? "\n💰 Quer fechar! Prospecção → 🎉 Fechou! Virar cliente." : ($semPreco ? "\n💰 Defina o preço deste lead em Prospecção → Conversas: sem preço definido a IA não responde valor." : "\nResponda em Admin → Prospecção → Conversas."))));
+        prosp_alertar("💬 {$p['nome']} respondeu: \"" . mb_strimwidth($ultima, 0, 160, '…') . "\"\nLeitura: " . ($est['rotulo'] ?: PROSP_INTENCOES[$int])
+            . ($respondeu ? "\n🤖 A IA já respondeu por você (estratégia: " . ($est['rotulo'] ?: 'roteiro') . ")." : ($int === 'fechar' ? "\n💰 Quer fechar! Prospecção → 🎉 Fechou! Virar cliente." : ($semPreco ? "\n💰 Defina o preço deste lead em Prospecção → Conversas: sem preço definido a IA não responde valor." : "\nResponda em Admin → Prospecção → Conversas."))));
     }
     return $int;
 }
@@ -749,6 +776,8 @@ function prosp_processar_recebidas(array $lista, $instancia) {
         if (!empty($m['eu'])) { if ($id = prosp_registrar_meu($num, $txt, $wid, $em)) $meus[$id] = true; continue; }
         $id = prosp_receber($num, $txt, (string)($m['nome'] ?? ''), $wid, $em);
         if ($id) $ids[$id] = ['em' => $em];
+        // Áudio do lead (o conector baixa os números de "audio_de"): transcreve depois de responder ao conector
+        if ($id && !empty($m['audio']) && is_string($m['audio'])) pf_guardar_audio($id, $wid, $m['audio'], (string)($m['mime'] ?? ''));
     }
     // Lead que respondeu e você já atendeu pelo celular, no mesmo lote: não precisa de resposta da IA
     foreach (array_keys($ids) as $id) if (isset($meus[$id]) && prosp_ultima_eh_nossa($id)) unset($ids[$id]);

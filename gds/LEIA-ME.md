@@ -1449,3 +1449,36 @@ a IA só decide onde eles ficam. No Estúdio IA, "Cor dos botões" troca a cor d
   prêmio de indicação e uma liberação de comissão; dois crons ao mesmo tempo não rodam em dobro.
 - **Ensaio de recuperação:** com volume parecido com o de produção (sintético), a parte técnica da restauração do
   backup levou 6,3 s no ensaio local (`tests/ambiente/ensaio_rto.sh`).
+
+## Sistema de fechamento da prospecção (2026-12-16)
+
+Feito a partir da leitura das conversas reais (autorizada pelo dono): muita "resposta" era robô de atendimento, os
+áudios ficavam sem leitura, ninguém recebia o preço e o funil marcava "fechado" sem pagamento.
+
+- **Verdade do funil:** cada mensagem recebida ganha um tipo (pessoa, robô, áudio, mídia). Robô ("agradecemos o
+  contato", menus "digite 1", formulários) fica na conversa, mas **não conta como resposta**, não muda o status e não
+  aciona a IA. **"Fechado" só com pagamento confirmado** (a baixa no Financeiro ou no Mercado Pago faz isso sozinha);
+  o painel recusa marcar "fechado" à mão sem recebimento. O histórico foi reclassificado uma vez, guardando o status
+  anterior (`status_antes`), para dar para desfazer.
+- **Leitor + estrategista:** a conversa vira uma **situação** (pediu o preço, precisa falar com o marido/sócio, já paga
+  app, já tem site, achou caro, só se for grátis, vai pensar, sem tempo, não abre link, quem é, quer fechar, encerrou,
+  reclamou das fotos, mandou áudio). Cada situação tem uma **mensagem fixa** escrita para ela (sem preço ou promessa
+  inventada pela IA). No modo "sugerir", ela aparece como a sugestão nº 1; no automático, é enviada.
+- **Preço na hora:** quem pergunta o preço recebe a oferta oficial — **R$ 1.000 de criação + R$ 149,90/mês** (nunca
+  abaixo dos pisos; o preço que você definir para o lead vale mais) — com o **link de aceite** e a frase "Posso deixar
+  o seu no ar hoje?". A mensalidade da oferta muda em Prospecção → Piloto → Vendedora IA.
+- **7 dias grátis de verdade:** ao aceitar a proposta, o site entra no ar sozinho, o cliente recebe o endereço e o
+  acesso no WhatsApp, e a cobrança (criação + 1ª mensalidade) vence no 7º dia. Dois dias antes, lembrete; sem
+  pagamento, o site sai do ar (status suspenso) e **volta sozinho quando o pagamento cair**.
+- **Áudio dos leads:** o conector já baixa e o GDS transcreve com IA (dentro do teto mensal); a transcrição entra na
+  conversa no lugar de "[áudio]". Não precisa atualizar o conector.
+- **Anti-robô insistente e seguro:** quando só um robô responde, o GDS pede quem cuida (1 dia depois), manda uma
+  versão curta com a prévia (3 dias depois, outro horário) e então põe o lead na **sua lista** (ligação com roteiro
+  pronto e, se tiver Instagram, direct). Nunca duas mensagens nossas seguidas sem alguém responder.
+- **Reativação estratégica:** conversa parada há 3+ dias recebe **uma** mensagem pela situação em que parou (ex.:
+  "fiquei te devendo o valor"), no máximo 8 por dia, dentro do horário comercial.
+- **O Cérebro mede cada estratégia** (quantos receberam × quantos aceitaram ou pagaram, por ramo) e manda o **resumo de
+  vendas às 19h** no seu WhatsApp; às segundas, vem junto o ranking das estratégias da semana.
+- **Acompanhamento:** o Painel central e o Jarvis ("como estão as vendas?") mostram o **funil verdadeiro**: contatados →
+  pessoas que responderam (robô fora) → receberam o preço → aceitaram → em teste → pagaram.
+- Cada peça liga e desliga por botão em Prospecção → Piloto automático.

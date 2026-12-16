@@ -405,6 +405,9 @@ function wa_ponte_sincronizar($dados) {
     if ($temPiloto) {
         require_once __DIR__ . '/prospeccao_piloto.php';
         if (get_config('prosp_ouvir', '1') === '1' && $a['plat_instancia'] !== '') $ouvir[] = $a['plat_instancia'];
+        // Áudio dos leads em conversa: o conector baixa e a IA transcreve (sistema de fechamento, migração 69)
+        try { require_once __DIR__ . '/prospeccao_fechamento.php'; $audioDe = array_values(array_unique(array_merge($audioDe, pf_audio_de()))); }
+        catch (Throwable $e) { error_log('GDS áudio dos leads: ' . mb_substr($e->getMessage(), 0, 150)); }
         $porInst = [];
         foreach (array_slice((array)($dados['recebidas'] ?? []), 0, 100) as $m) if (is_array($m)) $porInst[(string)($m['instancia'] ?? '')][] = $m;
         foreach ($porInst as $inst => $lista) {

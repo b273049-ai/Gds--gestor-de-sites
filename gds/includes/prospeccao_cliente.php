@@ -196,7 +196,8 @@ function prosp_virar_cliente($id, $opts = []) {
             $pl = $pdo->prepare("SELECT valor FROM planos WHERE id=?"); $pl->execute([$planoId]);
             if (($valor = $pl->fetchColumn()) !== false) $pdo->prepare("INSERT INTO pagamentos_assinaturas (empresa_id, plano_id, valor, vencimento, status) VALUES (?,?,?, CURRENT_DATE + INTERVAL '30 days', 'pendente')")->execute([$empresaId, $planoId, $valor]);
         }
-        $pdo->prepare("UPDATE prospects SET status='fechado', " . ($temEmpresaId ? 'empresa_id=' . (int)$empresaId . ', ' : '') . "proximo_contato=NULL, atualizado_em=NOW(),
+        // "Fechado" só com pagamento confirmado (pf_ao_pagar na baixa). Até lá o lead fica em negociação, já com a empresa.
+        $pdo->prepare("UPDATE prospects SET status='negociando', " . ($temEmpresaId ? 'empresa_id=' . (int)$empresaId . ', ' : '') . "proximo_contato=NULL, atualizado_em=NOW(),
             observacoes=TRIM(COALESCE(observacoes,'') || ' · Virou cliente em ' || TO_CHAR(NOW(),'DD/MM/YYYY')) WHERE id=?")->execute([$p['id']]);
         // Cancela qualquer mensagem de prospecção ainda na fila para este número
         $pdo->prepare("DELETE FROM whatsapp_mensagens WHERE ref_tipo='prospect' AND ref_id=? AND status='pendente'")->execute([$p['id']]);

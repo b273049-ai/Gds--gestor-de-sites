@@ -592,6 +592,34 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     exigir(/Aceito por Maria Silva em/.test(depois) && !/<b>Silva/.test(depois), 'página depois do aceite');
   });
 
+  await teste('comercial', 'proposta rápida: mostra criação + mensalidade + 7 dias grátis; o aceite põe o site no ar em teste, com cobrança no fim e sem virar "fechado"', async () => {
+    const pid = sql("INSERT INTO prospects (nome, categoria, whatsapp, status, origem_id) VALUES ('Lead Teste Gratis', 'Barbearia', '5511933334444', 'negociando', 'g:rapida') RETURNING id").split('\n')[0];
+    const tk = 'abcabc00abcabc00abcabc00abcabc00';
+    sql(`INSERT INTO comercial_propostas (prospect_id, token, titulo, conteudo, valor) VALUES (${pid}, '${tk}', 'Site profissional para Lead Teste Gratis', '{"rapida":true,"plano":{"nome":"Site completo","valor":149.9,"ciclo":"mensal"},"criacao":1000,"teste_dias":7,"empresa":{"nome":"Lead Teste Gratis"}}', 149.9)`);
+    const ctx = await L.request.newContext({ baseURL: BASE, maxRedirects: 0 });
+    const pg = await (await ctx.get('/site/proposta.php?t=' + tk)).text();
+    exigir(!ERRO_PHP.test(pg) && /Criação do site/.test(pg) && /R\$ 1\.000,00/.test(pg) && /R\$ 149,90/.test(pg) && /7 dias grátis com o site no ar/.test(pg), 'proposta rápida sem criação/mensalidade/teste');
+    const r = await ctx.post('/site/proposta.php', { form: { t: tk, aceitar: '1', nome: 'Joana Teste', concordo: '1' } });
+    exigir(r.status() === 303, 'aceite não redirecionou: ' + r.status());
+    let emp = '';
+    for (let i = 0; i < 40 && !emp; i++) { await new Promise((ok) => setTimeout(ok, 500)); emp = sql(`SELECT coalesce(empresa_id::text,'') FROM prospects WHERE id=${pid}`); }
+    exigir(emp !== '', 'o aceite não colocou o site no ar');
+    const e = sql(`SELECT (teste_ate::date - CURRENT_DATE) || ',' || (SELECT valor || ',' || (vencimento - CURRENT_DATE) || ',' || status FROM pagamentos_assinaturas WHERE empresa_id=${emp}) FROM empresas WHERE id=${emp}`);
+    exigir(e === '7,1149.90,7,pendente', 'teste/cobrança errados: ' + e);
+    exigir(sql(`SELECT status FROM prospects WHERE id=${pid}`) === 'negociando', 'virou fechado sem pagamento');
+    const ok = await (await ctx.get('/site/proposta.php?t=' + tk + '&ok=1')).text();
+    exigir(/entrando no ar agora/.test(ok), 'mensagem pós-aceite não explica o teste');
+    sql(`DELETE FROM empresas WHERE id=${emp}`); sql(`DELETE FROM prospects WHERE id=${pid}`);
+  });
+  await teste('comercial', '"fechado" só com pagamento: o painel recusa marcar fechado um lead sem recebimento', async () => {
+    const pid = sql("INSERT INTO prospects (nome, whatsapp, status, origem_id) VALUES ('Lead Sem Pagar', '5511933335555', 'negociando', 'g:sempagar') RETURNING id").split('\n')[0];
+    const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/prospeccao.php');
+    const r = await (await ad.post('/admin/prospeccao.php', { form: { csrf_token: t, acao: 'status', id: pid, status: 'fechado' } })).json();
+    exigir(!r.ok && /pagamento confirmado/.test(r.erro || ''), 'aceitou fechado sem pagamento: ' + JSON.stringify(r));
+    exigir(sql(`SELECT status FROM prospects WHERE id=${pid}`) === 'negociando', 'status mudou');
+    sql(`DELETE FROM prospects WHERE id=${pid}`);
+  });
+
   console.log('== Jarvis: dinheiro (etapa 8) ==');
   await teste('jarvis', 'dinheiro: despesas por texto e no painel, custo fixo, lucro, régua de cobrança, segunda via e reajuste sem IA', async () => {
     const nomeB = sql(`SELECT nome FROM empresas WHERE id=${B.empresa_id}`);
@@ -997,23 +1025,24 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     exigir(sql("SELECT coalesce(cidade,'') FROM prospects WHERE origem_id='cid3'") === '', '"Brasil" virou cidade');
     sql("DELETE FROM prospects WHERE origem_id IN ('cid1','cid2','cid3')");
   });
-  await teste('comercial', 'política da IA: responde sozinha só o roteiro, preço só o do lead (sem preço avisa o dono), apresenta-se como assistente virtual, nunca fecha; preço pelo painel; aprovação em lote', async () => {
+  await teste('comercial', 'política da IA (sistema de fechamento): preço oficial na hora com link de aceite e 7 dias, preço do lead quando o dono define, assistente virtual, nunca cria empresa sozinha; preço pelo painel; aprovação em lote', async () => {
     const cfgs = { wa_api_tipo: 'ponte', wa_api_chave: 'chave-ponte-teste', wa_plataforma_ativo: '1', prosp_ia_responde: 'auto', mkt_marca: 'GDS Teste', prosp_vendedor: 'Breno', prosp_inclui: 'agenda online e lembrete no WhatsApp', prosp_alerta_respostas: '0' };
     for (const [k, v] of Object.entries(cfgs)) sql(`INSERT INTO configuracoes (chave, valor) VALUES ('${k}', '${v}') ON CONFLICT (chave) DO UPDATE SET valor=EXCLUDED.valor`);
     sql("DELETE FROM cerebro_tarefas"); sql("DELETE FROM prospects WHERE nome='Com Teste'");
     const pid = sql("INSERT INTO prospects (nome, categoria, cidade, whatsapp, status, token, contatado_em, passo) VALUES ('Com Teste', 'Barbearia', 'Itu', '5511988887777', 'contatado', 'aa11bb22cc33dd44ee55ff66', NOW(), 1) RETURNING id").split('\n')[0];
     const fala = (txt) => phpCerebro(`require "includes/whatsapp.php"; require "includes/prospeccao.php"; require "includes/prospeccao_piloto.php"; $id = prosp_receber('5511988887777', ${JSON.stringify(txt)}, 'X', 'w' . bin2hex(random_bytes(5))); echo prosp_analisar_resposta($id);`);
     const ia = () => sql(`SELECT coalesce(string_agg(texto, ' || ' ORDER BY id), '') FROM whatsapp_mensagens WHERE ref_tipo='prospect' AND ref_id=${pid} AND evento='prosp_ia'`);
-    // sem preço definido: não responde valor, vira tarefa para o dono
+    // sem preço do lead: responde na hora a oferta oficial (pisos), com o link de aceite e o teste de 7 dias (decisão do dono, 2026-12-16)
     exigir(fala('Oi, quanto custa?') === 'preco', 'não leu a pergunta de preço');
-    exigir(ia() === '', 'respondeu preço sem o dono definir: ' + ia());
-    exigir(sql(`SELECT destino || ',' || estado FROM cerebro_tarefas WHERE chave='preco:${pid}'`) === 'dono,nova', 'pedido de preço não foi para o dono');
+    let m0 = ia();
+    exigir(/assistente virtual da GDS Teste/.test(m0) && /R\$ 1\.000,00/.test(m0) && /R\$ 149,90/.test(m0) && /7 dias/.test(m0) && /\/site\/proposta\.php\?t=[a-f0-9]{24}/.test(m0) && /Posso deixar o seu no ar hoje\?/.test(m0), 'preço oficial não saiu: ' + m0);
+    exigir(sql(`SELECT count(*) FROM cerebro_tarefas WHERE chave='preco:${pid}'`) === '0', 'pediu preço ao dono mesmo com a oferta oficial');
+    exigir(sql(`SELECT situacao || ',' || (preco_enviado_em IS NOT NULL) FROM prospects WHERE id=${pid}`) === 'pediu_preco,true', 'situação/preço enviado não gravados');
     // o dono define o preço pelo painel (só admin, com CSRF) e responde
     const ad = await sessao(FIX.admin.email); const t = await csrfDe(ad, '/admin/prospeccao.php');
     let r = await (await ad.post('/admin/prospeccao.php', { form: { csrf_token: t, acao: 'preco_salvar', id: pid, criacao: '1.200,00', mensal: '129,90', obs: 'sem fidelidade', responder: '1' } })).json();
     exigir(r.ok && r.enviou && /R\$ 1\.200,00/.test(r.preco) && /R\$ 129,90/.test(r.preco), 'salvar preço pelo painel falhou: ' + JSON.stringify(r));
     exigir(sql(`SELECT preco_criacao || ',' || preco_mensal FROM prospects WHERE id=${pid}`) === '1200.00,129.90', 'preço não gravado');
-    exigir(sql(`SELECT estado FROM cerebro_tarefas WHERE chave='preco:${pid}'`) === 'concluida', 'tarefa de preço não foi concluída');
     exigir(/R\$ 1\.200,00/.test(sql(`SELECT texto FROM whatsapp_mensagens WHERE ref_id=${pid} AND evento='prosp_humano' ORDER BY id DESC LIMIT 1`)), 'resposta do dono sem o preço');
     r = await (await ad.post('/admin/prospeccao.php', { form: { csrf_token: t, acao: 'preco_salvar', id: pid, criacao: 'abc-999999', mensal: '' } })).json();
     exigir(!r.ok, 'aceitou preço inválido');
@@ -1025,13 +1054,22 @@ const agoraMenos = s => String(Math.floor(Date.now() / 1000) - s);
     // o que inclui: texto do dono; quem é: assistente virtual
     exigir(fala('o que vem incluso?') === 'inclui', 'não leu "o que inclui"');
     exigir(/agenda online e lembrete no WhatsApp/.test(ia()), 'não respondeu o que inclui com o texto do dono');
-    // fechar: nunca sozinha (não cria empresa, não manda cobrança)
-    const antes = ia();
+    // fechar: a IA manda o link de aceite e avisa o dono, mas nunca cria empresa nem cobrança sozinha (quem aceita é o lead)
+    let antes = ia();
     exigir(fala('fechado, pode fazer') === 'fechar', 'não leu o aceite');
-    exigir(ia() === antes, 'a IA respondeu sozinha um fechamento');
+    exigir(ia() !== antes && /proposta\.php\?t=/.test(ia().slice(antes.length)), 'não mandou o link de aceite para quem quer fechar');
     exigir(sql(`SELECT coalesce(empresa_id::text, 'nenhuma') FROM prospects WHERE id=${pid}`) === 'nenhuma', 'a IA fechou sozinha (criou empresa)');
-    // fora do roteiro: não responde
-    exigir(fala('tô sem tempo agora, depois') === 'sem_tempo' && ia() === antes, 'respondeu fora do roteiro');
+    exigir(sql(`SELECT count(*) FROM cerebro_tarefas WHERE chave='pf:fechar:${pid}' AND destino='dono'`) === '1', 'quem quer fechar não foi para a lista do dono');
+    // sem tempo: resposta curta e volta em alguns dias (sem insistir)
+    antes = ia();
+    exigir(fala('tô sem tempo agora, depois') === 'sem_tempo', 'não leu "sem tempo"');
+    const tempo = ia().slice(antes.length);
+    exigir(/Te chamo daqui a uns dias/.test(tempo) && !/R\$/.test(tempo), 'resposta para "sem tempo" errada: ' + tempo);
+    exigir(sql(`SELECT (proximo_contato = CURRENT_DATE + 5)::text FROM prospects WHERE id=${pid}`) === 'true', 'não agendou a volta');
+    // robô de atendimento: não responde, não conta como resposta
+    antes = ia();
+    phpCerebro(`require "includes/prospeccao_piloto.php"; prosp_receber('5511988887777', 'Olá! Agradecemos o seu contato. Em breve retornaremos.', 'X', 'wr' . bin2hex(random_bytes(5)));`);
+    exigir(ia() === antes && sql(`SELECT (robo_em IS NOT NULL)::text FROM prospects WHERE id=${pid}`) === 'true', 'tratou robô como pessoa');
     // tela do piloto: sem o botão de fechar sozinha, com o campo "o que inclui"
     let h = await (await ad.get('/admin/prospeccao.php?aba=piloto')).text();
     exigir(!ERRO_PHP.test(h) && !/data-chave="ia_fecha"/.test(h) && /ptInclui/.test(h) && /cvPrecoCri/.test(h), 'tela da prospecção não reflete a política');

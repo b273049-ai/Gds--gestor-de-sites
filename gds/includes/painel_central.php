@@ -30,11 +30,17 @@ function pc_dados($saude = null) {
             FROM prospects");
         $pr = []; try { $pr = $um("SELECT COUNT(*) FILTER (WHERE criado_em > NOW() - INTERVAL '30 days') propostas,
                 COUNT(*) FILTER (WHERE aceita_em > NOW() - INTERVAL '30 days') contratos FROM comercial_propostas"); } catch (Throwable $e) {}
+        // Funil verdadeiro (migração 69): resposta só de pessoa (robô de atendimento não conta) e venda só paga
+        $vf = null; try { require_once __DIR__ . '/prospeccao_fechamento.php'; $vf = pf_funil(30); } catch (Throwable $e) {}
         return [
             pc_item('Leads captados', (int)$p['captados']), pc_item('Contatados', (int)$p['contatados']),
-            pc_item('Responderam', (int)$p['respostas']), pc_item('Intenção de compra ("Quero este site")', (int)$p['intencao']),
+            $vf ? pc_item('Pessoas que responderam', $vf['pessoas'], 'ok', $vf['so_robo'] . ' só com robô de atendimento (fora da conta)') : pc_item('Responderam', (int)$p['respostas']),
+            pc_item('Intenção de compra ("Quero este site")', (int)$p['intencao']),
             pc_item('Em negociação agora', (int)$p['negociando']),
             pc_item('Propostas enviadas', $pr ? (int)$pr['propostas'] : null), pc_item('Contratos aceitos', $pr ? (int)$pr['contratos'] : null),
+            pc_item('Receberam o preço', $vf ? $vf['preco_enviado'] : null, $vf ? 'ok' : 'sem_dado'),
+            pc_item('Em teste grátis agora', $vf ? $vf['em_teste'] : null, $vf ? 'ok' : 'sem_dado'),
+            pc_item('Pagaram (venda de verdade)', $vf ? $vf['pagaram'] : null, $vf ? 'ok' : 'sem_dado'),
             pc_item('Pediram para não receber', (int)$p['optout'], (int)$p['optout'] > 5 ? 'atencao' : 'ok'),
         ];
     });

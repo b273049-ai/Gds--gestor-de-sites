@@ -79,6 +79,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao'])) {
             }
             if (isset($_POST['pagamento'])) set_config('prosp_pagamento', mb_substr(trim((string)$_POST['pagamento']), 0, 200));
             if (isset($_POST['ia_max'])) set_config('prosp_ia_max', (string)max(2, min(30, (int)$_POST['ia_max'])));
+            // Sistema de fechamento (migração 69): cada peça liga e desliga por botão
+            foreach (['pf_antirobo' => 'antirobo', 'pf_reativar' => 'reativar', 'pf_transcrever' => 'transcrever', 'pf_resumo' => 'resumo'] as $cfg => $campo)
+                if (isset($_POST[$campo])) set_config($cfg, $_POST[$campo] === '1' ? '1' : '0');
+            if (isset($_POST['teste'])) set_config('pf_teste_dias', $_POST['teste'] === '1' ? '7' : '0');
+            if (isset($_POST['mensal']) && trim((string)$_POST['mensal']) !== '') {
+                $men = comercial_num(preg_replace('/[^\d,.]/', '', (string)$_POST['mensal'])) ?? 0;
+                if ($men + 0.001 < comercial_pisos()['mensal']) responder_json(['ok' => false, 'erro' => 'A mensalidade não pode ser menor que R$ ' . number_format(comercial_pisos()['mensal'], 2, ',', '.') . '.']);
+                set_config('pf_oferta_mensal', number_format($men, 2, '.', ''));
+            }
             responder_json(['ok' => true, 'piloto' => prosp_piloto_status()]);
         case 'piloto_ligar':
             $ligar = ($_POST['ligar'] ?? '') === '1';
@@ -239,6 +248,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['acao'])) {
             responder_json($rv);
         case 'status':
             $st = array_key_exists($_POST['status'] ?? '', $statusNomes) ? $_POST['status'] : 'novo';
+            // "Fechado" é venda paga: só com recebimento confirmado (Financeiro → Marcar pago faz isso sozinho)
+            if ($st === 'fechado') {
+                $pg = $pdo->prepare("SELECT 1 FROM prospects p JOIN pagamentos_assinaturas pa ON pa.empresa_id=p.empresa_id WHERE p.id=? AND pa.status='pago' AND pa.estornado_em IS NULL LIMIT 1");
+                $pg->execute([$id]);
+                if (!$pg->fetchColumn()) responder_json(['ok' => false, 'erro' => 'Fechado só com pagamento confirmado. Use "Virar cliente" e, quando o dinheiro cair, Financeiro → Marcar pago: o lead vira fechado sozinho.']);
+            }
             $pdo->prepare("UPDATE prospects SET status=?, proximo_contato = CASE WHEN ? IN ('fechado','descartado','negociando') THEN NULL ELSE proximo_contato END, atualizado_em=NOW() WHERE id=?")->execute([$st, $st, $id]);
             responder_json(['ok' => true]);
         case 'adiar':
@@ -698,17 +713,24 @@ $webhookUrl = $aWa['tipo'] !== 'ponte' ? prosp_url_base() . '/api/whatsapp_receb
             <label>Quem escreve as mensagens</label>
             <div class="chips-p" data-grupo="ia"><button type="button" class="btn btn-ghost btn-sm" data-v="1" aria-pressed="<?= $pc['ia_escreve'] ? 'true' : 'false' ?>">🧠 A IA escreve uma diferente para cada empresa</button><button type="button" class="btn btn-ghost btn-sm" data-v="0" aria-pressed="<?= $pc['ia_escreve'] ? 'false' : 'true' ?>">📝 Usar os meus modelos (aba Mensagens)</button></div>
             <label>Quando alguém responder</label>
-            <div class="chips-p" data-grupo="responde"><?php foreach (['sugerir' => '💡 A IA lê e sugere — eu respondo', 'auto' => '🤖 A IA responde só o roteiro (quem é, preço do lead, o que inclui, prévia); o resto vem para mim', 'nao' => 'Não usar IA'] as $k => $v): ?><button type="button" class="btn btn-ghost btn-sm" data-v="<?= $k ?>" aria-pressed="<?= $pc['responde'] === $k ? 'true' : 'false' ?>"><?= e($v) ?></button><?php endforeach; ?></div>
+            <div class="chips-p" data-grupo="responde"><?php foreach (['sugerir' => '💡 A IA lê e sugere — eu respondo', 'auto' => '🤖 A IA responde com a mensagem da situação (preço oficial + link de aceite, dúvidas, objeções); fotos, áudio e o resto vêm para mim', 'nao' => 'Não usar IA'] as $k => $v): ?><button type="button" class="btn btn-ghost btn-sm" data-v="<?= $k ?>" aria-pressed="<?= $pc['responde'] === $k ? 'true' : 'false' ?>"><?= e($v) ?></button><?php endforeach; ?></div>
             <div class="chaves-p">
                 <button type="button" class="btn btn-ghost btn-sm" data-chave="aquecido" aria-pressed="<?= $pc['aquecido'] ? 'true' : 'false' ?>">🔥 O número já é antigo e aquecido (pular o aquecimento)</button>
                 <button type="button" class="btn btn-ghost btn-sm" data-chave="alertas" aria-pressed="<?= get_config('prosp_alerta_respostas', '1') === '1' ? 'true' : 'false' ?>">🔔 Me avisar no WhatsApp a cada resposta</button>
                 <button type="button" class="btn btn-ghost btn-sm" data-chave="optout_resp" aria-pressed="<?= get_config('prosp_optout_responder', '1') === '1' ? 'true' : 'false' ?>">🙏 Responder "combinado" a quem pedir para parar</button>
                 <button type="button" class="btn btn-ghost btn-sm" data-chave="freio_recusa" aria-pressed="<?= $pc['freio_recusa'] ? 'true' : 'false' ?>">🛑 Pausar sozinho se muita gente pedir para parar ou recusar</button>
                 <button type="button" class="btn btn-ghost btn-sm" data-chave="ouvir" aria-pressed="<?= $pc['ouvir'] ? 'true' : 'false' ?>">👂 Ler as respostas que chegam no número</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-chave="transcrever" aria-pressed="<?= get_config('pf_transcrever', '1') === '1' ? 'true' : 'false' ?>">🎙️ Transcrever os áudios dos leads (usa IA, dentro do teto do mês)</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-chave="antirobo" aria-pressed="<?= get_config('pf_antirobo', '1') === '1' ? 'true' : 'false' ?>">🤖 Quando só um robô responder, tentar outro caminho (até 2 vezes, depois vai para a sua lista)</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-chave="reativar" aria-pressed="<?= get_config('pf_reativar', '1') === '1' ? 'true' : 'false' ?>">🔁 Reativar conversa parada com 1 mensagem pela situação do lead</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-chave="teste" aria-pressed="<?= (int)get_config('pf_teste_dias', '7') > 0 ? 'true' : 'false' ?>">🎁 Oferecer 7 dias grátis com o site no ar</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-chave="resumo" aria-pressed="<?= get_config('pf_resumo', '1') === '1' ? 'true' : 'false' ?>">📊 Resumo de vendas no meu WhatsApp às 19h</button>
             </div>
             <div class="vendedor-ia">
                 <h4>🤖 Vendedora IA</h4>
-                <p class="dica">Regra: a IA nunca fecha, nunca dá desconto e só fala o preço que <b>você definiu para cada lead</b> (na conversa, em "💰 Preço deste lead"). Sem preço definido, ela não responde valor e te avisa. Quando o lead aceita, você fecha em "🎉 Fechou! Virar cliente".</p>
+                <p class="dica">Regra: a IA nunca dá desconto e nunca cria empresa nem cobrança sozinha. Quem pergunta o preço recebe na hora a <b>oferta oficial</b> (criação + mensalidade, nunca abaixo dos pisos) com o link de aceite e o teste grátis; se você definir um preço para o lead (em "💰 Preço deste lead"), vale o seu. Quando o lead aceita, o site entra no ar em teste e a cobrança vence no fim; se não pagar, sai do ar sozinho. "Fechado" só com pagamento confirmado.</p>
+                <?php try { require_once __DIR__ . '/../includes/prospeccao_fechamento.php'; $pfTxt = pf_funil_texto(30); } catch (Throwable $e) { $pfTxt = ''; } if ($pfTxt): ?><p class="dica"><?= nl2br(e($pfTxt)) ?></p><?php endif; ?>
+                <div class="form-row"><div><label for="ptMensal">Mensalidade da oferta oficial (R$)</label><input id="ptMensal" inputmode="decimal" maxlength="10" value="<?= e(number_format((float)get_config('pf_oferta_mensal', '149.90'), 2, ',', '.')) ?>" placeholder="149,90"></div></div>
                 <div class="form-row">
                     <div><label for="ptOferta">Oferta geral <small class="muted">(sua referência e o texto do fechamento; a IA não usa para responder preço)</small></label><input id="ptOferta" maxlength="160" value="<?= e(get_config('prosp_oferta', '')) ?>" placeholder="Ex.: criação R$ 1.000 + R$ 149,90/mês com domínio e suporte"></div>
                     <div><label for="ptValor">Valor da 1ª cobrança (R$) <small class="muted">(gera o link do Mercado Pago)</small></label><input id="ptValor" inputmode="decimal" maxlength="10" value="<?= e(get_config('prosp_oferta_valor', '')) ?>" placeholder="1.000,00"></div>
@@ -1251,7 +1273,7 @@ const PR = (() => {
             const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-sm btn-wa'; b.style.marginTop = '6px'; b.textContent = 'Mandar esta';
             b.onclick = () => abrirWa(c.dataset.wa, t); const w = document.createElement('div'); w.append(d, b); box.appendChild(w); });
     }
-    async function status(sel) { const r = await api({ acao: 'status', id: card(sel).dataset.id, status: sel.value }); if (r.ok) toast('Situação salva.', 'sucesso'); }
+    async function status(sel) { const r = await api({ acao: 'status', id: card(sel).dataset.id, status: sel.value }); if (r.ok) toast('Situação salva.', 'sucesso'); else toast(r.erro || 'Não consegui salvar.', 'erro'); }
     async function obs(inp) { const r = await api({ acao: 'obs', id: card(inp).dataset.id, observacoes: inp.value }); if (r.ok) toast('Anotação salva.', 'sucesso'); }
     async function excluir(btn) { const c = card(btn); const r = await api({ acao: 'excluir', id: c.dataset.id }); if (r.ok) c.remove(); }
 
@@ -1338,6 +1360,7 @@ const PR = (() => {
         btn.disabled = true;
         const r = await api({ acao: 'piloto_salvar', perfil: ptEscolha('perfil')[0] || 'auto', freio_recusa: ptChave('freio_recusa'), max: ptMax, rampa: ptRampa(), hoje: ptHojeMexeu ? $('ptHojeN').textContent : '', dias: ptEscolha('dias').join(','), horario: ptEscolha('horario')[0] || 'comercial', ritmo: ptEscolha('ritmo')[0] || 'normal',
             ia: ptEscolha('ia')[0] || '1', responde: ptEscolha('responde')[0] || 'sugerir', aquecido: ptChave('aquecido'), alertas: ptChave('alertas'), optout_resp: ptChave('optout_resp'), ouvir: ptChave('ouvir'),
+            transcrever: ptChave('transcrever'), antirobo: ptChave('antirobo'), reativar: ptChave('reativar'), teste: ptChave('teste'), resumo: ptChave('resumo'), mensal: $('ptMensal').value,
             inclui: $('ptInclui').value, oferta: $('ptOferta').value, pagamento: $('ptPagamento').value, oferta_valor: $('ptValor').value, ia_max: $('ptIaMax').value });
         btn.disabled = false;
         if (r.ok) { ptMostrar(r.piloto); toast('Salvo!', 'sucesso'); } else toast(r.erro, 'erro');
@@ -1409,7 +1432,7 @@ const PR = (() => {
     }
     function cvAbrirWa() { if (cv && cv.whatsapp) abrirWa(cv.whatsapp, $('cvTexto').value); }
     async function cvReler(btn) { if (!cv) return; btn.disabled = true; const r = await api({ acao: 'reanalisar', id: cv.id }); btn.disabled = false; if (r.ok) abrirConversa(cv.id); else toast(r.erro, 'erro'); }
-    async function cvStatus(st) { if (!cv) return; await api({ acao: 'status', id: cv.id, status: st }); $('cvStatus').textContent = st; toast('Anotado.', 'sucesso'); }
+    async function cvStatus(st) { if (!cv) return; const r = await api({ acao: 'status', id: cv.id, status: st }); if (!r.ok) { toast(r.erro || 'Não consegui salvar.', 'erro'); return; } $('cvStatus').textContent = st; toast('Anotado.', 'sucesso'); }
 
     // Fila: mandar pelo WhatsApp da plataforma (registra na conversa e segue a cadência)
     async function spPlataforma(btn) {
