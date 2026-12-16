@@ -78,6 +78,8 @@ try { require_once __DIR__ . '/includes/satisfacao.php'; $res += sat_rotina(); }
 // Caçadas de prospecção continuam mesmo com a tela fechada
 try { require_once __DIR__ . '/includes/prospeccao_cacada_auto.php'; $res += pca_rotina(); } catch (Throwable $e) { $res['cacada_auto'] = 'erro'; error_log('GDS caçada automática: ' . $e->getMessage()); }
 try { $res += prosp_rotina(); } catch (Throwable $e) { $res['prospeccao'] = 'erro'; }
+// Sistema de fechamento: reclassifica o histórico (uma vez), teste de 7 dias, anti-robô, reativação e resumo diário
+try { require_once __DIR__ . '/includes/prospeccao_fechamento.php'; $res['fechamento'] = pf_rotina(); } catch (Throwable $e) { $res['fechamento'] = 'erro'; error_log('GDS fechamento: ' . mb_substr($e->getMessage(), 0, 200)); }
 // Ligações de prospecção: avisa no WhatsApp quando chega a hora de um retorno combinado
 try { require_once __DIR__ . '/includes/prospeccao_ligacoes.php'; $res['retornos_ligacao'] = lig_avisar_retornos(); require_once __DIR__ . '/includes/clientes_ligacoes.php'; $res['retornos_ligacao_clientes'] = cli_avisar_retornos(); } catch (Throwable $e) { $res['retornos_ligacao'] = 'erro'; }
 // Visitas e cliques dos sites que estão na fila vão para o banco

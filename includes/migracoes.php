@@ -5,7 +5,7 @@
 // de repetir). Assim ninguém precisa lembrar de colar SQL no Supabase
 // depois de atualizar os arquivos da plataforma.
 // ============================================================
-const GDS_SCHEMA_VERSAO = 68;
+const GDS_SCHEMA_VERSAO = 69;
 
 // versão => [arquivo, consulta que diz se ela já está aplicada]
 function gds_migracoes() {
@@ -51,6 +51,7 @@ function gds_migracoes() {
         48 => ['adicional_48_comercial.sql', $coluna('prospects', 'score_ia') . " AND " . $coluna('prospects', 'pesquisa_ia') . " AND to_regclass('public.comercial_propostas') IS NOT NULL AND to_regclass('public.comercial_prompts') IS NOT NULL"],
         // Segurança: nenhuma tabela do schema public sem RLS (a API pública do Supabase fica fechada)
         49 => ['adicional_49_rls_todas.sql', "NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r','p') AND NOT c.relrowsecurity)"],
+        69 => ['adicional_69_fechamento.sql', $coluna('prospect_conversa', 'tipo') . ' AND ' . $coluna('prospects', 'humano_em') . ' AND ' . $coluna('prospects', 'status_antes') . ' AND ' . $coluna('empresas', 'teste_ate')],
         50 => ['adicional_50_jarvis.sql', "to_regclass('public.jarvis_mensagens') IS NOT NULL AND to_regclass('public.jarvis_memoria') IS NOT NULL AND to_regclass('public.jarvis_historico') IS NOT NULL AND to_regclass('public.jarvis_uso_ia') IS NOT NULL"],
         51 => ['adicional_51_jarvis_radar.sql', "to_regclass('public.jarvis_trends') IS NOT NULL"],
         52 => ['adicional_52_jarvis_roteiros.sql', "to_regclass('public.jarvis_roteiros') IS NOT NULL"],

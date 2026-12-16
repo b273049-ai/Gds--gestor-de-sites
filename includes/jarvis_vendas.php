@@ -213,8 +213,20 @@ function jarvis_cmd_vendas($m, $orig) {
         . 'Previsão do mês: ' . $pv['previsto'] . ' venda(s)' . ($pv['recorrente_novo'] > 0 ? ' (≈ ' . jarvis_dinheiro($pv['recorrente_novo']) . '/mês a mais)' : '') . '.'
         . ($pv['meta'] ? ' Meta: ' . $pv['meta'] . ($pv['falta_por_dia'] ? ', faltam ' . str_replace('.', ',', (string)$pv['falta_por_dia']) . ' por dia.' : ', batida! 🎉') : '');
     $itens = array_map(fn($e) => ['texto' => $e['nome'] . ': ' . $e['n'] . ($e['pct_etapa'] !== null && $e['pct_etapa'] <= 100 ? ' (' . str_replace('.', ',', (string)$e['pct_etapa']) . '% da etapa anterior)' : ''), 'link' => 'jarvis.php?aba=vendas'], $et);
-    return ['texto' => $texto, 'cartoes' => [['titulo' => 'Funil (30 dias)', 'itens' => $itens], ['titulo' => 'Melhor horário', 'itens' => [['texto' => $h['texto'], 'link' => 'jarvis.php?aba=vendas']]]],
-        'falar' => jarvis_frase('ok') . ' ' . $et[5]['n'] . ' cliente(s) novo(s) em 30 dias e previsão de ' . $pv['previsto'] . ' venda(s) no mês.'];
+    $cartoes = [['titulo' => 'Funil (30 dias)', 'itens' => $itens], ['titulo' => 'Melhor horário', 'itens' => [['texto' => $h['texto'], 'link' => 'jarvis.php?aba=vendas']]]];
+    $falar = jarvis_frase('ok') . ' ' . $et[5]['n'] . ' cliente(s) novo(s) em 30 dias e previsão de ' . $pv['previsto'] . ' venda(s) no mês.';
+    // Funil verdadeiro (sistema de fechamento): robô não conta como resposta e venda é só a que foi paga
+    try {
+        require_once __DIR__ . '/prospeccao_fechamento.php';
+        if ($vf = pf_funil(30)) {
+            array_unshift($cartoes, ['titulo' => 'Funil verdadeiro (30 dias)', 'itens' => array_map(fn($x) => ['texto' => $x, 'link' => 'index.php#painel-central'], [
+                $vf['contatados'] . ' contatados', $vf['pessoas'] . ' pessoas responderam (' . $vf['so_robo'] . ' só robô, fora da conta)', $vf['preco_enviado'] . ' receberam o preço',
+                $vf['propostas_aceitas'] . ' aceitaram', $vf['em_teste'] . ' em teste grátis agora', $vf['pagaram'] . ' pagaram'])]);
+            $texto .= ' Contando só gente de verdade: ' . $vf['pessoas'] . ' pessoas responderam, ' . $vf['preco_enviado'] . ' receberam o preço e ' . $vf['pagaram'] . ' pagaram.';
+            $falar = jarvis_frase('ok') . ' ' . $vf['pessoas'] . ' pessoas responderam em 30 dias, ' . $vf['em_teste'] . ' estão no teste grátis e ' . $vf['pagaram'] . ' pagaram.';
+        }
+    } catch (Throwable $e) {}
+    return ['texto' => $texto, 'cartoes' => $cartoes, 'falar' => $falar];
 }
 
 function jarvis_cmd_lista_dia($m, $orig) {
