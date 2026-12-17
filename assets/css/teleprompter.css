@@ -74,6 +74,7 @@ body.rodando .tp-i-pausa { display: block; }
 .tp-op input[type=checkbox] { width: 20px; height: 20px; }
 .tp-dica { font-size: 12.5px; color: var(--text-mute); line-height: 1.45; margin: 0; }
 .tp-dica code { color: var(--gelo); }
+.tp-dica-alerta { color: #ffd28a; }
 .tp-cam svg { color: var(--gelo); }
 .tp-gravar { color: #fff; border-color: rgba(255, 90, 90, .5); background: rgba(255, 77, 77, .12); }
 .tp-gravar i { width: 14px; height: 14px; border-radius: 50%; background: #ff4d4d; }

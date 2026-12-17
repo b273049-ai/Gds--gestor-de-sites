@@ -29,8 +29,8 @@ $dados = ['id' => (int)$r['id'], 'texto' => $tp['texto'], 'ajustado' => $tp['aju
 <html lang="pt-BR">
 <head>
 <?= painel_head('Teleprompter · Roteiro #' . (int)$r['id']) ?>
-<link rel="stylesheet" href="/assets/css/teleprompter.css?v=1">
-<script src="/assets/js/teleprompter.js?v=1" defer></script>
+<link rel="stylesheet" href="/assets/css/teleprompter.css?v=2">
+<script src="/assets/js/teleprompter.js?v=2" defer></script>
 </head>
 <body class="tp">
 <header class="tp-topo">
@@ -101,10 +101,12 @@ $dados = ['id' => (int)$r['id'], 'texto' => $tp['texto'], 'ajustado' => $tp['aju
 <dialog class="dialogo tp-dialogo" id="tpVideo" aria-labelledby="tpVideoT">
     <div class="dialogo-topo"><strong id="tpVideoT">Gravação pronta</strong></div>
     <video id="tpVideoPrevia" controls playsinline></video>
-    <p class="tp-dica">O vídeo fica só neste aparelho: baixe antes de sair da página.</p>
+    <p class="tp-dica">O vídeo fica só neste aparelho: baixe ou compartilhe antes de sair da página.</p>
+    <p class="tp-dica tp-dica-alerta" id="tpVideoAviso" hidden>Este navegador gravou em WebM. Se o Instagram ou o TikTok recusarem, exporte o vídeo em MP4 no CapCut ou no editor da galeria.</p>
     <div class="dialogo-rodape">
         <button type="button" class="btn btn-ghost btn-sm js-tp-video-fechar">Gravar de novo</button>
         <span style="flex:1"></span>
+        <button type="button" class="btn btn-sm" id="tpCompartilhar" hidden>Compartilhar</button>
         <a class="btn btn-sm" id="tpBaixar" href="#" download>Baixar vídeo</a>
     </div>
 </dialog>
