@@ -206,7 +206,8 @@
     if (!fluxo) return;
     pausar(); pos = 0; desenhar(); pedacos = [];
     var tipo = tipoVideo();
-    try { gravador = tipo ? new MediaRecorder(fluxo, { mimeType: tipo, videoBitsPerSecond: 6000000 }) : new MediaRecorder(fluxo); }
+    var origem = fluxoParaGravar();
+    try { gravador = tipo ? new MediaRecorder(origem, { mimeType: tipo, videoBitsPerSecond: 6000000 }) : new MediaRecorder(origem); }
     catch (e) { avisar('Este navegador não conseguiu iniciar a gravação.'); gravador = null; return; }
     gravador.ondataavailable = function (ev) { if (ev.data && ev.data.size) pedacos.push(ev.data); };
     gravador.onstop = mostrarVideo;
@@ -221,7 +222,22 @@
       contando = setInterval(function () { n--; if (n > 0) el.textContent = n; else { clearInterval(contando); contando = null; el.hidden = true; comecar(); } }, 800);
     } else comecar();
   }
+  // Se a câmera entregar a imagem deitada, grava por um canvas cortado em 9:16 para o arquivo sair vertical (Reels/TikTok).
+  var desenhoRec = 0;
+  function fluxoParaGravar() {
+    var vt = fluxo.getVideoTracks()[0], c = vt && vt.getSettings ? vt.getSettings() : {};
+    var w = c.width || video.videoWidth, h = c.height || video.videoHeight;
+    if (!w || !h || h >= w || !HTMLCanvasElement.prototype.captureStream) return fluxo; // já é vertical: grava direto
+    var H = Math.min(h, 1280), W = Math.round(H * 9 / 16), sw = Math.round(h * 9 / 16), sx = Math.round((w - sw) / 2);
+    var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    var cx = cv.getContext('2d');
+    (function pinta() { cx.drawImage(video, sx, 0, sw, h, 0, 0, W, H); desenhoRec = requestAnimationFrame(pinta); })();
+    var saida = cv.captureStream(30);
+    fluxo.getAudioTracks().forEach(function (t) { saida.addTrack(t); });
+    return saida;
+  }
   function pararGravacao() {
+    cancelAnimationFrame(desenhoRec);
     pausar(); clearInterval(tRec); document.getElementById('tpRec').hidden = true;
     btGrav.classList.remove('gravando'); btGrav.querySelector('span').textContent = 'Gravar';
     if (gravador && gravador.state !== 'inactive') gravador.stop(); else gravador = null;
@@ -235,8 +251,17 @@
     var nome = 'roteiro-' + dados.id + '-' + d.getFullYear() + ('0' + (d.getMonth() + 1)).slice(-2) + ('0' + d.getDate()).slice(-2) + '-' + ('0' + d.getHours()).slice(-2) + ('0' + d.getMinutes()).slice(-2) + '.' + ext;
     var a = document.getElementById('tpBaixar'); a.href = urlVideo; a.download = nome;
     document.getElementById('tpVideoPrevia').src = urlVideo;
+    document.getElementById('tpVideoAviso').hidden = ext !== 'webm';
+    arquivoVideo = null;
+    try { arquivoVideo = new File([blob], nome, { type: tipo.split(';')[0] }); } catch (e) {}
+    document.getElementById('tpCompartilhar').hidden = !(arquivoVideo && navigator.canShare && navigator.canShare({ files: [arquivoVideo] }));
     document.getElementById('tpVideo').showModal();
   }
+  var arquivoVideo = null;
+  document.getElementById('tpCompartilhar').addEventListener('click', function () {
+    if (!arquivoVideo) return;
+    navigator.share({ files: [arquivoVideo] }).catch(function (e) { if (e && e.name !== 'AbortError') document.getElementById('tpBaixar').click(); });
+  });
   btCam.addEventListener('click', ligarCamera);
   btGrav.addEventListener('click', gravar);
   document.querySelector('.js-tp-video-fechar').addEventListener('click', function () { document.getElementById('tpVideoPrevia').pause(); document.getElementById('tpVideo').close(); pos = 0; desenhar(); });
