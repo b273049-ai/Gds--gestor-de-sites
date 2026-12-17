@@ -1,0 +1,10 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.sitegestor.app",
+    "sha256_cert_fingerprints": [
+      "EE:1D:A7:95:2C:3C:DC:18:17:86:02:26:38:3F:42:92:20:3B:0F:B8:D9:D6:CC:4B:8E:95:BB:06:33:74:02:1D"
+    ]
+  }
+}]

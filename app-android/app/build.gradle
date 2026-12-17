@@ -1,0 +1,53 @@
+// App Android do GDS: um "Trusted Web Activity" (TWA). Abre o painel https://sitegestor.com no motor do
+// Chrome do celular, em tela cheia, com microfone e notificações. Sem Chrome no aparelho, usa a WebView.
+// A chave de assinatura NUNCA entra no Git: o build lê o caminho e as senhas das variáveis GDS_APP_*.
+plugins { id 'com.android.application' }
+
+def host = 'sitegestor.com'
+def inicio = 'https://' + host + '/login.php?app=1'
+
+android {
+    namespace 'com.sitegestor.app'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.sitegestor.app'
+        minSdk 24
+        targetSdk 36
+        versionCode 4
+        versionName '1.0.3'
+        resValue 'string', 'app_name', 'GDS'
+        resValue 'string', 'launcher_name', 'GDS'
+        resValue 'string', 'host', host
+        resValue 'string', 'default_url', inicio
+        resValue 'string', 'asset_statements', '[{\\"relation\\": [\\"delegate_permission/common.handle_all_urls\\"], \\"target\\": {\\"namespace\\": \\"web\\", \\"site\\": \\"https://' + host + '\\"}}]'
+        resValue 'string', 'provider_authority', 'com.sitegestor.app.fileprovider'
+        resValue 'color', 'cor_fundo', '#0B0D18'
+    }
+    signingConfigs {
+        release {
+            if (System.getenv('GDS_APP_KEYSTORE')) {
+                storeFile file(System.getenv('GDS_APP_KEYSTORE'))
+                storePassword System.getenv('GDS_APP_KEYSTORE_SENHA')
+                keyAlias System.getenv('GDS_APP_ALIAS') ?: 'gds'
+                keyPassword System.getenv('GDS_APP_KEYSTORE_SENHA')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (System.getenv('GDS_APP_KEYSTORE')) signingConfig signingConfigs.release
+        }
+    }
+    buildFeatures { buildConfig true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    lint { abortOnError false; checkReleaseBuilds false }
+    testOptions { unitTests { includeAndroidResources = true; all { systemProperty 'robolectric.dependency.repo.url', 'https://maven-central.storage-download.googleapis.com/maven2' } } }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'androidx.test:core:1.6.1'
+    testImplementation 'org.robolectric:robolectric:4.16'
+}
